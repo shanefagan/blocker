@@ -61,6 +61,9 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
 - **UFW Host Firewall Workbench**
   - Reads `/etc/ufw/ufw.conf`, `/etc/default/ufw`, `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` (decoding hex comments and `%20` app names), and `/etc/ufw/applications.d/` presets directly without root.
 
+- **System Security Posture (UEFI, TPM 2.0, Lockdown & Kernel Hardening)**
+  - Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, Yama `ptrace_scope`, unprivileged eBPF/userns, ASLR, `kptr_restrict`/`dmesg_restrict`, and CPU speculative mitigations — highlighting platform/anti-cheat (`[EAC/Platform]`) prerequisites with Arch/CachyOS guidance and one-click report copying.
+
 - **SQLite Change History, Issue Detection & One-Click Rollback**
   - Every Bubblewrap, AppArmor, and UFW change is stored over time in `~/.local/share/blocker/history.db` (SQLite WAL, `0600`) together with full pre-change file snapshots and inverse firewall commands.
   - **Problematic Change Detection**: Automatically flags changes as `⚠ Problematic` when a sandboxed launch crashes within 2 seconds, when `journalctl` logs `apparmor="DENIED"` events for a modified profile after a change, or when a profile fails `apparmor_parser` validation.

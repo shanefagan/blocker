@@ -1,3 +1,9 @@
+blocker (0.2.0-1) unstable; urgency=medium
+
+  * Add System Security Posture view and native QTabBar filter tabs
+
+ -- Shane Fagan <mail@shanefagan.com>  Mon, 30 Nov 2026 18:39:38 +0000
+
 blocker (0.1.2-1) unstable; urgency=medium
 
   * Add contextual impact and risk warnings for AppArmor, UFW, and

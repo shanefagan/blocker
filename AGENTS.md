@@ -25,11 +25,12 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
   - `net_intel.py` — `/proc/net` socket mapper, ELF `DT_NEEDED` reader, and network exposure classifier.
   - `polkit.py` — `ChangeQueue`, unified diff formatter, shell exporter, and thread-safe `pkexec` runner.
   - `priv_intel.py` — Pure-Python `security.capability` xattr decoder, Polkit XML scanner, and host group classifier.
+  - `system_posture.py` — Unprivileged UEFI Secure Boot, TPM 2.0, Kernel Lockdown, IOMMU, LUKS, LSM, sysctl, and CPU mitigation scanner.
   - `ufw.py` — Unprivileged `/etc/ufw/` parser and `ufw` command builder.
 - `blocker/helper/` — Privileged helpers invoked via `pkexec`:
   - `privileged_apply.py` — Strict allowlisted executor for `/etc/apparmor.d/*`, `/etc/apparmor/flags.d/99-blocker.conf`, `apparmor_parser`, `ufw`, `systemctl`, and `pacman -S apparmor.d`.
   - `ebpf_monitor.py` — Standalone `SYS_bpf` tracepoint monitor (`raw_tp/sock_send_length`, `raw_tp/sock_recv_length`).
-- `blocker/ui/` — PySide6/Qt6 workbench UI (`main_window.py`, `app_page.py`, `radar_page.py`, `apparmor_page.py`, `apparmor_editor.py`, `ufw_page.py`, `history_page.py`, `diff_dialog.py`, `widgets.py`).
+- `blocker/ui/` — PySide6/Qt6 workbench UI (`main_window.py`, `app_page.py`, `radar_page.py`, `apparmor_page.py`, `apparmor_editor.py`, `ufw_page.py`, `history_page.py`, `posture_page.py`, `diff_dialog.py`, `widgets.py`).
 - `packaging/` — Arch `PKGBUILD`, Debian `debian/`, Fedora `blocker.spec`, AppArmor profile `packaging/apparmor/blocker`, Polkit policy, `.desktop` file, man pages, and `bump-version.sh`.
 - `tests/` — `pytest` suite (`test_blocker.py`, `test_versions.py`).
 

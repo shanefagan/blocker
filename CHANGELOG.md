@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-11-30
+
+### Added
+- **System Security Posture View**: Unprivileged read-only dashboard inspecting UEFI Secure Boot (`efivarfs` SecureBoot + SetupMode), TPM 2.0 (`/sys/class/tpm/tpm0` + `/dev/tpmrm0`), Kernel Lockdown LSM (`none` / `integrity` / `confidentiality`), IOMMU/DMA protection, LUKS `dm-crypt` volumes, active LSM stack, Yama `ptrace_scope`, unprivileged eBPF/userns, ASLR, `kptr_restrict`/`dmesg_restrict`, and CPU speculative mitigations, with `[EAC/Platform]` tags, Arch/CachyOS guidance, left-rail summary, and one-click Markdown report copy.
+- Updated Blocker's own AppArmor Enforce profile (`/etc/apparmor.d/blocker`) with read-only permissions for platform/kernel posture telemetry paths.
+
+### Changed
+- Replaced custom bold-on-checked filter buttons with native Qt/Breeze `QTabBar` tabs across **System Posture**, **Network Radar**, and **History & Rollback**, and refined AppArmor Enforcement State buttons to prevent text clipping.
+
 ## [0.1.2] - 2026-11-30
 
 ### Added

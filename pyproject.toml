@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blocker"
-version = "0.1.2"
+version = "0.2.0"
 description = "Application confinement, network exposure radar, and firewall workbench for Linux (AppArmor, UFW, Bubblewrap)"
 readme = "README.md"
 license = "MIT"
