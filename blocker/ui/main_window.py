@@ -248,7 +248,7 @@ class MainWindow(QMainWindow):
         self.rail_ufw_lbl = QLabel("UFW: …")
         self.rail_bwrap_lbl = QLabel("bwrap: …")
         self.rail_platform_lbl = QLabel("Platform: …")
-        self.rail_ebpf_lbl = QLabel("○ eBPF: Off")
+        self.rail_ebpf_lbl = QLabel("○ Live Monitor: Idle")
         for lbl in (
             self.rail_lsm_lbl,
             self.rail_ufw_lbl,
@@ -366,17 +366,17 @@ class MainWindow(QMainWindow):
         tx_r, rx_r = self.ebpf.total_rates
         self.radar_page.set_ebpf_state(running, msg, tx_r, rx_r)
         if running:
-            self.rail_ebpf_lbl.setText("● eBPF: Live")
+            self.rail_ebpf_lbl.setText("● Live Monitor: Active")
             self.rail_ebpf_btn.setText("■ Stop eBPF Monitor")
         else:
-            self.rail_ebpf_lbl.setText("○ eBPF: Off")
+            self.rail_ebpf_lbl.setText("○ Live Monitor: Idle")
             self.rail_ebpf_btn.setText("▶ Start eBPF Monitor")
         self.rail_ebpf_lbl.setToolTip(msg)
 
     def _on_ebpf_tick(self) -> None:
         """Lightweight 1s refresh updating network exposure without re-reading /etc/apparmor.d."""
         tx_r, rx_r = self.ebpf.total_rates
-        self.rail_ebpf_lbl.setText(f"● eBPF: ↑{format_bytes(tx_r)}/s ↓{format_bytes(rx_r)}/s")
+        self.rail_ebpf_lbl.setText(f"● Live Monitor: ↑{format_bytes(tx_r)}/s ↓{format_bytes(rx_r)}/s")
         self.radar_page.set_ebpf_state(True, "Active", tx_r, rx_r)
 
         if not self._cached_apps:

@@ -52,6 +52,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
 
   # Process, socket, LSM, UEFI, TPM2, IOMMU, sysctl, and BTF read-only telemetry
   @{PROC}/ r,
+  @{PROC}/mounts r,
+  @{PROC}/filesystems r,
   @{PROC}/[0-9]*/cmdline r,
   @{PROC}/[0-9]*/comm r,
   @{PROC}/[0-9]*/exe r,

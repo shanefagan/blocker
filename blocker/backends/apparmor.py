@@ -154,11 +154,19 @@ def is_apparmor_d_in_repos() -> bool:
 
 
 def is_apparmor_lsm_enabled() -> bool:
+    param = Path("/sys/module/apparmor/parameters/enabled")
+    with contextlib.suppress(OSError):
+        if param.read_text(encoding="utf-8", errors="replace").strip().upper() == "Y":
+            return True
+    lsm = Path("/sys/kernel/security/lsm")
+    with contextlib.suppress(OSError):
+        if "apparmor" in lsm.read_text(encoding="utf-8", errors="replace").split(","):
+            return True
     if shutil.which("aa-enabled"):
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             res = subprocess.run(["aa-enabled"], capture_output=True, text=True, timeout=3, check=False)
             return res.returncode == 0
-    return Path("/sys/module/apparmor/parameters/enabled").exists()
+    return False
 
 
 def is_apparmor_service_active() -> tuple[bool, str]:
