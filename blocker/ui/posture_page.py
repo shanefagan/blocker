@@ -58,7 +58,6 @@ class SystemPosturePage(QWidget):
             ("Platform && Anti-Cheat", "platform"),
             ("Kernel && LSM", "kernel"),
             ("Memory && Hardware", "hardware"),
-            ("Needs Attention", "attention"),
         ]
         for lbl, key in tabs:
             t_idx = self.filter_tabs.addTab(lbl)
@@ -164,8 +163,6 @@ class SystemPosturePage(QWidget):
         bold.setWeight(QFont.Weight.DemiBold)
 
         for chk in self._report.checks:
-            if self._filter_key == "attention" and chk.variant not in ("amber", "red"):
-                continue
             if self._filter_key in ("platform", "kernel", "hardware") and chk.category != self._filter_key:
                 continue
 
