@@ -1,0 +1,239 @@
+"""Desktop application scanner and cross-linker for AppArmor, UFW, Bubblewrap, and Network Intelligence."""
+
+from __future__ import annotations
+
+import configparser
+import json
+import shlex
+import shutil
+from pathlib import Path
+
+from blocker.backends.net_intel import (
+    analyze_app_network,
+    scan_live_sockets_by_exe,
+    update_observed_history,
+)
+from blocker.backends.priv_intel import (
+    analyze_app_privilege,
+    get_current_user_context,
+    load_polkit_action_index,
+)
+from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwAppPreset
+
+SYSTEM_APPS_DIRS = (
+    Path("/usr/share/applications"),
+    Path("/usr/local/share/applications"),
+)
+USER_APPS_DIR = Path.home() / ".local" / "share" / "applications"
+BWRAP_CONFIG_DIR = Path.home() / ".config" / "blocker" / "bwrap"
+
+_EXEC_FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"}
+
+
+def _clean_exec_to_binary(exec_line: str) -> tuple[str, str]:
+    """Extract binary path and binary basename from a .desktop Exec= string."""
+    if not exec_line.strip():
+        return "", ""
+    try:
+        parts = shlex.split(exec_line)
+    except ValueError:
+        parts = exec_line.split()
+
+    idx = 0
+    while idx < len(parts):
+        tok = parts[idx]
+        if tok == "env" or ("=" in tok and not tok.startswith("/")):
+            idx += 1
+            continue
+        break
+
+    if idx >= len(parts):
+        return "", ""
+
+    cmd = parts[idx]
+    p_cmd = Path(cmd)
+    resolved = cmd if p_cmd.is_absolute() else (shutil.which(cmd) or cmd)
+    return resolved, p_cmd.name
+
+
+def strip_desktop_field_codes(exec_line: str) -> list[str]:
+    """Parse Exec= line into clean argv without freedesktop %u/%F placeholders."""
+    try:
+        tokens = shlex.split(exec_line)
+    except ValueError:
+        tokens = exec_line.split()
+    return [tok for tok in tokens if tok not in _EXEC_FIELD_CODES]
+
+
+def _profile_matches_app(profile: AppArmorProfile, app: DesktopApp) -> bool:
+    bin_name = app.binary_name.lower()
+    app_stem = app.app_id.lower().split(".")[-1]
+    prof_file = profile.filename.lower().removesuffix(".apparmor.d")
+    prof_name = profile.profile_name.lower()
+
+    if not bin_name:
+        return False
+
+    if prof_file in (bin_name, f"usr.bin.{bin_name}", f"bin.{bin_name}"):
+        return True
+    if prof_name == bin_name or (len(app_stem) >= 4 and prof_name == app_stem):
+        return True
+
+    att = profile.attachment.lower()
+    if att and app.binary_path:
+        bpath = app.binary_path.lower()
+        if bpath in att or (
+            f"/{bin_name}" in att
+            and bin_name not in ("sh", "bash", "python", "python3", "env")
+            and (
+                att.endswith(f"/{bin_name}")
+                or f"/{bin_name}{{" in att
+                or f"/{bin_name} " in att
+                or f"/{bin_name}}}" in att
+            )
+        ):
+            return True
+    return False
+
+
+def _preset_matches_app(preset: UfwAppPreset, app: DesktopApp) -> bool:
+    haystacks = {
+        app.name.lower().replace(" ", ""),
+        app.binary_name.lower().replace("-", ""),
+        app.app_id.lower().split(".")[-1].replace("-", ""),
+    }
+    haystacks.discard("")
+    p_name = preset.name.lower().replace(" ", "").replace("-", "")
+    p_title = preset.title.lower().replace(" ", "").replace("-", "")
+    return any(len(h) >= 4 and (h in (p_name, p_title) or h in p_name or p_name in h) for h in haystacks)
+
+
+def _read_saved_bwrap_flags(cfg_path: Path) -> tuple[bool, bool]:
+    if not cfg_path.exists():
+        return True, False
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return bool(data.get("share_net", True)), bool(data.get("unshare_user", False))
+    except (OSError, json.JSONDecodeError):
+        return True, False
+
+
+def discover_desktop_apps(
+    profiles: list[AppArmorProfile],
+    ufw_presets: list[UfwAppPreset],
+    running_by_exe: dict[str, list[tuple[int, str]]] | None = None,
+    ebpf_traffic: dict[str, EbpfExeTraffic] | None = None,
+    include_nodisplay: bool = False,
+) -> list[DesktopApp]:
+    """Discover installed desktop applications and evaluate their confinement and network footprint."""
+    running_by_exe = running_by_exe or {}
+    profiles_by_file = {p.filename: p for p in profiles}
+    live_sockets = scan_live_sockets_by_exe()
+    observed_history = update_observed_history(live_sockets)
+    elf_cache: dict[str, tuple[list[str], bool]] = {}
+    user_ctx = get_current_user_context()
+    polkit_index = load_polkit_action_index()
+
+    desktop_files: dict[str, Path] = {}
+    for sdir in SYSTEM_APPS_DIRS:
+        if sdir.exists():
+            for p in sorted(sdir.glob("*.desktop")):
+                desktop_files[p.name] = p
+
+    user_overrides: dict[str, Path] = {}
+    if USER_APPS_DIR.exists():
+        for p in sorted(USER_APPS_DIR.glob("*.desktop")):
+            user_overrides[p.name] = p
+            if p.name not in desktop_files:
+                desktop_files[p.name] = p
+
+    apps: list[DesktopApp] = []
+
+    for filename, sys_path in sorted(desktop_files.items(), key=lambda kv: kv[0].lower()):
+        active_path = user_overrides.get(filename, sys_path)
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            cp.read(active_path, encoding="utf-8")
+        except (OSError, configparser.Error):
+            continue
+
+        if "Desktop Entry" not in cp:
+            continue
+        sec = cp["Desktop Entry"]
+        if sec.get("Type", "Application") != "Application":
+            continue
+        if sec.get("Hidden", "false").lower() == "true":
+            continue
+        if not include_nodisplay and sec.get("NoDisplay", "false").lower() == "true":
+            continue
+
+        is_overridden = sec.get("X-Blocker-Bwrap", "false").lower() == "true"
+        orig_exec = sec.get("X-Blocker-Orig-Exec", "").strip()
+        exec_line = orig_exec if (is_overridden and orig_exec) else sec.get("Exec", "").strip()
+        if not exec_line:
+            continue
+
+        if "flatpak run" in exec_line or "steam://rungameid/" in exec_line:
+            continue
+
+        name = sec.get("Name", filename.removesuffix(".desktop")).strip()
+        app_id = filename.removesuffix(".desktop")
+        bin_path, bin_name = _clean_exec_to_binary(exec_line)
+
+        cats = [c.strip() for c in sec.get("Categories", "").split(";") if c.strip()]
+        mimes = [m.strip() for m in sec.get("MimeType", "").split(";") if m.strip()]
+        bwrap_cfg = BWRAP_CONFIG_DIR / f"{app_id.replace('/', '_')}.json"
+        has_saved_bwrap = bwrap_cfg.exists()
+        shares_net, unshares_user = _read_saved_bwrap_flags(bwrap_cfg)
+
+        app = DesktopApp(
+            app_id=app_id,
+            desktop_filename=filename,
+            desktop_path=str(sys_path),
+            name=name,
+            generic_name=sec.get("GenericName", "").strip(),
+            comment=sec.get("Comment", "").strip(),
+            icon_name=sec.get("Icon", "application-x-executable").strip(),
+            exec_line=exec_line,
+            binary_path=bin_path,
+            binary_name=bin_name,
+            categories=cats,
+            mime_types=mimes,
+            terminal=sec.get("Terminal", "false").lower() == "true",
+            is_bwrap_overridden=is_overridden,
+            has_saved_bwrap=has_saved_bwrap,
+            bwrap_shares_net=shares_net,
+            bwrap_unshares_user=unshares_user,
+        )
+
+        matched_aa = [p for p in profiles if _profile_matches_app(p, app)]
+        matched_aa.sort(key=lambda p: (not p.is_healthy, not p.is_repo_owned, p.filename))
+        app.matched_apparmor = [p.filename for p in matched_aa]
+        app.matched_ufw_presets = [pr.name for pr in ufw_presets if _preset_matches_app(pr, app)]
+
+        if bin_path:
+            bp = Path(bin_path)
+            real_bin = str(bp.resolve()) if bp.exists() else bin_path
+            pids = list(running_by_exe.get(real_bin, []))
+            if bin_path != real_bin:
+                pids.extend(running_by_exe.get(bin_path, []))
+            app.running_pids = pids
+
+        app.net_report = analyze_app_network(
+            app=app,
+            profiles_by_file=profiles_by_file,
+            live_sockets=live_sockets,
+            observed_history=observed_history,
+            elf_cache=elf_cache,
+            ebpf_traffic=ebpf_traffic,
+        )
+        app.priv_report = analyze_app_privilege(
+            app=app,
+            user_ctx=user_ctx,
+            polkit_index=polkit_index,
+            profiles_by_file=profiles_by_file,
+        )
+        apps.append(app)
+
+    apps.sort(key=lambda a: a.name.lower())
+    return apps

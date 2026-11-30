@@ -1,0 +1,52 @@
+# Maintainer: Shane Fagan <mail@shanefagan.com>
+#
+# Local package. Run ./make-source.sh first to pack the source tree (`just arch` and
+# ../../install.sh do that for you).
+
+pkgname=blocker
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Application confinement, network exposure radar, and firewall workbench (AppArmor, UFW, Bubblewrap)"
+arch=('any')
+license=('MIT')
+depends=(
+  'python'
+  'pyside6'
+  'bubblewrap'
+  'polkit'
+  'hicolor-icon-theme'
+)
+optdepends=(
+  'apparmor: inspect, validate, and manage /etc/apparmor.d profiles'
+  'ufw: inspect and manage host firewall rules and application presets'
+)
+makedepends=('python-build' 'python-installer' 'python-hatchling')
+checkdepends=('python-pytest' 'desktop-file-utils')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  desktop-file-validate packaging/blocker.desktop
+  QT_QPA_PLATFORM=offscreen PYTHONPATH="$PWD" python -m pytest -q -p no:cacheprovider tests/test_*.py
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm755 blocker/helper/privileged_apply.py "$pkgdir/usr/lib/blocker/blocker-apply"
+  install -Dm755 blocker/helper/ebpf_monitor.py "$pkgdir/usr/lib/blocker/blocker-ebpf-monitor"
+  install -Dm644 packaging/blocker.desktop "$pkgdir/usr/share/applications/blocker.desktop"
+  install -Dm644 packaging/com.performativenonsense.blocker.policy \
+    "$pkgdir/usr/share/polkit-1/actions/com.performativenonsense.blocker.policy"
+  install -Dm644 blocker/icons/blocker.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blocker.svg"
+  install -Dm644 packaging/man/blocker.1 "$pkgdir/usr/share/man/man1/blocker.1"
+  install -Dm644 packaging/man/blocker-bwrap-exec.1 "$pkgdir/usr/share/man/man1/blocker-bwrap-exec.1"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

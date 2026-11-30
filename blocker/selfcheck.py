@@ -1,0 +1,63 @@
+"""Offscreen install & import verification (`blocker --check-install`), used by CI and smoke tests."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from blocker import __version__
+
+
+def blocker_version() -> str:
+    return __version__
+
+
+def check_install() -> int:
+    """Import every module and instantiate MainWindow offscreen without requiring a display."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from blocker.backends import (
+            apparmor,
+            bwrap,
+            desktop_apps,
+            ebpf_client,
+            enforce_advisor,
+            history_db,
+            net_intel,
+            polkit,
+            priv_intel,
+            ufw,
+        )
+        from blocker.helper import ebpf_monitor, privileged_apply
+        from blocker.ui.main_window import MainWindow
+
+        _ = (
+            apparmor,
+            bwrap,
+            desktop_apps,
+            ebpf_client,
+            ebpf_monitor,
+            enforce_advisor,
+            history_db,
+            net_intel,
+            polkit,
+            priv_intel,
+            privileged_apply,
+            ufw,
+        )
+        icon_path = Path(__file__).resolve().parent / "icons" / "blocker.svg"
+        if not icon_path.is_file():
+            sys.stderr.write(f"missing icon: {icon_path}\n")
+            return 1
+
+        app = QApplication.instance() or QApplication(["blocker", "--check-install"])
+        win = MainWindow()
+        win.close()
+        _ = app
+        return 0
+    except Exception as exc:  # noqa: BLE001 - report any broken module or Qt plugin on stderr
+        sys.stderr.write(f"blocker --check-install failed: {exc}\n")
+        return 1

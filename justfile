@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: MIT
+#
+# Building, testing and packaging Blocker. CI runs these same recipes, so
+# what passes here is what passes there.
+#
+#   just          list the recipes
+#   just dev      venv for the rest (uv, on top of the system PySide6)
+#   just check    lint, format, bandit, unit tests and offscreen check-install
+#
+# Package recipes (deb, rpm, arch) build in a container or on that distro;
+# CI runs them in Debian, Fedora and Arch containers.
+
+python := env_var_or_default("PYTHON", ".venv/bin/python")
+version := `sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n1`
+sudo := if `id -u` == "0" { "" } else { "sudo" }
+
+# List the recipes
+default:
+    @just --list --unsorted
+
+# ---- develop -------------------------------------------------------------
+
+# Dev venv on top of the system PySide6, editable install + dev tools
+dev:
+    test -x {{ python }} || uv venv --system-site-packages --python /usr/bin/python3 .venv
+    @{{ python }} -c "import PySide6" 2>/dev/null || { echo "PySide6 missing: install it from the distribution (pacman: pyside6, apt: python3-pyside6.qtwidgets)"; exit 1; }
+    uv pip install --python {{ python }} --no-deps -e .
+    uv pip install --python {{ python }} --group dev
+
+# Run Blocker from the source tree
+run *args:
+    {{ python }} -m blocker {{ args }}
+
+# Apply ruff fixes and formatting
+fmt:
+    {{ python }} -m ruff check --fix .
+    {{ python }} -m ruff format .
+
+# ---- checks: CI's test job runs these ------------------------------------
+
+# Lint and format check (ruff)
+lint:
+    {{ python }} -m ruff check .
+    {{ python }} -m ruff format --check .
+
+# Security scan (bandit)
+security:
+    {{ python }} -m bandit -q -c pyproject.toml -r blocker
+
+# Offline unit tests
+test:
+    QT_QPA_PLATFORM=offscreen {{ python }} -m pytest -q -p no:cacheprovider
+
+# Every module imports and MainWindow builds offscreen
+check-install:
+    {{ python }} -m blocker --check-install
+
+# Everything that must pass before a change goes in (CI's test job)
+check: lint security test check-install
+
+# ---- packages: CI's deb, rpm and arch jobs run these ---------------------
+
+# Debian/Ubuntu package in target/debian/
+deb:
+    packaging/debian/build.sh
+
+# lintian on the .deb
+deb-lint:
+    lintian --fail-on warning --suppress-tags initial-upload-closes-no-bugs target/debian/*.deb
+
+# Install the .deb, check it loads, remove and purge it (root; for a container or VM)
+deb-smoke:
+    {{ sudo }} apt-get install -y ./target/debian/blocker_*.deb
+    blocker --version
+    blocker --check-install
+    {{ sudo }} apt-get remove -y blocker
+    {{ sudo }} apt-get purge -y blocker
+    test ! -e /usr/bin/blocker
+
+# Fedora .src.rpm and .rpm in target/rpm/
+rpm:
+    packaging/rpm/build.sh
+
+# Only the .src.rpm, for COPR or mock
+srpm:
+    packaging/rpm/build.sh --srpm
+
+# rpmlint on the packages
+rpm-lint:
+    rpmlint target/rpm/RPMS/*/*.rpm target/rpm/SRPMS/*.rpm
+
+# Install the .rpm, check it loads, remove it (root; for a container or VM)
+rpm-smoke:
+    {{ sudo }} dnf -y install target/rpm/RPMS/*/blocker-[0-9]*.rpm
+    blocker --version
+    blocker --check-install
+    {{ sudo }} dnf -y remove blocker
+    test ! -e /usr/bin/blocker
+
+# Arch/CachyOS package in packaging/arch/ (makepkg; not as root)
+arch:
+    cd packaging/arch && rm -f ./*.pkg.tar.* ./blocker-*.tar.gz && ./make-source.sh && makepkg -sf --cleanbuild --noconfirm
+
+# Install the Arch package, check it loads, remove it (root; for a container or VM)
+arch-smoke:
+    {{ sudo }} pacman -U --noconfirm packaging/arch/blocker-{{ version }}-*.pkg.tar.zst
+    blocker --version
+    blocker --check-install
+    {{ sudo }} pacman -R --noconfirm blocker
+    test ! -e /usr/bin/blocker
+
+# Build the Arch package and install it on this machine (asks for sudo)
+install:
+    ./install.sh
+
+# ---- releases ------------------------------------------------------------
+
+# Set a new version everywhere it's recorded, e.g. just bump 0.2.0 "What changed"
+bump new *note:
+    packaging/bump-version.sh {{ new }} {{ quote(note) }}
+
+# Fail unless TAG is v<the version in pyproject.toml> (CI's release job)
+check-tag tag:
+    @test "{{ tag }}" = "v{{ version }}" || { echo "tag {{ tag }}, but pyproject.toml says {{ version }}: run 'just bump'"; exit 1; }
+
+# Remove build output
+clean:
+    rm -rf target dist build packaging/arch/pkg packaging/arch/src packaging/arch/*.pkg.tar.* packaging/arch/blocker-*.tar.gz

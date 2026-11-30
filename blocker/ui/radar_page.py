@@ -1,0 +1,348 @@
+"""Network Radar view: flags live & known network-using apps with optional ephemeral eBPF monitor."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QFont, QIcon
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QHBoxLayout,
+    QHeaderView,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from blocker.backends.bwrap import load_bwrap_profile, save_bwrap_profile
+from blocker.models import (
+    AppArmorMode,
+    AppArmorProfile,
+    DesktopApp,
+    NetExposure,
+    PrivilegeTier,
+    format_bytes,
+)
+from blocker.ui.widgets import MetricTile, qcolor_for_variant
+
+
+class NetworkRadarPage(QWidget):
+    """System-wide radar of applications known or observed to access the network."""
+
+    inspectAppRequested = Signal(str)  # emits app_id
+    refreshRequested = Signal()
+    toggleEbpfRequested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._apps: list[DesktopApp] = []
+        self._profiles_by_file: dict[str, AppArmorProfile] = {}
+        self._displayed_apps: list[DesktopApp] = []
+        self._filter_mode = "networked"
+        self._ebpf_running = False
+        self._ebpf_status = "Off (runs only while open)"
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
+
+        # Top KPI Metric Strip
+        metrics_row = QHBoxLayout()
+        metrics_row.setSpacing(10)
+        self.tile_live = MetricTile("Live Network Activity", "0", "Open sockets or live eBPF packets", "teal")
+        self.tile_known = MetricTile("Known Network Apps", "0", "ELF libs, URI handlers, UFW, history", "blue")
+        self.tile_unconfined = MetricTile("Unconfined Net Apps", "0", "Network-capable without Enforce/bwrap", "amber")
+        self.tile_ebpf = MetricTile("Optional eBPF Monitor", "Off", "Runs only while Blocker is open", "gray")
+
+        for tile in (self.tile_live, self.tile_known, self.tile_unconfined, self.tile_ebpf):
+            metrics_row.addWidget(tile, stretch=1)
+        root.addLayout(metrics_row)
+
+        # Row 1: Search + eBPF Toggle + Quick Actions
+        top_bar = QHBoxLayout()
+        top_bar.setSpacing(8)
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("Search app, library (libcurl, libQt6Network), or port…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.textChanged.connect(self._populate)
+        top_bar.addWidget(self.search_edit, stretch=1)
+
+        self.ebpf_btn = QPushButton("▶ Start eBPF Monitor")
+        self.ebpf_btn.setToolTip(
+            "Attach ephemeral kernel socket tracepoints (sock_send_length / sock_recv_length) "
+            "while Blocker is open; detaches automatically on stop or close."
+        )
+        self.ebpf_btn.clicked.connect(self.toggleEbpfRequested.emit)
+        top_bar.addWidget(self.ebpf_btn)
+
+        cut_btn = QPushButton("⊘ Cut Network (bwrap)")
+        cut_btn.setToolTip("Save a Bubblewrap profile with --unshare-net for the selected application")
+        cut_btn.clicked.connect(self._cut_selected_network)
+        top_bar.addWidget(cut_btn)
+
+        open_btn = QPushButton("Open in Workbench →")
+        open_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
+        open_btn.clicked.connect(self._inspect_selected)
+        top_bar.addWidget(open_btn)
+        root.addLayout(top_bar)
+
+        # Row 2: Filter Chips
+        chip_bar = QHBoxLayout()
+        chip_bar.setSpacing(6)
+        self.chip_group = QButtonGroup(self)
+        self.chip_group.setExclusive(True)
+        chips = [
+            ("Uses Network", "networked"),
+            ("Live Activity", "live"),
+            ("Listening Ports", "listening"),
+            ("Unconfined Net Apps", "unconfined_net"),
+            ("Blocked", "blocked"),
+            ("All Installed", "all"),
+        ]
+        for idx, (label, key) in enumerate(chips):
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            if idx == 0:
+                btn.setChecked(True)
+            btn.setStyleSheet(
+                "QPushButton { padding: 4px 10px; border-radius: 5px; }QPushButton:checked { font-weight: bold; }"
+            )
+            btn.clicked.connect(lambda _=False, k=key: self._set_chip(k))
+            self.chip_group.addButton(btn, idx)
+            chip_bar.addWidget(btn)
+        chip_bar.addStretch(1)
+        root.addLayout(chip_bar)
+
+        # Network Exposure Matrix Table
+        self.table = QTableWidget(0, 6, self)
+        self.table.setHorizontalHeaderLabels(
+            [
+                "Application",
+                "Privilege",
+                "Network Indicator",
+                "Ports / Live eBPF",
+                "Why Flagged (eBPF / Sockets / ELF / Metadata / Policy)",
+                "Confinement",
+            ]
+        )
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.itemDoubleClicked.connect(lambda *_: self._inspect_selected())
+
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        root.addWidget(self.table, stretch=1)
+
+    def set_ebpf_state(self, running: bool, status_msg: str, tx_rate: float = 0.0, rx_rate: float = 0.0) -> None:
+        self._ebpf_running = running
+        self._ebpf_status = status_msg
+        if running:
+            self.ebpf_btn.setText("■ Stop eBPF Monitor")
+            self.tile_ebpf.set_metric(
+                f"↑ {format_bytes(tx_rate)}/s · ↓ {format_bytes(rx_rate)}/s",
+                "Active (detaches automatically on close)",
+                "green",
+            )
+        else:
+            self.ebpf_btn.setText("▶ Start eBPF Monitor")
+            self.tile_ebpf.set_metric("Off", status_msg or "Runs only while Blocker is open", "gray")
+
+    def set_data(
+        self,
+        apps: list[DesktopApp],
+        profiles: list[AppArmorProfile],
+    ) -> None:
+        prev_id = ""
+        cur_row = self.table.currentRow()
+        if 0 <= cur_row < len(self._displayed_apps):
+            prev_id = self._displayed_apps[cur_row].app_id
+
+        self._apps = apps
+        self._profiles_by_file = {p.filename: p for p in profiles}
+
+        live_cnt = sum(1 for a in apps if a.net_report.exposure == NetExposure.LIVE)
+        known_cnt = sum(1 for a in apps if a.net_report.uses_network)
+        unconf_net = sum(1 for a in apps if a.net_report.uses_network and not self._is_app_confined(a))
+
+        self.tile_live.set_metric(
+            str(live_cnt),
+            f"{sum(a.net_report.active_sockets for a in apps)} open sockets across desktop apps",
+            "teal" if live_cnt else "gray",
+        )
+        self.tile_known.set_metric(
+            f"{known_cnt} / {len(apps)}",
+            "Flagged via eBPF, /proc/net, ELF DT_NEEDED, .desktop, or UFW",
+            "blue",
+        )
+        self.tile_unconfined.set_metric(
+            str(unconf_net),
+            "Network-capable apps without Enforce or bwrap sandbox",
+            "amber" if unconf_net else "green",
+        )
+
+        self._populate(restore_app_id=prev_id)
+
+    def _is_app_confined(self, app: DesktopApp) -> bool:
+        if app.is_bwrap_overridden or app.has_saved_bwrap:
+            return True
+        for fn in app.matched_apparmor:
+            p = self._profiles_by_file.get(fn)
+            if p and p.mode == AppArmorMode.ENFORCE:
+                return True
+        return False
+
+    def _confinement_label(self, app: DesktopApp) -> tuple[str, str]:
+        parts: list[str] = []
+        variant = "gray"
+        if app.is_bwrap_overridden:
+            parts.append("bwrap (menu)")
+            variant = "purple"
+        elif app.has_saved_bwrap:
+            parts.append("bwrap")
+            variant = "blue"
+
+        if app.matched_apparmor:
+            p0 = self._profiles_by_file.get(app.matched_apparmor[0])
+            if p0:
+                parts.append(f"AA:{p0.mode.value}")
+                if p0.mode == AppArmorMode.ENFORCE:
+                    variant = "green"
+                elif p0.mode == AppArmorMode.COMPLAIN and variant == "gray":
+                    variant = "amber"
+
+        if not parts:
+            return "Unconfined", "gray"
+        return " + ".join(parts), variant
+
+    def _set_chip(self, key: str) -> None:
+        self._filter_mode = key
+        self._populate()
+
+    def _populate(self, *_args, restore_app_id: str = "") -> None:
+        q = self.search_edit.text().strip().lower()
+        self.table.setRowCount(0)
+        self._displayed_apps.clear()
+
+        order = {
+            NetExposure.LIVE: 0,
+            NetExposure.BLOCKED: 1,
+            NetExposure.KNOWN: 2,
+            NetExposure.LOCAL: 3,
+        }
+        sorted_apps = sorted(self._apps, key=lambda a: (order[a.net_report.exposure], a.name.lower()))
+        fallback_ic = QIcon.fromTheme("application-x-executable")
+        bold = QFont()
+        bold.setWeight(QFont.Weight.DemiBold)
+        restore_row = -1
+
+        for app in sorted_apps:
+            nr = app.net_report
+            if self._filter_mode == "networked" and not (nr.uses_network or nr.is_blocked):
+                continue
+            if self._filter_mode == "live" and nr.exposure != NetExposure.LIVE:
+                continue
+            if self._filter_mode == "listening" and not nr.listening_ports:
+                continue
+            if self._filter_mode == "unconfined_net" and (not nr.uses_network or self._is_app_confined(app)):
+                continue
+            if self._filter_mode == "blocked" and nr.exposure != NetExposure.BLOCKED:
+                continue
+
+            signals_str = " · ".join(nr.signals) if nr.signals else "No network libraries, sockets, or URI schemes"
+            ports_parts: list[str] = []
+            if nr.has_ebpf_traffic:
+                rate = nr.ebpf_tx_rate + nr.ebpf_rx_rate
+                if rate >= 16.0:
+                    ports_parts.append(f"↑{format_bytes(nr.ebpf_tx_rate)}/s ↓{format_bytes(nr.ebpf_rx_rate)}/s")
+                else:
+                    ports_parts.append(f"∑ {format_bytes(nr.ebpf_tx_bytes + nr.ebpf_rx_bytes)}")
+            if nr.listening_ports:
+                ports_parts.append("Listen " + ",".join(f":{p}" for p in nr.listening_ports[:3]))
+            if nr.remote_ports:
+                ports_parts.append("Out " + ",".join(f":{p}" for p in nr.remote_ports[:3]))
+            ports_str = " | ".join(ports_parts) if ports_parts else "—"
+
+            if q:
+                hay = f"{app.name} {app.binary_name} {signals_str} {ports_str}".lower()
+                if q not in hay:
+                    continue
+
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            self._displayed_apps.append(app)
+            if restore_app_id and app.app_id == restore_app_id:
+                restore_row = row
+
+            app_item = QTableWidgetItem(app.name)
+            ic = QIcon.fromTheme(app.icon_name)
+            app_item.setIcon(ic if not ic.isNull() else fallback_ic)
+            app_item.setFont(bold)
+            self.table.setItem(row, 0, app_item)
+
+            pr = app.priv_report
+            priv_var = {
+                PrivilegeTier.ROOT: "red",
+                PrivilegeTier.ELEVATED: "amber",
+                PrivilegeTier.USER: "green" if pr.groups_isolated_by_bwrap else "gray",
+            }[pr.tier]
+            priv_item = QTableWidgetItem(pr.short_label)
+            priv_item.setForeground(qcolor_for_variant(priv_var))
+            if pr.tier != PrivilegeTier.USER:
+                priv_item.setFont(bold)
+            priv_item.setToolTip("\n".join(pr.reasons))
+            self.table.setItem(row, 1, priv_item)
+
+            ind_map = {
+                NetExposure.LIVE: (f"● {nr.badge_text}", "teal"),
+                NetExposure.KNOWN: ("◉ Known Net App", "blue"),
+                NetExposure.BLOCKED: ("⊘ Network Blocked", "red"),
+                NetExposure.LOCAL: ("○ Local Only", "gray"),
+            }
+            ind_txt, ind_var = ind_map[nr.exposure]
+            ind_item = QTableWidgetItem(ind_txt)
+            ind_item.setForeground(qcolor_for_variant(ind_var))
+            ind_item.setFont(bold)
+            self.table.setItem(row, 2, ind_item)
+
+            self.table.setItem(row, 3, QTableWidgetItem(ports_str))
+            self.table.setItem(row, 4, QTableWidgetItem(signals_str))
+
+            conf_txt, conf_var = self._confinement_label(app)
+            conf_item = QTableWidgetItem(conf_txt)
+            conf_item.setForeground(qcolor_for_variant(conf_var))
+            self.table.setItem(row, 5, conf_item)
+
+        if restore_row >= 0:
+            self.table.selectRow(restore_row)
+
+    def _inspect_selected(self) -> None:
+        row = self.table.currentRow()
+        if 0 <= row < len(self._displayed_apps):
+            self.inspectAppRequested.emit(self._displayed_apps[row].app_id)
+
+    def _cut_selected_network(self) -> None:
+        row = self.table.currentRow()
+        if not (0 <= row < len(self._displayed_apps)):
+            QMessageBox.information(self, "Select Application", "Select an application row first.")
+            return
+        app = self._displayed_apps[row]
+        prof = load_bwrap_profile(app)
+        prof.share_net = False
+        save_bwrap_profile(prof, title=f"Cut network in Bubblewrap for {app.name}")
+        QMessageBox.information(
+            self,
+            "Network Cut Configured",
+            f"Saved Bubblewrap offline profile (--unshare-net) for {app.name}.\n"
+            "Launch it via Blocker or enable its Desktop Launcher override in the Workbench.",
+        )
+        self.refreshRequested.emit()

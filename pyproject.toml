@@ -1,0 +1,85 @@
+[build-system]
+# The .deb, .rpm and Arch packages build with the distribution's hatchling (Debian 13:
+# 1.27, Fedora: 1.31, Arch: 1.32), so keep this floor low. Dependabot ignores it.
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blocker"
+version = "0.1.0"
+description = "Application confinement, network exposure radar, and firewall workbench for Linux (AppArmor, UFW, Bubblewrap)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+keywords = ["apparmor", "ufw", "bubblewrap", "sandbox", "firewall", "security", "kde", "plasma"]
+classifiers = [
+    "Environment :: X11 Applications :: KDE",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Firewalls",
+]
+# PySide6 comes from the system (pacman: pyside6, apt: python3-pyside6.*, dnf: python3-pyside6)
+# so Qt platform/theme plugins match the host KDE Plasma session.
+dependencies = []
+
+[project.gui-scripts]
+blocker = "blocker.app:main"
+
+[project.scripts]
+blocker-bwrap-exec = "blocker.bwrap_runner:main"
+
+[dependency-groups]
+dev = ["pytest>=9.0.0", "ruff>=0.11.0", "bandit>=1.8.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["blocker"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "blocker",
+    "tests",
+    "packaging/*.desktop",
+    "packaging/*.policy",
+    "packaging/man/*",
+    "README.md",
+    "LICENSE",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order
+    "B",            # bugbear
+    "UP",           # pyupgrade
+    "SIM",          # simplifications
+    "RUF",          # ruff-specific
+    "BLE",          # blind except
+    "S",            # bandit rules (bandit itself also runs, see justfile)
+    "PIE", "C4", "RET", "PTH",
+]
+ignore = [
+    "S603", "S607",  # subprocess with argument lists and PATH tools (bwrap, apparmor_parser, ufw...) is the design
+    "S404",          # importing subprocess
+    "RET504", "RET505",
+    "SIM108",        # ternaries aren't always clearer
+    "RUF001", "RUF003",  # typographic characters in UI strings are intended
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S108", "BLE001", "PTH", "E501"]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
+# B404/B603/B607: we invoke system security tools (apparmor_parser, ufw, bwrap, pkexec)
+# strictly with argument lists (shell=False), never a shell string built from untrusted input.
+skips = ["B404", "B603", "B607"]

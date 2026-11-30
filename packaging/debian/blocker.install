@@ -1,0 +1,3 @@
+packaging/blocker.desktop usr/share/applications
+packaging/com.performativenonsense.blocker.policy usr/share/polkit-1/actions
+blocker/icons/blocker.svg usr/share/icons/hicolor/scalable/apps

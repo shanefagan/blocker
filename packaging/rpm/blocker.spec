@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+
+Name:           blocker
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Application confinement, network radar, and firewall workbench
+BuildArch:      noarch
+
+License:        MIT
+URL:            https://github.com/shanefagan/blocker
+Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
+
+BuildRequires:  python3-devel
+BuildRequires:  pyproject-rpm-macros
+BuildRequires:  python3-hatchling
+BuildRequires:  python3-pytest
+BuildRequires:  python3-pyside6
+BuildRequires:  desktop-file-utils
+
+Requires:       python3dist(pyside6)
+Requires:       bubblewrap
+Requires:       polkit
+Requires:       hicolor-icon-theme
+Recommends:     ufw
+
+%description
+Blocker is a native Qt6 desktop workbench for inspecting application network
+exposure and managing sandboxing and firewall policies on Linux across three
+layers: Bubblewrap user-namespace containers, AppArmor MAC profiles and local
+overrides, and UFW host firewall rules and application port presets.
+
+Its Network Radar flags applications known or observed to use the network via
+live /proc/net socket inspection, ELF shared library linkage, desktop URI
+metadata, and an optional ephemeral eBPF live socket monitor that runs only
+while Blocker is open.
+
+%prep
+%autosetup
+
+%generate_buildrequires
+%pyproject_buildrequires
+
+%build
+%pyproject_wheel
+
+%install
+%pyproject_install
+%pyproject_save_files blocker
+install -Dpm0755 blocker/helper/privileged_apply.py %{buildroot}%{_prefix}/lib/blocker/blocker-apply
+install -Dpm0755 blocker/helper/ebpf_monitor.py %{buildroot}%{_prefix}/lib/blocker/blocker-ebpf-monitor
+install -Dpm0644 packaging/blocker.desktop %{buildroot}%{_datadir}/applications/blocker.desktop
+install -Dpm0644 packaging/com.performativenonsense.blocker.policy \
+    %{buildroot}%{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
+install -Dpm0644 blocker/icons/blocker.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/blocker.svg
+install -Dpm0644 packaging/man/blocker.1 %{buildroot}%{_mandir}/man1/blocker.1
+install -Dpm0644 packaging/man/blocker-bwrap-exec.1 %{buildroot}%{_mandir}/man1/blocker-bwrap-exec.1
+
+%check
+desktop-file-validate %{buildroot}%{_datadir}/applications/blocker.desktop
+export QT_QPA_PLATFORM=offscreen
+export PYTHONPATH=%{buildroot}%{python3_sitelib}
+%pytest -q -p no:cacheprovider tests
+
+%files -f %{pyproject_files}
+%license LICENSE
+%doc README.md
+%{_bindir}/blocker
+%{_bindir}/blocker-bwrap-exec
+%{_prefix}/lib/blocker/blocker-apply
+%{_prefix}/lib/blocker/blocker-ebpf-monitor
+%{_datadir}/applications/blocker.desktop
+%{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
+%{_datadir}/icons/hicolor/scalable/apps/blocker.svg
+%{_mandir}/man1/blocker.1*
+%{_mandir}/man1/blocker-bwrap-exec.1*
+
+%changelog
+* Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.0-1
+- Initial release: Bubblewrap container workbench, AppArmor 4.x policy editor, UFW firewall manager, and Network Radar

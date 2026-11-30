@@ -1,0 +1,526 @@
+"""Network capability & live socket/eBPF intelligence (/proc/net, ELF DT_NEEDED, metadata, eBPF)."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import re
+import struct
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from blocker.models import (
+    AppArmorMode,
+    AppArmorProfile,
+    AppNetworkReport,
+    DesktopApp,
+    EbpfExeTraffic,
+    NetExposure,
+    format_bytes,
+)
+
+OBSERVED_CACHE_PATH = Path.home() / ".local" / "share" / "blocker" / "network_observed.json"
+
+NETWORK_DESKTOP_CATEGORIES = {
+    "Network",
+    "WebBrowser",
+    "Email",
+    "InstantMessaging",
+    "Chat",
+    "IRCClient",
+    "FileTransfer",
+    "P2P",
+    "RemoteDesktop",
+    "Feed",
+    "News",
+    "Telephony",
+    "VideoConference",
+    "WebDevelopment",
+}
+
+NETWORK_URL_SCHEMES = (
+    "x-scheme-handler/http",
+    "x-scheme-handler/https",
+    "x-scheme-handler/ftp",
+    "x-scheme-handler/ssh",
+    "x-scheme-handler/sftp",
+    "x-scheme-handler/smb",
+    "x-scheme-handler/mailto",
+    "x-scheme-handler/irc",
+    "x-scheme-handler/ircs",
+    "x-scheme-handler/magnet",
+    "x-scheme-handler/discord",
+    "x-scheme-handler/slack",
+    "x-scheme-handler/steam",
+    "x-scheme-handler/tg",
+)
+
+NETWORK_SHARED_LIB_PREFIXES = (
+    "libcurl",
+    "libsoup-",
+    "libQt6Network",
+    "libQt5Network",
+    "libQt6WebEngineCore",
+    "libQt5WebEngineCore",
+    "libQt6WebSockets",
+    "libwebkit2gtk",
+    "libwebkitgtk",
+    "libjavascriptcoregtk",
+    "libssl.so",
+    "libgnutls",
+    "libnss3",
+    "libssh",
+    "libtorrent-rasterbar",
+    "libenet",
+    "libnghttp2",
+    "libnghttp3",
+    "libquiche",
+    "libwebsockets",
+    "libnm.so",
+    "libpcap",
+    "librdp",
+    "libfreerdp",
+    "libvncclient",
+)
+
+KNOWN_NET_RUNTIMES = {
+    "electron",
+    "firefox",
+    "brave",
+    "chromium",
+    "chrome",
+    "vivaldi",
+    "opera",
+    "zen-browser",
+    "thunderbird",
+    "discord",
+    "vesktop",
+    "steam",
+    "lutris",
+    "heroic",
+    "qbittorrent",
+    "transmission-qt",
+    "transmission-gtk",
+    "localsend",
+    "kdeconnect-app",
+    "kdeconnectd",
+    "signal-desktop",
+    "telegram-desktop",
+    "element-desktop",
+    "slack",
+    "spotify",
+    "obs",
+    "code",
+    "codium",
+    "antigravity",
+    "zed",
+}
+
+_SCRIPT_TARGET_RE = re.compile(r"(/opt/[^\s\"']+|/usr/lib/[^\s\"']+)")
+
+
+@dataclass
+class LiveExeSockets:
+    active_count: int = 0
+    listening_ports: set[int] = field(default_factory=set)
+    remote_ports: set[int] = field(default_factory=set)
+
+
+@dataclass
+class _ProcSock:
+    proto: str
+    local_port: int
+    rem_ip_hex: str
+    rem_port: int
+    state: int
+
+
+def _is_loopback_hex(ip_hex: str, ipv6: bool) -> bool:
+    if not ipv6:
+        return ip_hex.endswith("7F") or ip_hex == "00000000"
+    return ip_hex in (
+        "00000000000000000000000000000000",
+        "00000000000000000000000001000000",
+    )
+
+
+def _read_proc_net_table(path: Path, proto: str, ipv6: bool) -> dict[int, _ProcSock]:
+    by_inode: dict[int, _ProcSock] = {}
+    if not path.exists():
+        return by_inode
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[1:]
+    except OSError:
+        return by_inode
+
+    for line in lines:
+        cols = line.split()
+        if len(cols) < 10:
+            continue
+        try:
+            _, lport_h = cols[1].split(":")
+            rem_ip_h, rport_h = cols[2].split(":")
+            st = int(cols[3], 16)
+            inode = int(cols[9])
+            if inode == 0:
+                continue
+            by_inode[inode] = _ProcSock(
+                proto=proto,
+                local_port=int(lport_h, 16),
+                rem_ip_hex=rem_ip_h.upper(),
+                rem_port=int(rport_h, 16),
+                state=st,
+            )
+        except ValueError:
+            continue
+    return by_inode
+
+
+def scan_live_sockets_by_exe() -> dict[str, LiveExeSockets]:
+    """Map real executable paths to currently open TCP/UDP sockets in /proc."""
+    inodes: dict[int, _ProcSock] = {}
+    inodes.update(_read_proc_net_table(Path("/proc/net/tcp"), "tcp", ipv6=False))
+    inodes.update(_read_proc_net_table(Path("/proc/net/tcp6"), "tcp6", ipv6=True))
+    inodes.update(_read_proc_net_table(Path("/proc/net/udp"), "udp", ipv6=False))
+    inodes.update(_read_proc_net_table(Path("/proc/net/udp6"), "udp6", ipv6=True))
+    if not inodes:
+        return {}
+
+    by_exe: dict[str, LiveExeSockets] = {}
+    proc = Path("/proc")
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        fd_dir = entry / "fd"
+        try:
+            exe_real = str((entry / "exe").readlink()).removesuffix(" (deleted)")
+            fd_entries = list(fd_dir.iterdir())
+        except OSError:
+            continue
+
+        for fd in fd_entries:
+            try:
+                target = str(fd.readlink())
+            except OSError:
+                continue
+            if not (target.startswith("socket:[") and target.endswith("]")):
+                continue
+            try:
+                ino = int(target[8:-1])
+            except ValueError:
+                continue
+            sock = inodes.get(ino)
+            if sock is None:
+                continue
+
+            rec = by_exe.setdefault(exe_real, LiveExeSockets())
+            is_v6 = sock.proto.endswith("6")
+            if sock.proto.startswith("tcp") and sock.state == 0x0A:
+                rec.listening_ports.add(sock.local_port)
+            elif sock.proto.startswith("udp") and sock.rem_port == 0 and sock.local_port > 0:
+                rec.listening_ports.add(sock.local_port)
+                rec.active_count += 1
+            elif not _is_loopback_hex(sock.rem_ip_hex, is_v6) or sock.rem_port > 0:
+                rec.active_count += 1
+                if sock.rem_port > 0:
+                    rec.remote_ports.add(sock.rem_port)
+
+    return by_exe
+
+
+def load_observed_history() -> dict[str, dict]:
+    if not OBSERVED_CACHE_PATH.exists():
+        return {}
+    try:
+        data = json.loads(OBSERVED_CACHE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_observed_history(history: dict[str, dict]) -> None:
+    with contextlib.suppress(OSError):
+        OBSERVED_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = OBSERVED_CACHE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        tmp.chmod(0o600)
+        tmp.replace(OBSERVED_CACHE_PATH)
+
+
+def update_observed_history(live_sockets: dict[str, LiveExeSockets]) -> dict[str, dict]:
+    """Record binaries seen holding active network sockets so Blocker remembers them later."""
+    history = load_observed_history()
+    now = int(time.time())
+    changed = False
+
+    for exe, info in live_sockets.items():
+        if info.active_count == 0 and not info.listening_ports:
+            continue
+        prev = history.get(exe)
+        ports = sorted(info.listening_ports | info.remote_ports)[:8]
+        if prev is None or prev.get("ports") != ports:
+            entry = dict(prev) if isinstance(prev, dict) else {}
+            entry["last_seen"] = now
+            entry["ports"] = ports
+            history[exe] = entry
+            changed = True
+
+    if changed:
+        _save_observed_history(history)
+    return history
+
+
+def record_ebpf_observed_exes(exes: list[str]) -> None:
+    """Persist executables observed sending/receiving packets by the live eBPF monitor."""
+    if not exes:
+        return
+    history = load_observed_history()
+    now = int(time.time())
+    changed = False
+    for exe in exes:
+        prev = history.get(exe)
+        if prev is None or not prev.get("ebpf"):
+            entry = dict(prev) if isinstance(prev, dict) else {}
+            entry["last_seen"] = now
+            entry["ebpf"] = True
+            history[exe] = entry
+            changed = True
+    if changed:
+        _save_observed_history(history)
+
+
+def read_elf_needed_libs(binary_path: Path) -> list[str]:
+    """Fast pure-Python 64-bit ELF DT_NEEDED reader (zero subprocesses)."""
+    try:
+        with binary_path.open("rb") as f:
+            hdr = f.read(64)
+            if len(hdr) < 64 or hdr[:4] != b"\x7fELF":
+                return []
+            ei_class, ei_data = hdr[4], hdr[5]
+            if ei_class != 2 or ei_data != 1:
+                return []
+            e_shoff = struct.unpack_from("<Q", hdr, 40)[0]
+            e_shentsize, e_shnum = struct.unpack_from("<HH", hdr, 58)
+            if e_shoff == 0 or e_shnum == 0 or e_shnum > 256 or e_shentsize < 64:
+                return []
+
+            f.seek(e_shoff)
+            sh_raw = f.read(e_shentsize * e_shnum)
+            if len(sh_raw) < e_shentsize * e_shnum:
+                return []
+
+            dyn_offset = dyn_size = dyn_link = 0
+            for i in range(e_shnum):
+                base = i * e_shentsize
+                sh_type = struct.unpack_from("<I", sh_raw, base + 4)[0]
+                if sh_type == 6:
+                    dyn_offset, dyn_size = struct.unpack_from("<QQ", sh_raw, base + 24)
+                    dyn_link = struct.unpack_from("<I", sh_raw, base + 40)[0]
+                    break
+
+            if dyn_size == 0 or dyn_link >= e_shnum:
+                return []
+
+            str_base = dyn_link * e_shentsize
+            str_offset, str_size = struct.unpack_from("<QQ", sh_raw, str_base + 24)
+            if str_size == 0 or str_size > 4 * 1024 * 1024:
+                return []
+
+            f.seek(str_offset)
+            dynstr = f.read(str_size)
+            f.seek(dyn_offset)
+            dyn_bytes = f.read(min(dyn_size, 65536))
+
+            needed: list[str] = []
+            for off in range(0, len(dyn_bytes) - 15, 16):
+                d_tag, d_val = struct.unpack_from("<Qq", dyn_bytes, off)
+                if d_tag == 0:
+                    break
+                if d_tag == 1 and 0 <= d_val < len(dynstr):
+                    end = dynstr.find(b"\x00", d_val)
+                    name = dynstr[d_val : end if end != -1 else len(dynstr)].decode("utf-8", errors="ignore")
+                    if name:
+                        needed.append(name)
+            return needed
+    except (OSError, struct.error):
+        return []
+
+
+def _inspect_wrapper_script(path: Path) -> tuple[list[str], bool]:
+    """If an app's entry in /usr/bin is a shell wrapper, inspect its target binary or Electron runtime."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return [], False
+
+    if head.startswith(b"\x7fELF") or not head.startswith(b"#!"):
+        return [], False
+
+    txt = head.decode("utf-8", errors="ignore")
+    uses_electron = "electron" in txt.lower() or "app.asar" in txt.lower()
+    for m in _SCRIPT_TARGET_RE.finditer(txt):
+        cand = Path(m.group(1))
+        if cand.is_file():
+            libs = read_elf_needed_libs(cand)
+            if libs:
+                return libs, uses_electron
+    return [], uses_electron
+
+
+def analyze_app_network(
+    app: DesktopApp,
+    profiles_by_file: dict[str, AppArmorProfile],
+    live_sockets: dict[str, LiveExeSockets],
+    observed_history: dict[str, dict],
+    elf_cache: dict[str, tuple[list[str], bool]],
+    ebpf_traffic: dict[str, EbpfExeTraffic] | None = None,
+) -> AppNetworkReport:
+    """Combine live eBPF traffic, /proc/net sockets, ELF linkage, AppArmor, UFW, and metadata."""
+    signals: list[str] = []
+    linked_net: list[str] = []
+    active_sockets = 0
+    listening_ports: set[int] = set()
+    remote_ports: set[int] = set()
+    observed_hit = False
+    ebpf_tx = ebpf_rx = 0
+    ebpf_tx_rate = ebpf_rx_rate = 0.0
+
+    bin_real = ""
+    if app.binary_path:
+        p = Path(app.binary_path)
+        bin_real = str(p.resolve()) if p.exists() else app.binary_path
+
+    # 1. Live eBPF session traffic (if optional eBPF monitor is enabled)
+    if ebpf_traffic:
+        for candidate in {bin_real, app.binary_path}:
+            if candidate and candidate in ebpf_traffic:
+                et = ebpf_traffic[candidate]
+                ebpf_tx += et.tx_bytes
+                ebpf_rx += et.rx_bytes
+                ebpf_tx_rate += et.tx_rate_bps
+                ebpf_rx_rate += et.rx_rate_bps
+        if (ebpf_tx + ebpf_rx) > 0:
+            rate_str = ""
+            if (ebpf_tx_rate + ebpf_rx_rate) >= 16.0:
+                rate_str = f" (↑ {format_bytes(ebpf_tx_rate)}/s · ↓ {format_bytes(ebpf_rx_rate)}/s)"
+            signals.append(f"eBPF live: ↑ {format_bytes(ebpf_tx)} · ↓ {format_bytes(ebpf_rx)}{rate_str}")
+
+    # 2. Live open sockets in /proc/net
+    for candidate in {bin_real, app.binary_path}:
+        if candidate and candidate in live_sockets:
+            ls = live_sockets[candidate]
+            active_sockets += ls.active_count
+            listening_ports.update(ls.listening_ports)
+            remote_ports.update(ls.remote_ports)
+
+    if active_sockets > 0:
+        rports = ", ".join(f":{pt}" for pt in sorted(remote_ports)[:4])
+        signals.append(f"Live sockets: {active_sockets} active" + (f" ({rports})" if rports else ""))
+    if listening_ports:
+        lports = ", ".join(f":{pt}" for pt in sorted(listening_ports)[:5])
+        signals.append(f"Listening ports: {lports}")
+
+    # 3. Historical socket/eBPF observation on this machine
+    if bin_real and bin_real in observed_history:
+        observed_hit = True
+        hist_entry = observed_history[bin_real]
+        if active_sockets == 0 and not listening_ports and (ebpf_tx + ebpf_rx) == 0:
+            hist_ports = hist_entry.get("ports", []) if isinstance(hist_entry, dict) else []
+            via = "eBPF/sockets" if (isinstance(hist_entry, dict) and hist_entry.get("ebpf")) else "sockets"
+            pt_str = f" ({', '.join(f':{p}' for p in hist_ports[:4])})" if hist_ports else ""
+            signals.append(f"Observed previously via {via}{pt_str}")
+
+    # 4. ELF dynamic library linkage & wrapper inspection
+    if bin_real and Path(bin_real).is_file():
+        if bin_real not in elf_cache:
+            bp = Path(bin_real)
+            libs = read_elf_needed_libs(bp)
+            elec = False
+            if not libs:
+                libs, elec = _inspect_wrapper_script(bp)
+            elf_cache[bin_real] = (libs, elec)
+        raw_libs, uses_electron = elf_cache[bin_real]
+        for lib in raw_libs:
+            if any(lib.startswith(pref) for pref in NETWORK_SHARED_LIB_PREFIXES):
+                linked_net.append(lib)
+        if linked_net:
+            short = ", ".join(linked_net[:3]) + ("…" if len(linked_net) > 3 else "")
+            signals.append(f"Links network libs: {short}")
+        if uses_electron:
+            signals.append("Electron / Chromium runtime")
+
+    if app.binary_name.lower() in KNOWN_NET_RUNTIMES and not linked_net:
+        signals.append(f"Networked runtime ({app.binary_name})")
+
+    # 5. Desktop categories & URL scheme MIME handlers
+    net_cats = [c for c in app.categories if c in NETWORK_DESKTOP_CATEGORIES]
+    if net_cats:
+        signals.append(f"Desktop category: {', '.join(net_cats[:2])}")
+
+    schemes = [
+        m.split("/", 1)[1] for m in app.mime_types if any(m.startswith(s) for s in NETWORK_URL_SCHEMES) and "/" in m
+    ]
+    if schemes:
+        signals.append(f"Handles network URIs: {', '.join(schemes[:3])}")
+
+    # 6. UFW preset & AppArmor profile network rules
+    if app.matched_ufw_presets:
+        signals.append(f"UFW port preset: {', '.join(app.matched_ufw_presets[:2])}")
+
+    aa_blocks_net = False
+    for fname in app.matched_apparmor:
+        prof = profiles_by_file.get(fname)
+        if prof is None:
+            continue
+        if prof.mode == AppArmorMode.ENFORCE and (
+            prof.managed_overrides.deny_network_ipv4 and prof.managed_overrides.deny_network_ipv6
+        ):
+            aa_blocks_net = True
+        if any(not r.startswith("deny") for r in prof.network_rules) or "nameservice" in prof.abstractions:
+            signals.append(f"AppArmor '{prof.filename}' declares network rules")
+            break
+
+    bwrap_blocks_net = (app.is_bwrap_overridden or app.has_saved_bwrap) and not app.bwrap_shares_net
+    is_blocked = aa_blocks_net or bwrap_blocks_net
+    if bwrap_blocks_net:
+        signals.insert(0, "Blocked via bwrap (--unshare-net)")
+    if aa_blocks_net:
+        signals.insert(0, "Blocked via AppArmor (deny network)")
+
+    is_live = active_sockets > 0 or bool(listening_ports) or (ebpf_tx + ebpf_rx) > 0
+    uses_network = (
+        is_live
+        or observed_hit
+        or bool(linked_net)
+        or bool(net_cats)
+        or bool(schemes)
+        or bool(app.matched_ufw_presets)
+        or (app.binary_name.lower() in KNOWN_NET_RUNTIMES)
+    )
+
+    if is_blocked:
+        exposure = NetExposure.BLOCKED
+    elif is_live:
+        exposure = NetExposure.LIVE
+    elif uses_network:
+        exposure = NetExposure.KNOWN
+    else:
+        exposure = NetExposure.LOCAL
+
+    return AppNetworkReport(
+        exposure=exposure,
+        uses_network=uses_network,
+        is_blocked=is_blocked,
+        active_sockets=active_sockets,
+        listening_ports=sorted(listening_ports),
+        remote_ports=sorted(remote_ports),
+        linked_net_libs=linked_net,
+        signals=signals,
+        ebpf_tx_bytes=ebpf_tx,
+        ebpf_rx_bytes=ebpf_rx,
+        ebpf_tx_rate=ebpf_tx_rate,
+        ebpf_rx_rate=ebpf_rx_rate,
+        observed_before=observed_hit,
+    )

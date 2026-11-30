@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+if [[ -x "$DIR/.venv/bin/python" ]]; then
+    exec "$DIR/.venv/bin/python" -m blocker "$@"
+fi
+export PYTHONPATH="$DIR:${PYTHONPATH:-}"
+exec /usr/bin/python3 -m blocker "$@"

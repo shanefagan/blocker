@@ -1,0 +1,44 @@
+Source: blocker
+Section: admin
+Priority: optional
+Maintainer: Shane Fagan <mail@shanefagan.com>
+Build-Depends: debhelper-compat (= 13),
+               dh-sequence-python3,
+               pybuild-plugin-pyproject,
+               python3-all,
+               python3-hatchling,
+               python3-pytest <!nocheck>,
+               python3-pyside6.qtcore <!nocheck>,
+               python3-pyside6.qtdbus <!nocheck>,
+               python3-pyside6.qtgui <!nocheck>,
+               python3-pyside6.qtwidgets <!nocheck>
+Standards-Version: 4.7.2
+Homepage: https://github.com/shanefagan/blocker
+Vcs-Browser: https://github.com/shanefagan/blocker
+Vcs-Git: https://github.com/shanefagan/blocker.git
+Rules-Requires-Root: no
+
+Package: blocker
+Architecture: all
+Depends: ${misc:Depends},
+         ${python3:Depends},
+         bubblewrap,
+         hicolor-icon-theme,
+         polkitd | policykit-1,
+         pkexec,
+         python3-pyside6.qtcore,
+         python3-pyside6.qtdbus,
+         python3-pyside6.qtgui,
+         python3-pyside6.qtwidgets
+Recommends: apparmor,
+            ufw
+Description: application confinement, network radar, and firewall workbench
+ Blocker is a native Qt6 desktop workbench for inspecting application network
+ exposure and managing sandboxing and firewall policies on Linux across three
+ layers: Bubblewrap user-namespace containers, AppArmor MAC profiles and local
+ overrides, and UFW host firewall rules and application port presets.
+ .
+ Its Network Radar flags applications known or observed to use the network via
+ live /proc/net socket inspection, ELF shared library linkage, desktop URI
+ metadata, and an optional ephemeral eBPF live socket monitor that runs only
+ while Blocker is open.

@@ -1,0 +1,90 @@
+.TH BLOCKER 1 "2026-11" "blocker 0.1.0"
+.SH NAME
+blocker \- application confinement, network radar, and firewall workbench
+.SH SYNOPSIS
+.B blocker
+.RB [ \-\-page
+.IR apps | radar | apparmor | ufw | history ]
+.br
+.B blocker
+.BR \-\-history " | " \-\-revert\-last " | " \-\-revert\-problematic " | " \-\-revert
+.I ID
+.br
+.B blocker
+.BR \-\-version " | " \-\-check\-install
+.SH DESCRIPTION
+.B blocker
+is a native Qt6 desktop workbench for inspecting application network exposure and
+managing sandboxing and firewall policies on Linux across three layers:
+.BR bwrap (1)
+user-namespace containers,
+.BR apparmor (7)
+MAC profiles and local overrides in
+.IR /etc/apparmor.d/local/ ,
+and
+.BR ufw (8)
+host firewall rules and application port presets.
+.PP
+Its Network Radar flags applications known or observed to access the network using
+live
+.I /proc/net
+socket mapping, ELF
+.B DT_NEEDED
+shared library inspection, freedesktop URI/category metadata, policy declarations,
+and an optional ephemeral
+.B eBPF
+socket tracepoint monitor that runs strictly while Blocker is open and detaches
+automatically when stopped or closed.
+.SH OPTIONS
+.TP
+.BI \-\-page " PAGE"
+Open directly on
+.BR apps ,
+.BR radar ,
+.BR apparmor ,
+.BR ufw ,
+or
+.BR history .
+.TP
+.B \-\-history
+List recorded changes from the SQLite history database and exit.
+.TP
+.B \-\-revert\-last
+Revert the most recent active change recorded in the database.
+.TP
+.B \-\-revert\-problematic
+Revert all active changes currently flagged as problematic.
+.TP
+.BI \-\-revert " ID"
+Revert a specific change ID from the database.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.B \-\-check\-install
+Import every module and instantiate the UI offscreen, then exit 0 on success or 1
+on failure. Requires no display server.
+.SH FILES
+.TP
+.I ~/.config/blocker/bwrap/
+Saved per-application Bubblewrap container profiles (JSON).
+.TP
+.I ~/.local/share/blocker/homes/
+Persistent isolated home directories for applications configured with sandbox homes.
+.TP
+.I ~/.local/share/blocker/history.db
+SQLite WAL database storing every Bubblewrap, AppArmor, and UFW change over time
+with full rollback snapshots and detected denial/crash incidents.
+.TP
+.I ~/.local/share/blocker/network_observed.json
+Local ledger of executables previously observed holding active network sockets.
+.TP
+.I /etc/apparmor.d/local/
+Local AppArmor override fragments validated with
+.BR apparmor_parser (8)
+and applied via Polkit.
+.SH SEE ALSO
+.BR blocker-bwrap-exec (1),
+.BR bwrap (1),
+.BR apparmor_parser (8),
+.BR ufw (8)

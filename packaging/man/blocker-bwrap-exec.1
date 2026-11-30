@@ -1,0 +1,23 @@
+.TH BLOCKER-BWRAP-EXEC 1 "2026-11" "blocker 0.1.0"
+.SH NAME
+blocker-bwrap-exec \- launch an application inside its saved Blocker Bubblewrap sandbox
+.SH SYNOPSIS
+.B blocker-bwrap-exec
+.BI \-\-app\-id " ID"
+.RB [ \-\- ]
+.RI [ ARGS... ]
+.SH DESCRIPTION
+.B blocker-bwrap-exec
+reads the saved Bubblewrap profile
+.I ~/.config/blocker/bwrap/ID.json
+created by
+.BR blocker (1)
+and executes the application inside
+.BR bwrap (1)
+with the configured namespace, socket, device, and home isolation flags. It is
+used by
+.I ~/.local/share/applications/*.desktop
+launcher overrides installed from Blocker.
+.SH SEE ALSO
+.BR blocker (1),
+.BR bwrap (1)

@@ -1,0 +1,68 @@
+# Blocker
+
+Application confinement, network exposure radar, and firewall workbench for Linux desktops — built with **Python** and **Qt6 / PySide6**, uniting **Bubblewrap (`bwrap`)**, **AppArmor**, and **UFW** in one security control center.
+
+## What It Does
+
+- **Network Radar & Per-App Network Flagging**
+  - Flags installed applications that are actively using or known to use network access across six local signals (no root daemon required):
+    1. **Live `/proc/net` TCP & UDP sockets** mapped to user process file descriptors (active remote endpoints and local listening ports).
+    2. **Historical socket ledger** (`~/.local/share/blocker/network_observed.json`, `0600`) remembering binaries previously seen holding open network sockets on your machine.
+    3. **ELF `DT_NEEDED` shared library inspection** (`libcurl`, `libQt6Network`, `libsoup`, `libwebkit2gtk`, `libnss3`, `libssl`, `libtorrent-rasterbar`, Electron/CEF wrappers, etc.).
+    4. **Desktop & URI scheme metadata** (`Network`, `WebBrowser`, `InstantMessaging`, `P2P`, `x-scheme-handler/http`, `magnet`, etc.).
+    5. **AppArmor network declarations** and **UFW application port presets**.
+    6. **Optional Ephemeral eBPF Live Monitor**: Built-in, zero-dependency `SYS_bpf` monitor (`raw_tp/sock_send_length` and `raw_tp/sock_recv_length`) that runs **only while Blocker is open and opted-in**. Tracks real-time per-executable IPv4/IPv6 TX/RX throughput, catches short-lived network bursts, and automatically detaches its kernel tracepoints the instant you stop it or close the window.
+  - Highlights **Unconfined Network Apps** so you can spot network-facing binaries running without container or MAC isolation and cut their network access (`bwrap --unshare-net` or AppArmor `deny network`) in one click.
+
+- **Root vs. User-Level & Group Permissions Inspector**
+  - Classifies every desktop app by execution privilege: **Root-level** (`pkexec`/`sudo`/setuid-root/UID 0), **Elevated** (Linux `security.capability` file capabilities, setgid, or Polkit root helper policies), or **User-level** with its full list of inherited host supplementary groups (`wheel`, `sys`, `storage`, `i2c`, `uucp`, `plugdev`, `rfkill`, `network`, `video`, `render`, etc.).
+  - Lets you strip host groups and file capabilities in one click via Bubblewrap `--unshare-user` (**🔒 Harden Access**).
+
+- **Bubblewrap (`bwrap`) Container Workbench (Unprivileged)**
+  - 2-column container matrix covering namespaces (`--share-net` / `--unshare-net`, `--unshare-user`, `--unshare-pid`, `--unshare-ipc`, `--clearenv`), session sockets (Wayland, X11/XWayland, PipeWire/PulseAudio, D-Bus), hardware nodes (`/dev/dri`, `/dev/nvidia*`, `/dev/video*`, `/dev/bus/usb`), and Home isolation (`Persistent Sandbox Home` with automatic read-only KDE/GTK theme passthrough, `Ephemeral tmpfs Home`, or `Real Home` with `~/.ssh`/`~/.gnupg` masking).
+  - Run applications sandboxed directly or toggle a `~/.local/share/applications/` `.desktop` override (which sets `DBusActivatable=false` and adds a right-click *"Launch Without Blocker Sandbox"* desktop action).
+
+- **AppArmor 4.x Policy, `apparmor.d` Provenance & Complain → Enforce Flow**
+  - Reads `/etc/apparmor.d/`, `/etc/apparmor.d/disable/`, and `/etc/apparmor.d/local/<profile>` without root, identifying profile origin (`apparmor` core, `apparmor.d` community suite, Blocker template, or local/custom).
+  - Preserves original upstream Copyright & `GPL-2.0-only` license headers verbatim whenever upgrading or modifying profiles.
+  - Detects missing `apparmor.d` shared abstractions and lets you install `apparmor.d` from the repo, disable orphaned profiles, or explicitly apply a Blocker template.
+  - **Complain → Enforce Promotion & Logged Denials**: Scans `journalctl` for quiet Complain-mode profiles (0 `ALLOWED` complaints in 7 days) and offers one-click promotion to **Enforce (Block + Audit Log)**. Emits `audit deny` by default so blocked attempts are logged to `journalctl` and surfaced in History & Rollback.
+  - Pre-validates all staged edits in memory via `apparmor_parser -S -K` before prompting for Polkit authentication.
+
+- **UFW Host Firewall Workbench**
+  - Reads `/etc/ufw/ufw.conf`, `/etc/default/ufw`, `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` (decoding hex comments and `%20` app names), and `/etc/ufw/applications.d/` presets directly without root.
+
+- **SQLite Change History, Issue Detection & One-Click Rollback**
+  - Every Bubblewrap, AppArmor, and UFW change is stored over time in `~/.local/share/blocker/history.db` (SQLite WAL, `0600`) together with full pre-change file snapshots and inverse firewall commands.
+  - **Problematic Change Detection**: Automatically flags changes as `⚠ Problematic` when a sandboxed launch crashes within 2 seconds, when `journalctl` logs `apparmor="DENIED"` events for a modified profile after a change, or when a profile fails `apparmor_parser` validation.
+  - Revert any individual change (or batch-revert all problematic changes) from the **History & Rollback** page, the per-app alert banner, or the CLI (`blocker --history`, `blocker --revert-last`, `blocker --revert-problematic`, `blocker --revert <ID>`).
+
+- **Atomic Polkit (`pkexec`) Queue & Diff Review**
+  - Queues AppArmor and UFW changes, displays syntax-highlighted unified diffs and CLI commands (or exports a standalone `.sh` script), backs up modified files to `/etc/apparmor.d/.blocker-backups/`, and applies everything in a single `pkexec` transaction.
+
+## Development & Checks
+
+`just` drives development, linting, security scanning, testing, and multi-distro packaging (matching what CI runs):
+
+```bash
+just dev          # create .venv on top of system PySide6 + install ruff, bandit, pytest
+just run          # launch Blocker from source
+just check        # ruff lint + format check, bandit security scan, pytest, --check-install
+```
+
+## Installing on Arch / CachyOS
+
+```bash
+./install.sh              # build packaging/arch PKGBUILD with makepkg and install via pacman -U
+./install.sh --uninstall  # remove the package (keeps saved profiles in ~/.config/blocker)
+```
+
+## Packaging & Releases
+
+- **Arch / CachyOS**: `just arch` -> `packaging/arch/blocker-*.pkg.tar.zst`
+- **Debian 13+ / Ubuntu 25.04+**: `just deb` -> `target/debian/blocker_*.deb`
+- **Fedora**: `just rpm` -> `target/rpm/RPMS/noarch/blocker-*.rpm`
+- **Bump version across all specs, changelogs & man pages**:
+  ```bash
+  just bump 0.2.0 "Summary of changes"
+  ```

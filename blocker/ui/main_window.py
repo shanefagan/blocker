@@ -1,0 +1,480 @@
+"""Main workbench window for Blocker with left rail, optional ephemeral eBPF monitor, and SQLite rollback."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from PySide6.QtCore import QSize, QThread, QTimer, Signal
+from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from blocker import APP_NAME, __version__
+from blocker.backends.apparmor import (
+    is_apparmor_lsm_enabled,
+    is_apparmor_service_active,
+    load_all_profiles,
+    scan_running_processes,
+)
+from blocker.backends.bwrap import is_bwrap_available
+from blocker.backends.desktop_apps import discover_desktop_apps
+from blocker.backends.ebpf_client import EbpfMonitorClient
+from blocker.backends.enforce_advisor import ProfileComplaintStats, scan_complain_activity
+from blocker.backends.history_db import ChangeRecord, HistoryDB, read_recent_ufw_blocks
+from blocker.backends.net_intel import (
+    analyze_app_network,
+    load_observed_history,
+    scan_live_sockets_by_exe,
+)
+from blocker.backends.polkit import ChangeQueue
+from blocker.backends.ufw import load_ufw_state
+from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwState, format_bytes
+from blocker.ui.app_page import ApplicationsPage
+from blocker.ui.apparmor_page import AppArmorPage
+from blocker.ui.diff_dialog import ReviewChangesDialog
+from blocker.ui.history_page import HistoryPage
+from blocker.ui.radar_page import NetworkRadarPage
+from blocker.ui.ufw_page import UfwPage
+from blocker.ui.widgets import is_dark_mode
+
+
+@dataclass
+class _SystemStateSnapshot:
+    lsm_ok: bool
+    svc_ok: bool
+    svc_state: str
+    profiles: list[AppArmorProfile]
+    ufw_state: UfwState
+    apps: list[DesktopApp]
+    bwrap_ok: bool
+    complain_activity: dict[str, ProfileComplaintStats]
+    ufw_blocks: list[str]
+    changes: list[ChangeRecord]
+
+
+class _StateRefreshWorker(QThread):
+    """Collects AppArmor, UFW, journalctl, ELF, xattr, and Polkit state off the GUI thread."""
+
+    snapshotReady = Signal(object)
+
+    def __init__(
+        self,
+        db_path: Path,
+        ebpf_traffic: dict[str, EbpfExeTraffic] | None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._db_path = db_path
+        self._ebpf_traffic = ebpf_traffic
+
+    def run(self) -> None:
+        worker_db = HistoryDB(self._db_path)
+        worker_db.scan_system_for_problematic_changes()
+
+        lsm_ok = is_apparmor_lsm_enabled()
+        svc_ok, svc_state = is_apparmor_service_active()
+        profiles = load_all_profiles()
+        ufw_state = load_ufw_state()
+        running_map = scan_running_processes()
+        apps = discover_desktop_apps(
+            profiles,
+            ufw_state.app_presets,
+            running_map,
+            ebpf_traffic=self._ebpf_traffic,
+        )
+        bwrap_ok = is_bwrap_available()
+        complain_activity = scan_complain_activity(window_days=7)
+        ufw_blocks = read_recent_ufw_blocks(limit=25)
+        changes = worker_db.list_changes(limit=300)
+
+        self.snapshotReady.emit(
+            _SystemStateSnapshot(
+                lsm_ok=lsm_ok,
+                svc_ok=svc_ok,
+                svc_state=svc_state,
+                profiles=profiles,
+                ufw_state=ufw_state,
+                apps=apps,
+                bwrap_ok=bwrap_ok,
+                complain_activity=complain_activity,
+                ufw_blocks=ufw_blocks,
+                changes=changes,
+            )
+        )
+
+
+class MainWindow(QMainWindow):
+    """Primary KDE/Qt6 workbench window for Blocker."""
+
+    def __init__(self, db: HistoryDB | None = None) -> None:
+        super().__init__()
+        self.setWindowTitle(f"{APP_NAME} — Application Confinement, Network Radar & Firewall")
+        icon_svg = Path(__file__).resolve().parents[1] / "icons" / "blocker.svg"
+        if icon_svg.is_file():
+            self.setWindowIcon(QIcon(str(icon_svg)))
+        else:
+            self.setWindowIcon(QIcon.fromTheme("security-high"))
+        self.resize(1340, 850)
+
+        self.db = db or HistoryDB()
+        self.queue = ChangeQueue(db=self.db)
+        self.queue.subscribe(self._on_queue_updated)
+
+        self.ebpf = EbpfMonitorClient(self)
+        self.ebpf.stateChanged.connect(self._on_ebpf_state_changed)
+        self.ebpf.trafficUpdated.connect(self._on_ebpf_tick)
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            app_inst.aboutToQuit.connect(self._shutdown_workers)
+
+        self._cached_profiles: list[AppArmorProfile] = []
+        self._cached_ufw = UfwState()
+        self._cached_apps: list[DesktopApp] = []
+        self._elf_cache: dict[str, tuple[list[str], bool]] = {}
+        self._refresh_worker: _StateRefreshWorker | None = None
+        self._refresh_queued = False
+
+        central = QWidget(self)
+        self.setCentralWidget(central)
+        outer_h = QHBoxLayout(central)
+        outer_h.setContentsMargins(0, 0, 0, 0)
+        outer_h.setSpacing(0)
+
+        # ================= LEFT VERTICAL NAVIGATION RAIL =================
+        rail = QFrame(central)
+        rail.setObjectName("BlockerNavRail")
+        rail.setFixedWidth(204)
+        dark = is_dark_mode()
+        rail_bg = "rgba(0, 0, 0, 0.18)" if dark else "rgba(0, 0, 0, 0.045)"
+        rail_border = "rgba(255, 255, 255, 0.09)" if dark else "rgba(0, 0, 0, 0.12)"
+        rail.setStyleSheet(
+            f"QFrame#BlockerNavRail {{ background-color: {rail_bg}; border-right: 1px solid {rail_border}; }}"
+        )
+        rl = QVBoxLayout(rail)
+        rl.setContentsMargins(10, 14, 10, 12)
+        rl.setSpacing(6)
+
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(8)
+        logo_lbl = QLabel()
+        if icon_svg.is_file():
+            logo_lbl.setPixmap(QIcon(str(icon_svg)).pixmap(26, 26))
+        brand_row.addWidget(logo_lbl)
+
+        brand_txt = QLabel(APP_NAME)
+        bf = brand_txt.font()
+        bf.setPointSize(bf.pointSize() + 3)
+        bf.setWeight(QFont.Weight.Bold)
+        brand_txt.setFont(bf)
+        brand_txt.setStyleSheet("background: transparent;")
+        brand_row.addWidget(brand_txt)
+        brand_row.addStretch(1)
+        rl.addLayout(brand_row)
+
+        ver_sub = QLabel(f"v{__version__} · Security Workbench")
+        vf = ver_sub.font()
+        vf.setPointSize(max(8, vf.pointSize() - 2))
+        ver_sub.setFont(vf)
+        muted = "#8b95a5" if dark else "#5b6472"
+        ver_sub.setStyleSheet(f"color: {muted}; padding-bottom: 8px; background: transparent;")
+        rl.addWidget(ver_sub)
+
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        checked_bg = "rgba(59, 130, 246, 0.22)" if dark else "rgba(37, 99, 235, 0.14)"
+        checked_fg = "#93c5fd" if dark else "#1d4ed8"
+        nav_btn_style = (
+            "QPushButton { text-align: left; padding: 9px 12px; border-radius: 6px; border: 1px solid transparent; }"
+            f"QPushButton:checked {{ font-weight: bold; background-color: {checked_bg}; "
+            f"color: {checked_fg}; border: 1px solid {checked_fg}; }}"
+        )
+
+        nav_items = [
+            ("Applications", "applications-all", 0),
+            ("Network Radar", "network-workgroup", 1),
+            ("AppArmor Policies", "security-medium", 2),
+            ("UFW Firewall", "network-firewall", 3),
+            ("History & Rollback", "edit-undo", 4),
+        ]
+        self._history_nav_btn: QPushButton | None = None
+        for label, icon_name, idx in nav_items:
+            btn = QPushButton(f"  {label.replace('&', '&&')}")
+            ic = QIcon.fromTheme(icon_name)
+            if not ic.isNull():
+                btn.setIcon(ic)
+                btn.setIconSize(QSize(18, 18))
+            btn.setCheckable(True)
+            if idx == 0:
+                btn.setChecked(True)
+            btn.setStyleSheet(nav_btn_style)
+            btn.clicked.connect(lambda _=False, p=idx: self.switch_to_page(p))
+            self.nav_group.addButton(btn, idx)
+            rl.addWidget(btn)
+            if idx == 4:
+                self._history_nav_btn = btn
+
+        rl.addStretch(1)
+
+        telem_frame = QFrame(rail)
+        telem_frame.setObjectName("RailTelem")
+        t_bg = "rgba(255, 255, 255, 0.03)" if dark else "rgba(255, 255, 255, 0.6)"
+        telem_frame.setStyleSheet(
+            f"QFrame#RailTelem {{ background-color: {t_bg}; border: 1px solid {rail_border}; border-radius: 6px; }}"
+        )
+        tl = QVBoxLayout(telem_frame)
+        tl.setContentsMargins(9, 8, 9, 8)
+        tl.setSpacing(3)
+
+        self.rail_lsm_lbl = QLabel("AppArmor: …")
+        self.rail_ufw_lbl = QLabel("UFW: …")
+        self.rail_bwrap_lbl = QLabel("bwrap: …")
+        self.rail_ebpf_lbl = QLabel("○ eBPF: Off")
+        self.rail_db_lbl = QLabel("History DB: …")
+        for lbl in (
+            self.rail_lsm_lbl,
+            self.rail_ufw_lbl,
+            self.rail_bwrap_lbl,
+            self.rail_ebpf_lbl,
+            self.rail_db_lbl,
+        ):
+            sf = lbl.font()
+            sf.setPointSize(max(8, sf.pointSize() - 1))
+            lbl.setFont(sf)
+            lbl.setWordWrap(True)
+            lbl.setStyleSheet("background: transparent;")
+            tl.addWidget(lbl)
+        rl.addWidget(telem_frame)
+
+        self.rail_ebpf_btn = QPushButton("▶ Start eBPF Monitor")
+        self.rail_ebpf_btn.setToolTip("Optional live per-process network monitor (runs only while Blocker is open)")
+        self.rail_ebpf_btn.clicked.connect(self.toggle_ebpf_monitor)
+        rl.addWidget(self.rail_ebpf_btn)
+
+        self.refresh_btn = QPushButton("↻ Refresh State (F5)")
+        self.refresh_btn.clicked.connect(self.reload_system_state)
+        rl.addWidget(self.refresh_btn)
+
+        outer_h.addWidget(rail)
+
+        # ================= RIGHT CONTENT COLUMN =================
+        right_col = QWidget(central)
+        rc_l = QVBoxLayout(right_col)
+        rc_l.setContentsMargins(0, 0, 0, 0)
+        rc_l.setSpacing(0)
+
+        self.pending_bar = QFrame(right_col)
+        self.pending_bar.setObjectName("PendingBar")
+        p_bg = "#3b2e11" if dark else "#fef3c7"
+        p_fg = "#fde68a" if dark else "#92400e"
+        self.pending_bar.setStyleSheet(
+            f"QFrame#PendingBar {{ background-color: {p_bg}; border-bottom: 1px solid {p_fg}; }}"
+        )
+        pb_l = QHBoxLayout(self.pending_bar)
+        pb_l.setContentsMargins(14, 7, 14, 7)
+        pb_l.setSpacing(10)
+
+        self.pending_lbl = QLabel("0 privileged changes staged")
+        self.pending_lbl.setStyleSheet(f"color: {p_fg}; font-weight: bold; background: transparent;")
+        pb_l.addWidget(self.pending_lbl, stretch=1)
+
+        discard_btn = QPushButton("Discard")
+        discard_btn.clicked.connect(self.queue.clear)
+        pb_l.addWidget(discard_btn)
+
+        review_btn = QPushButton("Review Diff && Apply (pkexec)…")
+        review_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 14px; }")
+        review_btn.clicked.connect(self._open_review_dialog)
+        pb_l.addWidget(review_btn)
+
+        self.pending_bar.setVisible(False)
+        rc_l.addWidget(self.pending_bar)
+
+        self.stack = QStackedWidget(right_col)
+        self.app_page = ApplicationsPage(queue=self.queue, db=self.db, parent=self.stack)
+        self.radar_page = NetworkRadarPage(parent=self.stack)
+        self.apparmor_page = AppArmorPage(queue=self.queue, parent=self.stack)
+        self.ufw_page = UfwPage(queue=self.queue, parent=self.stack)
+        self.history_page = HistoryPage(db=self.db, queue=self.queue, parent=self.stack)
+
+        self.app_page.refreshRequested.connect(self.reload_system_state)
+        self.app_page.reviewRequested.connect(self._open_review_dialog)
+        self.apparmor_page.editor.reviewRequested.connect(self._open_review_dialog)
+        self.radar_page.refreshRequested.connect(self.reload_system_state)
+        self.radar_page.inspectAppRequested.connect(self._jump_to_app_in_workbench)
+        self.radar_page.toggleEbpfRequested.connect(self.toggle_ebpf_monitor)
+        self.history_page.stateRestored.connect(self.reload_system_state)
+
+        self.stack.addWidget(self.app_page)
+        self.stack.addWidget(self.radar_page)
+        self.stack.addWidget(self.apparmor_page)
+        self.stack.addWidget(self.ufw_page)
+        self.stack.addWidget(self.history_page)
+        rc_l.addWidget(self.stack, stretch=1)
+
+        outer_h.addWidget(right_col, stretch=1)
+
+        refresh_act = QAction("Refresh", self)
+        refresh_act.setShortcut(QKeySequence.StandardKey.Refresh)
+        refresh_act.triggered.connect(self.reload_system_state)
+        self.addAction(refresh_act)
+
+        QTimer.singleShot(0, self.reload_system_state)
+
+    def _shutdown_workers(self) -> None:
+        self.ebpf.stop()
+        if self._refresh_worker is not None and self._refresh_worker.isRunning():
+            self._refresh_worker.wait(5000)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._shutdown_workers()
+        super().closeEvent(event)
+
+    def toggle_ebpf_monitor(self) -> None:
+        if self.ebpf.is_running:
+            self.ebpf.stop()
+        else:
+            self.ebpf.start()
+
+    def _on_ebpf_state_changed(self, running: bool, msg: str) -> None:
+        tx_r, rx_r = self.ebpf.total_rates
+        self.radar_page.set_ebpf_state(running, msg, tx_r, rx_r)
+        if running:
+            self.rail_ebpf_lbl.setText("● eBPF: Live")
+            self.rail_ebpf_btn.setText("■ Stop eBPF Monitor")
+        else:
+            self.rail_ebpf_lbl.setText("○ eBPF: Off")
+            self.rail_ebpf_btn.setText("▶ Start eBPF Monitor")
+        self.rail_ebpf_lbl.setToolTip(msg)
+
+    def _on_ebpf_tick(self) -> None:
+        """Lightweight 1s refresh updating network exposure without re-reading /etc/apparmor.d."""
+        tx_r, rx_r = self.ebpf.total_rates
+        self.rail_ebpf_lbl.setText(f"● eBPF: ↑{format_bytes(tx_r)}/s ↓{format_bytes(rx_r)}/s")
+        self.radar_page.set_ebpf_state(True, "Active", tx_r, rx_r)
+
+        if not self._cached_apps:
+            return
+        prof_map = {p.filename: p for p in self._cached_profiles}
+        live_sockets = scan_live_sockets_by_exe()
+        observed = load_observed_history()
+        ebpf_map = self.ebpf.traffic_by_exe
+
+        for app in self._cached_apps:
+            app.net_report = analyze_app_network(
+                app=app,
+                profiles_by_file=prof_map,
+                live_sockets=live_sockets,
+                observed_history=observed,
+                elf_cache=self._elf_cache,
+                ebpf_traffic=ebpf_map,
+            )
+
+        self.radar_page.set_data(self._cached_apps, self._cached_profiles)
+        if self.stack.currentIndex() == 0:
+            self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
+
+    def switch_to_page(self, index: int) -> None:
+        if 0 <= index < self.stack.count():
+            self.stack.setCurrentIndex(index)
+            btn = self.nav_group.button(index)
+            if btn is not None:
+                btn.setChecked(True)
+
+    def _jump_to_app_in_workbench(self, app_id: str) -> None:
+        self.switch_to_page(0)
+        self.app_page.select_app_by_id(app_id)
+
+    def reload_system_state(self) -> None:
+        if self._refresh_worker is not None and self._refresh_worker.isRunning():
+            self._refresh_queued = True
+            return
+
+        self._refresh_queued = False
+        self.refresh_btn.setEnabled(False)
+        self.refresh_btn.setText("↻ Refreshing…")
+        self.statusBar().showMessage("Refreshing AppArmor, UFW, privileges, and history…")
+
+        ebpf_map = dict(self.ebpf.traffic_by_exe) if self.ebpf.is_running else None
+        worker = _StateRefreshWorker(self.db.path, ebpf_map, parent=self)
+        worker.snapshotReady.connect(self._apply_state_snapshot)
+        worker.finished.connect(self._on_refresh_worker_finished)
+        worker.finished.connect(worker.deleteLater)
+        self._refresh_worker = worker
+        worker.start()
+
+    def _on_refresh_worker_finished(self) -> None:
+        self._refresh_worker = None
+        self.refresh_btn.setEnabled(True)
+        self.refresh_btn.setText("↻ Refresh State (F5)")
+        if self._refresh_queued:
+            self._refresh_queued = False
+            self.reload_system_state()
+
+    def _apply_state_snapshot(self, snap: _SystemStateSnapshot) -> None:
+        profiles = snap.profiles
+        ufw_state = snap.ufw_state
+        apps = snap.apps
+        changes = snap.changes
+
+        self._cached_profiles = profiles
+        self._cached_ufw = ufw_state
+        self._cached_apps = apps
+
+        repo_n = sum(1 for p in profiles if p.is_repo_owned)
+        self.rail_lsm_lbl.setText(f"● AppArmor: {'On' if snap.lsm_ok else 'Off'} ({repo_n} repo)")
+        self.rail_lsm_lbl.setToolTip(f"apparmor.service: {snap.svc_state} ({len(profiles)} total files)")
+
+        ufw_on = ufw_state.service_active and ufw_state.enabled_in_conf
+        self.rail_ufw_lbl.setText(f"● UFW: {'Active' if ufw_on else 'Off'} ({len(ufw_state.rules)} rules)")
+        self.rail_bwrap_lbl.setText(f"● bwrap: {'Ready' if snap.bwrap_ok else 'Missing'}")
+
+        self.history_page.apply_history_snapshot(changes, snap.ufw_blocks)
+        prob_n = sum(1 for c in changes if c.status == "problematic" and c.can_revert)
+        active_n = sum(1 for c in changes if c.can_revert and c.is_revert_of is None)
+        if prob_n > 0:
+            self.rail_db_lbl.setText(f"⚠ History: {prob_n} problematic")
+            if self._history_nav_btn is not None:
+                self._history_nav_btn.setText(f"  History && Rollback ({prob_n}⚠)")
+        else:
+            self.rail_db_lbl.setText(f"● History: {active_n} active")
+            if self._history_nav_btn is not None:
+                self._history_nav_btn.setText("  History && Rollback")
+
+        self.app_page.set_data(apps, profiles, ufw_state)
+        self.radar_page.set_data(apps, profiles)
+        self.apparmor_page.set_profiles(profiles, complain_activity=snap.complain_activity)
+        self.ufw_page.set_ufw_state(ufw_state)
+
+        net_n = sum(1 for a in apps if a.net_report.uses_network)
+        live_n = sum(1 for a in apps if a.net_report.active_sockets > 0 or a.net_report.listening_ports)
+        self.statusBar().showMessage(
+            f"{len(apps)} native apps ({net_n} network-capable, {live_n} live sockets) · "
+            f"{len(profiles)} AppArmor profiles · {len(ufw_state.rules)} UFW rules · "
+            f"{len(changes)} DB history entries"
+        )
+
+    def _on_queue_updated(self) -> None:
+        count = len(self.queue)
+        self.pending_bar.setVisible(count > 0)
+        if count > 0:
+            plural = "s" if count != 1 else ""
+            self.pending_lbl.setText(
+                f"⚡ {count} privileged change{plural} staged — review unified diff & apply via Polkit"
+            )
+
+    def _open_review_dialog(self) -> None:
+        dlg = ReviewChangesDialog(self.queue, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.applied:
+            self.reload_system_state()

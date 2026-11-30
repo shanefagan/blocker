@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Blocker</vendor>
+  <vendor_url>https://github.com/shanefagan/blocker</vendor_url>
+  <icon_name>blocker</icon_name>
+
+  <action id="com.performativenonsense.blocker.apply">
+    <description>Apply AppArmor confinement profiles and UFW firewall rules</description>
+    <message>Authentication is required to apply AppArmor and UFW security policy changes.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/blocker/blocker-apply</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
+  </action>
+
+  <action id="com.performativenonsense.blocker.monitor">
+    <description>Run Blocker's ephemeral eBPF per-process network monitor</description>
+    <message>Authentication is required to attach Blocker's live eBPF network monitor while the app is open.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/blocker/blocker-ebpf-monitor</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
+  </action>
+</policyconfig>
