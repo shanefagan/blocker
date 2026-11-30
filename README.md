@@ -2,6 +2,28 @@
 
 Application confinement, network exposure radar, and firewall workbench for Linux desktops — built with **Python** and **Qt6 / PySide6**, uniting **Bubblewrap (`bwrap`)**, **AppArmor**, and **UFW** in one security control center.
 
+## Screenshots
+
+### Applications Workbench & Privilege Inspector
+Inspect every native app's privilege tier (`Root`, `File Caps`, `Polkit`, inherited host groups), network exposure, and confinement posture — with sortable columns, Bubblewrap sandboxing, and one-click hardening:
+
+![Blocker Applications Workbench](docs/screenshots/applications-workbench.png)
+
+### Network Radar & Optional Ephemeral eBPF Monitor
+Spot live sockets, listening ports, and network-capable binaries across `/proc/net`, ELF `DT_NEEDED` libraries, desktop metadata, and the opt-in `SYS_bpf` live monitor:
+
+![Blocker Network Radar](docs/screenshots/network-radar.png)
+
+### AppArmor 4.x Policy & Local Overrides
+Manage enforcement modes (`Enforce`, `Complain`, `Unconfined Stub`, `Disabled`) with `apparmor.d` provenance, `aa-install` persistence, `audit deny` logging, and unprivileged `apparmor_parser` pre-validation:
+
+![Blocker AppArmor Policies](docs/screenshots/apparmor-policies.png)
+
+### SQLite Change History & Rollback
+Every change is stored with full before/after unified diffs and inverse actions so anything problematic can be rolled back in one click:
+
+![Blocker History & Rollback](docs/screenshots/history-rollback.png)
+
 ## What It Does
 
 - **Network Radar & Per-App Network Flagging**
