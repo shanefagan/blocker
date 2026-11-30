@@ -42,6 +42,11 @@ from blocker.backends.priv_intel import (
     get_current_user_context,
     read_file_capabilities,
 )
+from blocker.backends.system_posture import (
+    collect_system_posture,
+    parse_efi_bool_var,
+    parse_lockdown_text,
+)
 from blocker.backends.ufw import (
     build_ufw_add_argv,
     build_ufw_delete_argv,
@@ -369,6 +374,25 @@ def test_collect_batch_warnings_surfaces_ufw_and_apparmor_risks() -> None:
     assert any("Default Outgoing" in w for w in warns)
     assert any("Disabling UFW" in w for w in warns)
     assert any("3 ALLOWED" in w for w in warns)
+
+
+def test_system_posture_parsers_and_report() -> None:
+    assert parse_efi_bool_var(b"\x06\x00\x00\x00\x01") is True
+    assert parse_efi_bool_var(b"\x06\x00\x00\x00\x00") is False
+    assert parse_efi_bool_var(b"\x01") is None
+
+    assert parse_lockdown_text("[none] integrity confidentiality") == "none"
+    assert parse_lockdown_text("none [integrity] confidentiality") == "integrity"
+    assert parse_lockdown_text("none integrity [confidentiality]") == "confidentiality"
+
+    rep = collect_system_posture()
+    assert rep.kernel_release
+    assert len(rep.checks) >= 8
+    ids = {c.check_id for c in rep.checks}
+    assert {"secure_boot", "tpm2", "lockdown", "iommu", "lsm"} <= ids
+    md = rep.format_text_report()
+    assert "UEFI Secure Boot" in md
+    assert "TPM 2.0" in md
 
 
 @pytest.mark.skipif(
@@ -725,6 +749,8 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     assert win.stack.currentIndex() == 1
     win.switch_to_page(4)  # History & Rollback
     assert win.stack.currentIndex() == 4
+    win.switch_to_page(5)  # System Posture
+    assert win.stack.currentIndex() == 5
     win.switch_to_page(2)  # AppArmor
     win.switch_to_page(3)  # UFW
     win.switch_to_page(0)  # Applications

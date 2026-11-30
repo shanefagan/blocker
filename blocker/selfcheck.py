@@ -29,6 +29,7 @@ def check_install() -> int:
             net_intel,
             polkit,
             priv_intel,
+            system_posture,
             ufw,
         )
         from blocker.helper import ebpf_monitor, privileged_apply
@@ -46,6 +47,7 @@ def check_install() -> int:
             polkit,
             priv_intel,
             privileged_apply,
+            system_posture,
             ufw,
         )
         icon_path = Path(__file__).resolve().parent / "icons" / "blocker.svg"

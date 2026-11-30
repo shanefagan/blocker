@@ -39,12 +39,14 @@ from blocker.backends.net_intel import (
     scan_live_sockets_by_exe,
 )
 from blocker.backends.polkit import ChangeQueue
+from blocker.backends.system_posture import SystemPostureReport, collect_system_posture
 from blocker.backends.ufw import load_ufw_state
 from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwState, format_bytes
 from blocker.ui.app_page import ApplicationsPage
 from blocker.ui.apparmor_page import AppArmorPage
 from blocker.ui.diff_dialog import ReviewChangesDialog
 from blocker.ui.history_page import HistoryPage
+from blocker.ui.posture_page import SystemPosturePage
 from blocker.ui.radar_page import NetworkRadarPage
 from blocker.ui.ufw_page import UfwPage
 from blocker.ui.widgets import is_dark_mode
@@ -62,6 +64,7 @@ class _SystemStateSnapshot:
     complain_activity: dict[str, ProfileComplaintStats]
     ufw_blocks: list[str]
     changes: list[ChangeRecord]
+    posture: SystemPostureReport
 
 
 class _StateRefreshWorker(QThread):
@@ -98,6 +101,7 @@ class _StateRefreshWorker(QThread):
         complain_activity = scan_complain_activity(window_days=7)
         ufw_blocks = read_recent_ufw_blocks(limit=25)
         changes = worker_db.list_changes(limit=300)
+        posture = collect_system_posture()
 
         self.snapshotReady.emit(
             _SystemStateSnapshot(
@@ -111,6 +115,7 @@ class _StateRefreshWorker(QThread):
                 complain_activity=complain_activity,
                 ufw_blocks=ufw_blocks,
                 changes=changes,
+                posture=posture,
             )
         )
 
@@ -207,6 +212,7 @@ class MainWindow(QMainWindow):
             ("AppArmor Policies", "security-medium", 2),
             ("UFW Firewall", "network-firewall", 3),
             ("History & Rollback", "edit-undo", 4),
+            ("System Posture", "security-high", 5),
         ]
         self._history_nav_btn: QPushButton | None = None
         for label, icon_name, idx in nav_items:
@@ -240,12 +246,14 @@ class MainWindow(QMainWindow):
         self.rail_lsm_lbl = QLabel("AppArmor: …")
         self.rail_ufw_lbl = QLabel("UFW: …")
         self.rail_bwrap_lbl = QLabel("bwrap: …")
+        self.rail_platform_lbl = QLabel("Platform: …")
         self.rail_ebpf_lbl = QLabel("○ eBPF: Off")
         self.rail_db_lbl = QLabel("History DB: …")
         for lbl in (
             self.rail_lsm_lbl,
             self.rail_ufw_lbl,
             self.rail_bwrap_lbl,
+            self.rail_platform_lbl,
             self.rail_ebpf_lbl,
             self.rail_db_lbl,
         ):
@@ -307,6 +315,7 @@ class MainWindow(QMainWindow):
         self.apparmor_page = AppArmorPage(queue=self.queue, parent=self.stack)
         self.ufw_page = UfwPage(queue=self.queue, parent=self.stack)
         self.history_page = HistoryPage(db=self.db, queue=self.queue, parent=self.stack)
+        self.posture_page = SystemPosturePage(parent=self.stack)
 
         self.app_page.refreshRequested.connect(self.reload_system_state)
         self.app_page.reviewRequested.connect(self._open_review_dialog)
@@ -315,12 +324,14 @@ class MainWindow(QMainWindow):
         self.radar_page.inspectAppRequested.connect(self._jump_to_app_in_workbench)
         self.radar_page.toggleEbpfRequested.connect(self.toggle_ebpf_monitor)
         self.history_page.stateRestored.connect(self.reload_system_state)
+        self.posture_page.refreshRequested.connect(self.reload_system_state)
 
         self.stack.addWidget(self.app_page)
         self.stack.addWidget(self.radar_page)
         self.stack.addWidget(self.apparmor_page)
         self.stack.addWidget(self.ufw_page)
         self.stack.addWidget(self.history_page)
+        self.stack.addWidget(self.posture_page)
         rc_l.addWidget(self.stack, stretch=1)
 
         outer_h.addWidget(right_col, stretch=1)
@@ -439,6 +450,9 @@ class MainWindow(QMainWindow):
         ufw_on = ufw_state.service_active and ufw_state.enabled_in_conf
         self.rail_ufw_lbl.setText(f"● UFW: {'Active' if ufw_on else 'Off'} ({len(ufw_state.rules)} rules)")
         self.rail_bwrap_lbl.setText(f"● bwrap: {'Ready' if snap.bwrap_ok else 'Missing'}")
+        sb_dot = "●" if snap.posture.secure_boot_variant == "green" else "○"
+        self.rail_platform_lbl.setText(f"{sb_dot} SB: {snap.posture.secure_boot_state} · {snap.posture.tpm_state}")
+        self.rail_platform_lbl.setToolTip(f"Lockdown: {snap.posture.lockdown_state} · Boot: {snap.posture.boot_mode}")
 
         self.history_page.apply_history_snapshot(changes, snap.ufw_blocks)
         prob_n = sum(1 for c in changes if c.status == "problematic" and c.can_revert)
@@ -456,6 +470,7 @@ class MainWindow(QMainWindow):
         self.radar_page.set_data(apps, profiles)
         self.apparmor_page.set_profiles(profiles, complain_activity=snap.complain_activity)
         self.ufw_page.set_ufw_state(ufw_state)
+        self.posture_page.set_report(snap.posture)
 
         net_n = sum(1 for a in apps if a.net_report.uses_network)
         live_n = sum(1 for a in apps if a.net_report.active_sockets > 0 or a.net_report.listening_ports)

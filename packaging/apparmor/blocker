@@ -43,13 +43,14 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /etc/default/ufw r,
   /etc/passwd r,
   /etc/group r,
+  /etc/os-release r,
   /etc/xdg/{,**} r,
   /usr/share/{,**} r,
   /usr/local/share/{,**} r,
   /usr/bin/** r,
   /opt/** r,
 
-  # Process, socket, LSM, and BTF read-only telemetry
+  # Process, socket, LSM, UEFI, TPM2, IOMMU, sysctl, and BTF read-only telemetry
   @{PROC}/ r,
   @{PROC}/[0-9]*/cmdline r,
   @{PROC}/[0-9]*/comm r,
@@ -59,9 +60,19 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   @{PROC}/[0-9]*/stat r,
   @{PROC}/[0-9]*/status r,
   @{PROC}/net/{tcp,tcp6,udp,udp6} r,
+  @{PROC}/sys/kernel/{,**} r,
+  @{PROC}/sys/user/max_user_namespaces r,
   /sys/module/apparmor/{,**} r,
-  /sys/kernel/security/apparmor/{,**} r,
+  /sys/kernel/security/{apparmor/**,lockdown,lsm} r,
   /sys/kernel/btf/vmlinux r,
+  /sys/kernel/iommu_groups/{,**} r,
+  /sys/firmware/efi/ r,
+  /sys/firmware/efi/efivars/{SecureBoot,SetupMode}-* r,
+  /sys/class/tpm/{,**} r,
+  /sys/devices/platform/**/tpm/{,**} r,
+  /sys/devices/system/cpu/vulnerabilities/{,**} r,
+  /sys/block/ r,
+  /sys/block/dm-*/dm/uuid r,
 
   # Blocker's own user config, SQLite WAL history, desktop overrides, and Qt theme reads
   owner @{HOME}/.config/blocker/{,**} rwk,

@@ -24,6 +24,11 @@ Every change is stored with full before/after unified diffs and inverse actions 
 
 ![Blocker History & Rollback](docs/screenshots/history-rollback.png)
 
+### System Security Posture (Secure Boot, TPM 2.0, Lockdown & Kernel Hardening)
+Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, hardening sysctls, and CPU mitigations:
+
+![Blocker System Posture](docs/screenshots/system-posture.png)
+
 ## What It Does
 
 - **Network Radar & Per-App Network Flagging**
