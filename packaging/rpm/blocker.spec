@@ -25,13 +25,13 @@ Recommends:     ufw
 
 %description
 Blocker is a native Qt6 desktop workbench for inspecting application network
-exposure and managing sandboxing and firewall policies on Linux across three
-layers: Bubblewrap user-namespace containers, AppArmor MAC profiles and local
+exposure and managing container and firewall policies on Linux across three
+layers: unprivileged user-namespace containers, AppArmor MAC profiles and local
 overrides, and UFW host firewall rules and application port presets.
 
 Its Network Radar flags applications known or observed to use the network via
-live /proc/net socket inspection, ELF shared library linkage, desktop URI
-metadata, and an optional ephemeral eBPF live socket monitor that runs only
+live kernel socket inspection, ELF shared library linkage, desktop URI
+metadata, and an optional ephemeral BPF live socket monitor that runs only
 while Blocker is open.
 
 %prep

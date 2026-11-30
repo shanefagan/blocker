@@ -556,6 +556,8 @@ def test_live_bwrap_execution_if_userns_available() -> None:
     if res.returncode != 0 and (
         "Operation not permitted" in res.stderr
         or "Permission denied" in res.stderr
+        or "No permissions to create a new namespace" in res.stderr
+        or "unprivileged user namespaces" in res.stderr
         or "setting up uid map" in res.stderr
     ):
         pytest.skip("unprivileged user namespaces restricted in this container")
