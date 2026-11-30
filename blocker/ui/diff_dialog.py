@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker.backends.polkit import ChangeQueue
+from blocker.backends.polkit import ChangeQueue, collect_batch_warnings
 from blocker.models import PrivilegedAction
 from blocker.ui.widgets import is_dark_mode
 
@@ -100,6 +100,19 @@ class ReviewChangesDialog(QDialog):
         )
         intro.setWordWrap(True)
         root.addWidget(intro)
+
+        dark = is_dark_mode()
+        w_bg = "#3b2e11" if dark else "#fef3c7"
+        w_fg = "#fde68a" if dark else "#92400e"
+        w_bd = "#b45309" if dark else "#d97706"
+        self.warn_lbl = QLabel("")
+        self.warn_lbl.setWordWrap(True)
+        self.warn_lbl.setStyleSheet(
+            f"QLabel {{ background-color: {w_bg}; color: {w_fg}; "
+            f"border: 1px solid {w_bd}; border-radius: 6px; padding: 8px 10px; }}"
+        )
+        self.warn_lbl.setVisible(False)
+        root.addWidget(self.warn_lbl)
 
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
 
@@ -215,6 +228,17 @@ class ReviewChangesDialog(QDialog):
             item = QListWidgetItem(f"{idx}. {act.description}")
             self.action_list.addItem(item)
         self.diff_edit.setPlainText(self.queue.format_diff_preview())
+        batch_warnings = collect_batch_warnings(self.queue.actions)
+        if batch_warnings:
+            bullets = "<br>".join(f"• {w}" for w in batch_warnings)
+            self.warn_lbl.setText(
+                f"<b>⚠ Impact &amp; Risk Notice:</b><br>{bullets}<br>"
+                "<i>Tip: every applied change is stored in History &amp; Rollback "
+                "(or undo from a terminal with <code>blocker --revert-last</code>).</i>"
+            )
+            self.warn_lbl.setVisible(True)
+        else:
+            self.warn_lbl.setVisible(False)
         has_any = len(self.queue) > 0
         busy = self._is_busy()
         self.apply_btn.setEnabled((not busy) and has_any)

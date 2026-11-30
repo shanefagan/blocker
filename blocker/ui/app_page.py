@@ -393,6 +393,14 @@ class ApplicationsPage(QWidget):
         hm_row.addWidget(self.bw_home_cb, stretch=1)
         home_panel.body_layout.addLayout(hm_row)
 
+        self.bw_implication_lbl = QLabel("")
+        self.bw_implication_lbl.setWordWrap(True)
+        imp_f = self.bw_implication_lbl.font()
+        imp_f.setPointSize(max(8, imp_f.pointSize() - 1))
+        self.bw_implication_lbl.setFont(imp_f)
+        self.bw_implication_lbl.setStyleSheet("color: palette(placeholder-text); padding: 2px 0;")
+        home_panel.body_layout.addWidget(self.bw_implication_lbl)
+
         self.bw_hide_secrets = CheckItem(
             "Mask ~/.ssh, ~/.gnupg, ~/.aws, ~/.kube",
             "Mounts empty tmpfs over credential dirs in Real Home modes",
@@ -1056,6 +1064,33 @@ class ApplicationsPage(QWidget):
         prof = self._collect_bwrap_from_ui()
         if prof is not None:
             self.bwrap_cmd_view.setPlainText(format_bwrap_command_preview(prof))
+            self._update_bwrap_implication_hint(prof)
+
+    def _update_bwrap_implication_hint(self, prof: BwrapProfile) -> None:
+        notes: list[str] = []
+        if prof.home_mode == "sandbox":
+            notes.append(
+                "Sandbox Home: app starts in a separate empty home (~/.local/share/blocker/homes/) "
+                "— existing logins/settings in real ~ stay hidden."
+            )
+        elif prof.home_mode == "tmpfs":
+            notes.append("Ephemeral Home: all settings and files written to $HOME are wiped when the app closes.")
+        elif prof.home_mode == "real_ro":
+            notes.append("Real Home (RO): app can read your real ~ files but cannot save settings or state.")
+
+        if prof.unshare_user and self._current_app is not None:
+            pr = self._current_app.priv_report
+            if pr.file_caps:
+                notes.append(
+                    f"--unshare-user drops binary file caps ({', '.join(pr.file_caps)}); "
+                    "features needing them may stop working."
+                )
+
+        if self.ck_desktop_override.isChecked():
+            notes.append("Launcher override applies to GUI/menu launches (not direct terminal invocations).")
+
+        self.bw_implication_lbl.setText(" · ".join(notes))
+        self.bw_implication_lbl.setVisible(bool(notes))
 
     def _browse_bwrap_folder(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Select Folder to Bind", str(Path.home()))

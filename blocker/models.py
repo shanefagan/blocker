@@ -434,3 +434,4 @@ class PrivilegedAction:
     old_content: str = ""
     enabled: bool = False
     argv: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)

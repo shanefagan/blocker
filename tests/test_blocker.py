@@ -36,6 +36,7 @@ from blocker.backends.net_intel import (
     analyze_app_network,
     read_elf_needed_libs,
 )
+from blocker.backends.polkit import collect_batch_warnings
 from blocker.backends.priv_intel import (
     analyze_app_privilege,
     get_current_user_context,
@@ -334,6 +335,40 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
 def test_polkit_helper_rejects_disallowed_pacman_package() -> None:
     with pytest.raises(ValueError, match="Disallowed package"):
         execute_action({"kind": "pacman_install", "argv": ["pacman", "-S", "base-devel"]})
+
+
+def test_collect_batch_warnings_surfaces_ufw_and_apparmor_risks() -> None:
+    safe = [
+        PrivilegedAction(
+            kind="ufw_cmd",
+            description="Allow LocalSend",
+            argv=["ufw", "allow", "in", "from", "192.168.1.0/24", "to", "any", "app", "LocalSend"],
+        )
+    ]
+    assert collect_batch_warnings(safe) == []
+
+    risky = [
+        PrivilegedAction(
+            kind="ufw_cmd",
+            description="Default deny outgoing",
+            argv=["ufw", "default", "deny", "outgoing"],
+        ),
+        PrivilegedAction(
+            kind="ufw_cmd",
+            description="Disable UFW",
+            argv=["ufw", "disable"],
+        ),
+        PrivilegedAction(
+            kind="write_file",
+            description="Enforce noisy profile",
+            target_path="/etc/apparmor.d/demo",
+            warnings=["AppArmor 'demo' logged 3 ALLOWED complaint(s) in the last 7 days."],
+        ),
+    ]
+    warns = collect_batch_warnings(risky)
+    assert any("Default Outgoing" in w for w in warns)
+    assert any("Disabling UFW" in w for w in warns)
+    assert any("3 ALLOWED" in w for w in warns)
 
 
 @pytest.mark.skipif(

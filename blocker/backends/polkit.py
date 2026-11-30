@@ -19,6 +19,35 @@ SYSTEM_HELPER_BIN = Path("/usr/lib/blocker/blocker-apply")
 LOCAL_HELPER_SCRIPT = Path(__file__).resolve().parents[1] / "helper" / "privileged_apply.py"
 
 
+def collect_batch_warnings(actions: list[PrivilegedAction]) -> list[str]:
+    """Collect deduplicated plain-English risk warnings for a batch of privileged actions."""
+    warnings: list[str] = []
+
+    def _add(msg: str) -> None:
+        if msg not in warnings:
+            warnings.append(msg)
+
+    for act in actions:
+        for w in act.warnings:
+            _add(w)
+
+        if act.kind == "ufw_cmd":
+            low = [a.lower() for a in act.argv]
+            if "default" in low and "outgoing" in low and ("deny" in low or "reject" in low):
+                _add(
+                    "UFW Default Outgoing = DENY/REJECT: this blocks all outbound internet, DNS, and "
+                    "system updates unless you have explicit outbound allow rules."
+                )
+            elif len(low) >= 2 and low[0] == "ufw" and low[1] == "disable":
+                _add("Disabling UFW removes all active host firewall filtering until you re-enable it.")
+            elif "delete" in low and ("22" in low or "22/tcp" in low or "ssh" in low or "openssh" in low):
+                _add("Deleting an SSH (port 22) firewall rule can lock out remote SSH sessions.")
+        elif act.kind == "service_cmd" and len(act.argv) == 3 and act.argv[1] in ("stop", "disable"):
+            _add(f"Stopping or disabling {act.argv[2]}.service turns off that security layer immediately.")
+
+    return warnings
+
+
 class ChangeQueue:
     """Tracks staged AppArmor and UFW actions before atomic Polkit execution."""
 

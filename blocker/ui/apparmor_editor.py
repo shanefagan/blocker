@@ -708,6 +708,38 @@ class AppArmorProfileEditor(QWidget):
 
         staged_any = False
 
+        # Collect contextual impact warnings for ReviewChangesDialog
+        action_warnings: list[str] = []
+        if target_mode == AppArmorMode.ENFORCE and p.mode != AppArmorMode.ENFORCE:
+            if p.mode == AppArmorMode.COMPLAIN:
+                adv = assess_promotion(p, self._complain_activity, window_days=7)
+                if adv.complaint_count > 0:
+                    action_warnings.append(
+                        f"AppArmor '{p.filename}' logged {adv.complaint_count} ALLOWED complaint(s) "
+                        "in the last 7 days — switching to Enforce will block those accesses and may break the app."
+                    )
+            elif "unconfined" in p.flags and len(p.abstractions) == 0 and len(p.file_rules) == 0:
+                action_warnings.append(
+                    f"Upgrading unconfined stub '{p.filename}' directly to Enforce replaces it with "
+                    "Blocker's desktop baseline — consider testing in Complain mode first."
+                )
+            critical_prefixes = (
+                "systemd",
+                "pacman",
+                "sudo",
+                "su",
+                "polkit",
+                "dbus",
+                "xdg-desktop-portal",
+                "kwin",
+                "plasmashell",
+            )
+            if p.filename == "su" or any(p.filename.startswith(c) for c in critical_prefixes if c != "su"):
+                action_warnings.append(
+                    f"'{p.filename}' is a core system/desktop component — enforcing it can disrupt "
+                    "desktop or system tools if rules are too strict."
+                )
+
         if new_base_raw != old_disk_raw:
             self.queue.stage(
                 PrivilegedAction(
@@ -716,6 +748,7 @@ class AppArmorProfileEditor(QWidget):
                     target_path=p.file_path,
                     old_content=old_disk_raw,
                     new_content=new_base_raw,
+                    warnings=action_warnings,
                 )
             )
             staged_any = True
