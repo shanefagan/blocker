@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to **Blocker** are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-11-30
+
+### Added
+- **Applications Workbench**: Native PySide6/Qt6 interface uniting Bubblewrap sandboxing, AppArmor policy editing, privilege/group inspection, and UFW port presets, with clickable semantic column sorting (`Application`, `Priv`, `Net`, `Posture`).
+- **Network Radar & Ephemeral eBPF Monitor**: Flags network-capable and live-socket applications across `/proc/net`, historical socket ledger, ELF `DT_NEEDED` libraries, desktop metadata, AppArmor/UFW rules, and an optional zero-dependency `SYS_bpf` live monitor that detaches on close.
+- **Root vs. User-Level & Group Permissions Inspector**: Detects `pkexec`/`sudo`/setuid-root apps, Linux `security.capability` file capabilities, Polkit root helpers, and inherited host supplementary groups, with one-click Bubblewrap `--unshare-user` hardening.
+- **AppArmor 4.x Policy Editor**:
+  - Provenance tracking (`apparmor` core, `apparmor.d` community suite, Blocker template, local/custom).
+  - Verbatim upstream copyright & `GPL-2.0-only` license header preservation.
+  - Persistent mode overrides via `/etc/apparmor/flags.d/99-blocker.conf` so `aa-install` pacman hooks preserve Enforce/Complain choices across updates and reboots.
+  - Quiet Complain → Enforce ("Block + Audit Log") promotion advisor with `audit deny` enabled by default.
+  - Unprivileged `apparmor_parser -S -K` pre-validation and unified diff review.
+- **Blocker Self-Confinement**: Ships `/etc/apparmor.d/blocker` Enforce profile blocking IP/raw networking and protecting user credentials.
+- **UFW Host Firewall Workbench**: Unprivileged rule & preset inspection and queued rule management.
+- **SQLite WAL History & Rollback**: Persistent change ledger (`~/.local/share/blocker/history.db`), automatic incident correlation (crashes, AppArmor denials, syntax errors), and GUI + CLI rollback (`--history`, `--revert-last`, `--revert-problematic`, `--revert <ID>`).
+- **Packaging & CI**: Arch `PKGBUILD`, Debian `.deb`, Fedora `.rpm`, man pages, `install.sh`, `justfile`, and GitHub Actions CI.

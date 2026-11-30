@@ -25,9 +25,11 @@ Application confinement, network exposure radar, and firewall workbench for Linu
 - **AppArmor 4.x Policy, `apparmor.d` Provenance & Complain → Enforce Flow**
   - Reads `/etc/apparmor.d/`, `/etc/apparmor.d/disable/`, and `/etc/apparmor.d/local/<profile>` without root, identifying profile origin (`apparmor` core, `apparmor.d` community suite, Blocker template, or local/custom).
   - Preserves original upstream Copyright & `GPL-2.0-only` license headers verbatim whenever upgrading or modifying profiles.
+  - Persists per-profile mode choices in `/etc/apparmor/flags.d/99-blocker.conf` so `apparmor.d-tools`'s `aa-install` pacman hook preserves Enforce/Complain settings across package updates and reboots.
   - Detects missing `apparmor.d` shared abstractions and lets you install `apparmor.d` from the repo, disable orphaned profiles, or explicitly apply a Blocker template.
   - **Complain → Enforce Promotion & Logged Denials**: Scans `journalctl` for quiet Complain-mode profiles (0 `ALLOWED` complaints in 7 days) and offers one-click promotion to **Enforce (Block + Audit Log)**. Emits `audit deny` by default so blocked attempts are logged to `journalctl` and surfaced in History & Rollback.
   - Pre-validates all staged edits in memory via `apparmor_parser -S -K` before prompting for Polkit authentication.
+  - **Self-Confined**: Ships its own AppArmor Enforce profile (`/etc/apparmor.d/blocker`) that blocks IP/raw networking and protects `~/.ssh`, `~/.gnupg`, `~/.aws`, and `~/.kube`.
 
 - **UFW Host Firewall Workbench**
   - Reads `/etc/ufw/ufw.conf`, `/etc/default/ufw`, `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` (decoding hex comments and `%20` app names), and `/etc/ufw/applications.d/` presets directly without root.
@@ -57,6 +59,18 @@ just check        # ruff lint + format check, bandit security scan, pytest, --ch
 ./install.sh --uninstall  # remove the package (keeps saved profiles in ~/.config/blocker)
 ```
 
+## CLI Reference
+
+```bash
+blocker                      # launch the Qt6 workbench GUI
+blocker --history            # list recent SQLite-recorded security changes
+blocker --revert-last        # revert the most recent active change
+blocker --revert-problematic # revert all changes flagged as problematic
+blocker --revert <ID>        # revert a specific change by ID
+blocker --check-install      # verify imports and offscreen Qt6 initialization
+blocker --version            # print installed version
+```
+
 ## Packaging & Releases
 
 - **Arch / CachyOS**: `just arch` -> `packaging/arch/blocker-*.pkg.tar.zst`
@@ -66,3 +80,12 @@ just check        # ruff lint + format check, bandit security scan, pytest, --ch
   ```bash
   just bump 0.2.0 "Summary of changes"
   ```
+
+## Documentation & Community
+
+- [Contributing Guide](CONTRIBUTING.md)
+- [Agent & Architecture Guide](AGENTS.md)
+- [Security Policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [License (MIT)](LICENSE)
