@@ -248,14 +248,12 @@ class MainWindow(QMainWindow):
         self.rail_bwrap_lbl = QLabel("bwrap: …")
         self.rail_platform_lbl = QLabel("Platform: …")
         self.rail_ebpf_lbl = QLabel("○ eBPF: Off")
-        self.rail_db_lbl = QLabel("History DB: …")
         for lbl in (
             self.rail_lsm_lbl,
             self.rail_ufw_lbl,
             self.rail_bwrap_lbl,
             self.rail_platform_lbl,
             self.rail_ebpf_lbl,
-            self.rail_db_lbl,
         ):
             sf = lbl.font()
             sf.setPointSize(max(8, sf.pointSize() - 1))
@@ -456,14 +454,10 @@ class MainWindow(QMainWindow):
 
         self.history_page.apply_history_snapshot(changes, snap.ufw_blocks)
         prob_n = sum(1 for c in changes if c.status == "problematic" and c.can_revert)
-        active_n = sum(1 for c in changes if c.can_revert and c.is_revert_of is None)
-        if prob_n > 0:
-            self.rail_db_lbl.setText(f"⚠ History: {prob_n} problematic")
-            if self._history_nav_btn is not None:
+        if self._history_nav_btn is not None:
+            if prob_n > 0:
                 self._history_nav_btn.setText(f"  History && Rollback ({prob_n}⚠)")
-        else:
-            self.rail_db_lbl.setText(f"● History: {active_n} active")
-            if self._history_nav_btn is not None:
+            else:
                 self._history_nav_btn.setText("  History && Rollback")
 
         self.app_page.set_data(apps, profiles, ufw_state)
