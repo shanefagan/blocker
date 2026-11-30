@@ -49,11 +49,11 @@ XDG_APPARMOR_GLOBS: dict[str, tuple[str, str]] = {
 
 _VAR_RE = re.compile(r"^\s*@\{([A-Za-z0-9_]+)\}\s*\+?=\s*(.+?)\s*$")
 _PROFILE_KW_RE = re.compile(
-    r"^\s*profile\s+([^\s\{]+)(?:\s+(.+?))?(?:\s+flags=\(([^)]*)\))?\s*\{\s*$",
+    r"^\s*profile\s+(\S+)(?:\s+(?!flags=\()((?:(?!\s+flags=\()[^\n])+?))?(?:\s+flags=\(([^)]*)\))?\s*\{\s*$",
     re.MULTILINE,
 )
 _PATH_PROFILE_RE = re.compile(
-    r"^\s*(/[^\s\{]+)(?:\s+flags=\(([^)]*)\))?\s*\{\s*$",
+    r"^\s*(/(?:(?!\s+flags=\()[^\n])+?)(?:\s+flags=\(([^)]*)\))?\s*\{\s*$",
     re.MULTILINE,
 )
 _INCLUDE_RE = re.compile(r"^\s*include(\s+if\s+exists)?\s+<([^>]+)>", re.MULTILINE)

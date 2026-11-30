@@ -153,6 +153,53 @@ def test_apparmor_preserves_gplv2_copyright_headers() -> None:
     assert "flags=(attach_disconnected)" in upgraded
 
 
+def test_apparmor_complain_to_enforce_strips_complain_flag_with_brace_globs() -> None:
+    btop_raw = (
+        "# SPDX-License-Identifier: GPL-2.0-only\n"
+        "abi <abi/4.0>,\n"
+        "include <tunables/global>\n"
+        "profile btop /{,usr/}bin/btop flags=(complain) {\n"
+        "  include <abstractions/base>\n"
+        "  include if exists <local/btop>\n"
+        "}\n"
+    )
+    btop_prof = AppArmorProfile(
+        filename="btop",
+        file_path="/etc/apparmor.d/btop",
+        profile_name="btop",
+        attachment="/{,usr/}bin/btop",
+        flags=["complain"],
+        local_include="local/btop",
+        raw_content=btop_raw,
+    )
+    enforced_btop = update_profile_mode_in_text(btop_prof, AppArmorMode.ENFORCE)
+    assert "profile btop /{,usr/}bin/btop {" in enforced_btop
+    assert "flags=(complain)" not in enforced_btop
+
+    dolphin_raw = (
+        "abi <abi/4.0>,\n"
+        "profile dolphin /{,usr/}bin/dolphin "
+        "flags=(attach_disconnected,attach_disconnected.path=@{att},mediate_deleted,complain) {\n"
+        "  include if exists <local/dolphin>\n"
+        "}\n"
+    )
+    dolphin_prof = AppArmorProfile(
+        filename="dolphin",
+        file_path="/etc/apparmor.d/dolphin",
+        profile_name="dolphin",
+        attachment="/{,usr/}bin/dolphin",
+        flags=["attach_disconnected", "attach_disconnected.path=@{att}", "mediate_deleted", "complain"],
+        local_include="local/dolphin",
+        raw_content=dolphin_raw,
+    )
+    enforced_dolphin = update_profile_mode_in_text(dolphin_prof, AppArmorMode.ENFORCE)
+    assert (
+        "profile dolphin /{,usr/}bin/dolphin "
+        "flags=(attach_disconnected,attach_disconnected.path=@{att},mediate_deleted) {"
+    ) in enforced_dolphin
+    assert ",complain" not in enforced_dolphin
+
+
 def test_privilege_intelligence_tiers_and_unshare_user() -> None:
     host_ctx = get_current_user_context()
     assert host_ctx.username
