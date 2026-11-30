@@ -364,6 +364,20 @@ def test_apparmor_stub_upgrade_compiles_cleanly_with_apparmor_parser() -> None:
     assert valid, f"Expected apparmor_parser validation to pass, got: {err}"
 
 
+@pytest.mark.skipif(
+    not Path("/etc/apparmor.d/tunables/global").exists() or not shutil.which("apparmor_parser"),
+    reason="AppArmor base tunables or apparmor_parser not installed in this container",
+)
+def test_blocker_own_apparmor_profile_compiles_cleanly() -> None:
+    prof_path = Path(__file__).resolve().parents[1] / "packaging" / "apparmor" / "blocker"
+    assert prof_path.is_file()
+    raw = prof_path.read_text(encoding="utf-8")
+    assert "audit deny network inet," in raw
+    assert "include if exists <local/blocker>" in raw
+    valid, err = validate_profile_text(raw)
+    assert valid, f"Blocker's own AppArmor profile failed apparmor_parser validation: {err}"
+
+
 def test_ufw_tuple_parsing_hex_comments_and_app_names() -> None:
     r1 = parse_tuple_line(
         "### tuple ### allow udp 1714:1764 0.0.0.0/0 any 0.0.0.0/0 KDE%20Connect - in",
@@ -732,6 +746,7 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     assert len(win.queue) == 0
 
     dlg.close()
+    win._shutdown_workers()
     win.close()
     _ = app
     _ = load_all_profiles, load_ufw_state

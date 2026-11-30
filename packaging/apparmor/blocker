@@ -1,0 +1,94 @@
+# Blocker — Application Confinement, Network Radar & Firewall Workbench
+# Copyright (C) 2026 Shane Fagan
+# SPDX-License-Identifier: MIT
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile blocker /usr/bin/blocker flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/python>
+  include <abstractions/fonts>
+  include <abstractions/freedesktop.org>
+  include <abstractions/dri-common>
+  include <abstractions/mesa>
+  include <abstractions/opengl>
+  include <abstractions/vulkan>
+  include <abstractions/wayland>
+  include <abstractions/X>
+  include <abstractions/dbus-session>
+
+  # Blocker is strictly offline/local — block and audit all IP/raw networking
+  audit deny network inet,
+  audit deny network inet6,
+  audit deny network raw,
+
+  # Explicitly protect sensitive user credentials and keys
+  audit deny @{HOME}/.ssh/{,**} rwlkm,
+  audit deny @{HOME}/.gnupg/{,**} rwlkm,
+  audit deny @{HOME}/.aws/{,**} rwlkm,
+  audit deny @{HOME}/.kube/{,**} rwlkm,
+
+  # Blocker executable and Python runtime
+  /usr/bin/blocker r,
+  /usr/bin/python3* ix,
+  /usr/lib/blocker/{,**} r,
+  /usr/lib/** mr,
+
+  # Read-only inspection of system security configs, desktop apps, ELF libs, and xattrs
+  /etc/apparmor/{,**} r,
+  /etc/apparmor.d/{,**} r,
+  /etc/ufw/{,**} r,
+  /etc/default/ufw r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/xdg/{,**} r,
+  /usr/share/{,**} r,
+  /usr/local/share/{,**} r,
+  /usr/bin/** r,
+  /opt/** r,
+
+  # Process, socket, LSM, and BTF read-only telemetry
+  @{PROC}/ r,
+  @{PROC}/[0-9]*/cmdline r,
+  @{PROC}/[0-9]*/comm r,
+  @{PROC}/[0-9]*/exe r,
+  @{PROC}/[0-9]*/fd/ r,
+  @{PROC}/[0-9]*/fd/* r,
+  @{PROC}/[0-9]*/stat r,
+  @{PROC}/[0-9]*/status r,
+  @{PROC}/net/{tcp,tcp6,udp,udp6} r,
+  /sys/module/apparmor/{,**} r,
+  /sys/kernel/security/apparmor/{,**} r,
+  /sys/kernel/btf/vmlinux r,
+
+  # Blocker's own user config, SQLite WAL history, desktop overrides, and Qt theme reads
+  owner @{HOME}/.config/blocker/{,**} rwk,
+  owner @{HOME}/.local/share/blocker/{,**} rwk,
+  owner @{HOME}/.local/share/applications/{,**} rwk,
+  owner @{HOME}/.local/share/icons/{,**} r,
+  owner @{HOME}/.local/share/color-schemes/{,**} r,
+  owner @{HOME}/.config/{kdeglobals,kdedefaults/**,Trolltech.conf,gtk-3.0/**,gtk-4.0/**,qt6ct/**,Kvantum/**,fontconfig/**} r,
+  owner @{HOME}/.cache/{,**} rwk,
+  owner /tmp/{,**} rwk,
+  owner @{run}/user/@{uid}/{,**} rwk,
+
+  # Read-only CLI helpers run inside Blocker's own confinement
+  /usr/bin/apparmor_parser ix,
+  /usr/bin/aa-enabled ix,
+  /usr/bin/aa-install r,
+  /usr/bin/pacman ix,
+  /usr/bin/systemctl ix,
+  /usr/bin/journalctl ix,
+  /var/lib/pacman/{,**} r,
+  /var/log/journal/{,**} r,
+  /run/log/journal/{,**} r,
+
+  # Privilege elevation (Polkit) and launching user apps inside Bubblewrap sandboxes
+  /usr/bin/pkexec ux,
+  /usr/bin/bwrap ux,
+
+  # Site-specific and Blocker local overrides
+  include if exists <local/blocker>
+}

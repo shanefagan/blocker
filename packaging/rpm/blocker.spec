@@ -51,6 +51,7 @@ install -Dpm0755 blocker/helper/ebpf_monitor.py %{buildroot}%{_prefix}/lib/block
 install -Dpm0644 packaging/blocker.desktop %{buildroot}%{_datadir}/applications/blocker.desktop
 install -Dpm0644 packaging/com.performativenonsense.blocker.policy \
     %{buildroot}%{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
+install -Dpm0644 packaging/apparmor/blocker %{buildroot}%{_sysconfdir}/apparmor.d/blocker
 install -Dpm0644 blocker/icons/blocker.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/blocker.svg
 install -Dpm0644 packaging/man/blocker.1 %{buildroot}%{_mandir}/man1/blocker.1
 install -Dpm0644 packaging/man/blocker-bwrap-exec.1 %{buildroot}%{_mandir}/man1/blocker-bwrap-exec.1
@@ -70,6 +71,7 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_prefix}/lib/blocker/blocker-ebpf-monitor
 %{_datadir}/applications/blocker.desktop
 %{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
+%config(noreplace) %{_sysconfdir}/apparmor.d/blocker
 %{_datadir}/icons/hicolor/scalable/apps/blocker.svg
 %{_mandir}/man1/blocker.1*
 %{_mandir}/man1/blocker-bwrap-exec.1*

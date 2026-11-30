@@ -22,6 +22,7 @@ optdepends=(
 )
 makedepends=('python-build' 'python-installer' 'python-hatchling')
 checkdepends=('python-pytest' 'desktop-file-utils')
+backup=('etc/apparmor.d/blocker')
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
@@ -44,6 +45,7 @@ package() {
   install -Dm644 packaging/blocker.desktop "$pkgdir/usr/share/applications/blocker.desktop"
   install -Dm644 packaging/com.performativenonsense.blocker.policy \
     "$pkgdir/usr/share/polkit-1/actions/com.performativenonsense.blocker.policy"
+  install -Dm644 packaging/apparmor/blocker "$pkgdir/etc/apparmor.d/blocker"
   install -Dm644 blocker/icons/blocker.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blocker.svg"
   install -Dm644 packaging/man/blocker.1 "$pkgdir/usr/share/man/man1/blocker.1"
   install -Dm644 packaging/man/blocker-bwrap-exec.1 "$pkgdir/usr/share/man/man1/blocker-bwrap-exec.1"

@@ -53,6 +53,9 @@ ok "installed $(pacman -Q "$PKG")"
 command -v gtk-update-icon-cache >/dev/null && \
     sudo gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor 2>/dev/null || true
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+if [[ -f /etc/apparmor.d/blocker ]] && command -v apparmor_parser >/dev/null; then
+    sudo apparmor_parser -r /etc/apparmor.d/blocker >/dev/null 2>&1 && ok "loaded AppArmor profile for blocker" || true
+fi
 
 bold "Done"
 echo "  Open \"Blocker\" from the application launcher or run \`blocker\`."
