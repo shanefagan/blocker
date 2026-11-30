@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 APPARMOR_ROOT = Path("/etc/apparmor.d").resolve()
+AA_INSTALL_FLAGS_FILE = Path("/etc/apparmor/flags.d/99-blocker.conf")
 DISABLE_DIR = APPARMOR_ROOT / "disable"
 BACKUP_DIR = APPARMOR_ROOT / ".blocker-backups"
 
@@ -36,6 +37,10 @@ def _assert_inside_apparmor(raw_path: str) -> Path:
     if not raw_path:
         raise ValueError("Empty target path")
     p = Path(raw_path)
+    # Allowlist Blocker's own aa-install flags override file so pacman hooks keep user mode choices
+    if raw_path == str(AA_INSTALL_FLAGS_FILE):
+        etc_aa = Path("/etc/apparmor").resolve()
+        return etc_aa / "flags.d" / "99-blocker.conf"
     resolved_parent = p.parent.resolve()
     try:
         resolved_parent.relative_to(APPARMOR_ROOT)
@@ -51,7 +56,10 @@ def _backup_if_exists(path: Path) -> None:
         return
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     ts = time.strftime("%Y%m%d-%H%M%S")
-    rel_safe = str(path.relative_to(APPARMOR_ROOT)).replace("/", "__")
+    try:
+        rel_safe = str(path.relative_to(APPARMOR_ROOT)).replace("/", "__")
+    except ValueError:
+        rel_safe = path.name
     shutil.copy2(path, BACKUP_DIR / f"{ts}_{rel_safe}")
 
 

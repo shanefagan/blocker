@@ -20,6 +20,7 @@ from blocker.models import (
 APPARMOR_DIR = Path("/etc/apparmor.d")
 DISABLE_DIR = APPARMOR_DIR / "disable"
 LOCAL_DIR = APPARMOR_DIR / "local"
+AA_INSTALL_FLAGS_FILE = Path("/etc/apparmor/flags.d/99-blocker.conf")
 
 SKIP_DIRS = {
     "abi",
@@ -91,6 +92,38 @@ def get_repo_owned_profiles() -> tuple[set[str], set[str]]:
                         if rel and "/" not in rel:
                             target_set.add(rel)
     return core_owned, aa_d_owned
+
+
+def has_aa_install() -> bool:
+    """Return True when apparmor.d-tools' aa-install (and its pacman hook) is installed."""
+    return shutil.which("aa-install") is not None
+
+
+def update_blocker_flags_conf_text(existing_text: str, profile_name: str, mode: AppArmorMode) -> str:
+    """Update /etc/apparmor/flags.d/99-blocker.conf so aa-install preserves Blocker mode choices."""
+    header = (
+        "# Managed by Blocker — persists per-profile AppArmor enforcement modes\n"
+        "# across apparmor.d / pacman hook (aa-install) updates.\n"
+        "# Format: <profile> <enforce|complain|unconfined>\n"
+    )
+    entries: dict[str, str] = {}
+    for line in existing_text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split(None, 1)
+        if len(parts) == 2:
+            entries[parts[0]] = parts[1].strip()
+
+    if mode == AppArmorMode.DISABLED:
+        entries.pop(profile_name, None)
+    else:
+        entries[profile_name] = mode.value
+
+    if not entries:
+        return header
+    body = "\n".join(f"{name} {val}" for name, val in sorted(entries.items(), key=lambda kv: kv[0].lower()))
+    return f"{header}\n{body}\n"
 
 
 def is_apparmor_d_installed() -> bool:

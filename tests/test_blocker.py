@@ -18,6 +18,7 @@ from blocker.backends.apparmor import (
     load_all_profiles,
     parse_local_override_file,
     serialize_local_override,
+    update_blocker_flags_conf_text,
     update_profile_mode_in_text,
     validate_profile_text,
 )
@@ -198,6 +199,28 @@ def test_apparmor_complain_to_enforce_strips_complain_flag_with_brace_globs() ->
         "flags=(attach_disconnected,attach_disconnected.path=@{att},mediate_deleted) {"
     ) in enforced_dolphin
     assert ",complain" not in enforced_dolphin
+
+
+def test_aa_install_flags_conf_persistence_and_helper_allowlist() -> None:
+    txt = update_blocker_flags_conf_text("", "btop", AppArmorMode.ENFORCE)
+    assert "btop enforce" in txt
+    txt = update_blocker_flags_conf_text(txt, "dolphin", AppArmorMode.ENFORCE)
+    assert "btop enforce" in txt
+    assert "dolphin enforce" in txt
+    txt = update_blocker_flags_conf_text(txt, "btop", AppArmorMode.COMPLAIN)
+    assert "btop complain" in txt
+    assert "btop enforce" not in txt
+    txt = update_blocker_flags_conf_text(txt, "btop", AppArmorMode.DISABLED)
+    assert "btop" not in txt
+    assert "dolphin enforce" in txt
+
+    if Path("/etc/apparmor").exists():
+        allowed = _assert_inside_apparmor("/etc/apparmor/flags.d/99-blocker.conf")
+        assert str(allowed) == "/etc/apparmor/flags.d/99-blocker.conf"
+        with pytest.raises(ValueError):
+            _assert_inside_apparmor("/etc/apparmor/flags.d/00-other.conf")
+        with pytest.raises(ValueError):
+            _assert_inside_apparmor("/etc/apparmor/parser.conf")
 
 
 def test_privilege_intelligence_tiers_and_unshare_user() -> None:

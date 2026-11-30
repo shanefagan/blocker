@@ -26,10 +26,13 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.apparmor import (
+    AA_INSTALL_FLAGS_FILE,
     APPARMOR_DIR,
     build_confined_desktop_profile,
+    has_aa_install,
     is_apparmor_d_in_repos,
     serialize_local_override,
+    update_blocker_flags_conf_text,
     update_profile_mode_in_text,
     validate_profile_text,
 )
@@ -716,6 +719,37 @@ class AppArmorProfileEditor(QWidget):
                 )
             )
             staged_any = True
+
+        # Persist mode in /etc/apparmor/flags.d/99-blocker.conf so apparmor.d's pacman hook
+        # (aa-install) does not reset the profile back to complain on package updates/reinstalls.
+        if has_aa_install() and (new_base_raw != old_disk_raw or target_mode != p.mode):
+            flags_path_str = str(AA_INSTALL_FLAGS_FILE)
+            disk_flags_raw = (
+                AA_INSTALL_FLAGS_FILE.read_text(encoding="utf-8", errors="replace")
+                if AA_INSTALL_FLAGS_FILE.exists()
+                else ""
+            )
+            queued_flags = next(
+                (
+                    a.new_content
+                    for a in self.queue.actions
+                    if a.kind == "write_file" and a.target_path == flags_path_str
+                ),
+                None,
+            )
+            base_flags_raw = disk_flags_raw if queued_flags is None else queued_flags
+            new_flags_raw = update_blocker_flags_conf_text(base_flags_raw, p.filename, target_mode)
+            if new_flags_raw != disk_flags_raw:
+                self.queue.stage(
+                    PrivilegedAction(
+                        kind="write_file",
+                        description=f"Persist {p.filename} ({target_mode.value}) in aa-install flags.d/99-blocker.conf",
+                        target_path=flags_path_str,
+                        old_content=disk_flags_raw,
+                        new_content=new_flags_raw,
+                    )
+                )
+                staged_any = True
 
         if new_local != old_local:
             if new_local.strip():
