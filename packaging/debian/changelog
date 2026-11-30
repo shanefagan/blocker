@@ -1,3 +1,9 @@
+blocker (0.1.1-1) unstable; urgency=medium
+
+  * Add GitHub issue/PR templates and update dev dependency floors
+
+ -- Shane Fagan <mail@shanefagan.com>  Mon, 30 Nov 2026 17:30:52 +0000
+
 blocker (0.1.0-1) unstable; urgency=medium
 
   * Initial release: Bubblewrap container workbench, AppArmor 4.x policy

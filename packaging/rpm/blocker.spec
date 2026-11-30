@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -77,5 +77,8 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-bwrap-exec.1*
 
 %changelog
+* Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.1-1
+- Add GitHub issue/PR templates and update dev dependency floors
+
 * Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.0-1
 - Initial release: Bubblewrap container workbench, AppArmor 4.x policy editor, UFW firewall manager, and Network Radar
