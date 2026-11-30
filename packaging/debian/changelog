@@ -1,3 +1,10 @@
+blocker (0.1.2-1) unstable; urgency=medium
+
+  * Add contextual impact and risk warnings for AppArmor, UFW, and
+    Bubblewrap
+
+ -- Shane Fagan <mail@shanefagan.com>  Mon, 30 Nov 2026 17:50:15 +0000
+
 blocker (0.1.1-1) unstable; urgency=medium
 
   * Add GitHub issue/PR templates and update dev dependency floors

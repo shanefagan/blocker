@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -77,6 +77,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-bwrap-exec.1*
 
 %changelog
+* Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.2-1
+- Add contextual impact and risk warnings for AppArmor, UFW, and Bubblewrap
+
 * Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.1-1
 - Add GitHub issue/PR templates and update dev dependency floors
 

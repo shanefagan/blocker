@@ -4,6 +4,12 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-11-30
+
+### Added
+- Contextual **Impact & Risk Notice** banner in `ReviewChangesDialog` for high-impact changes (noisy AppArmor `Complain → Enforce`, `unconfined` stub → `Enforce`, enforcing core system/desktop components, UFW `default deny/reject outgoing`, disabling UFW, deleting SSH rules, or stopping security services).
+- Live Bubblewrap implication hints explaining Persistent Sandbox Home, Ephemeral `tmpfs` Home, Real Home (RO), `--unshare-user` capability drops, and `.desktop` launcher override scope.
+
 ## [0.1.1] - 2026-11-30
 
 ### Added
