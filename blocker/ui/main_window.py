@@ -150,6 +150,7 @@ class MainWindow(QMainWindow):
         self._elf_cache: dict[str, tuple[list[str], bool]] = {}
         self._refresh_worker: _StateRefreshWorker | None = None
         self._refresh_queued = False
+        self._closing = False
 
         central = QWidget(self)
         self.setCentralWidget(central)
@@ -339,9 +340,14 @@ class MainWindow(QMainWindow):
         refresh_act.triggered.connect(self.reload_system_state)
         self.addAction(refresh_act)
 
-        QTimer.singleShot(0, self.reload_system_state)
+        self._init_timer = QTimer(self)
+        self._init_timer.setSingleShot(True)
+        self._init_timer.timeout.connect(self.reload_system_state)
+        self._init_timer.start(0)
 
     def _shutdown_workers(self) -> None:
+        self._closing = True
+        self._init_timer.stop()
         self.ebpf.stop()
         if self._refresh_worker is not None and self._refresh_worker.isRunning():
             self._refresh_worker.wait(5000)
@@ -406,6 +412,8 @@ class MainWindow(QMainWindow):
         self.app_page.select_app_by_id(app_id)
 
     def reload_system_state(self) -> None:
+        if self._closing:
+            return
         if self._refresh_worker is not None and self._refresh_worker.isRunning():
             self._refresh_queued = True
             return
