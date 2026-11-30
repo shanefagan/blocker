@@ -52,7 +52,7 @@ ok "installed $(pacman -Q "$PKG")"
 
 command -v gtk-update-icon-cache >/dev/null && \
     sudo gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor 2>/dev/null || true
-command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
+command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 
 bold "Done"
 echo "  Open \"Blocker\" from the application launcher or run \`blocker\`."
