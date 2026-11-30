@@ -83,6 +83,8 @@ class ApplicationsPage(QWidget):
         self._profiles_by_file: dict[str, AppArmorProfile] = {}
         self._ufw_state = UfwState()
         self._current_app: DesktopApp | None = None
+        self._sort_col: int = 0
+        self._sort_desc: bool = False
         self._current_bwrap: BwrapProfile | None = None
         self._bwrap_extra_binds: list[BwrapExtraBind] = []
         self._updating_bwrap = False
@@ -137,6 +139,10 @@ class ApplicationsPage(QWidget):
         thdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        thdr.setSectionsClickable(True)
+        thdr.setSortIndicatorShown(True)
+        thdr.setSortIndicator(0, Qt.SortOrder.AscendingOrder)
+        thdr.sectionClicked.connect(self._on_header_clicked)
         self.app_table.currentCellChanged.connect(lambda row, *_: self._on_app_selected(row))
         left_l.addWidget(self.app_table, stretch=1)
 
@@ -601,6 +607,62 @@ class ApplicationsPage(QWidget):
             for fn in app.matched_apparmor
         )
 
+    def _on_header_clicked(self, col: int) -> None:
+        if col == self._sort_col:
+            self._sort_desc = not self._sort_desc
+        else:
+            self._sort_col = col
+            # Application defaults A->Z (asc); Priv/Net/Posture default highest/flagged first (desc)
+            self._sort_desc = col != 0
+        order = Qt.SortOrder.DescendingOrder if self._sort_desc else Qt.SortOrder.AscendingOrder
+        self.app_table.horizontalHeader().setSortIndicator(self._sort_col, order)
+        prev_id = self._current_app.app_id if self._current_app else ""
+        self._apply_filter(restore_app_id=prev_id)
+
+    def _app_sort_key(self, app: DesktopApp) -> tuple:
+        name_low = app.name.lower()
+        if self._sort_col == 0:
+            return (name_low,)
+        if self._sort_col == 1:
+            pr = app.priv_report
+            if pr.tier == PrivilegeTier.ROOT:
+                rank = 4
+            elif pr.tier == PrivilegeTier.ELEVATED and pr.file_caps:
+                rank = 3
+            elif pr.tier == PrivilegeTier.ELEVATED:
+                rank = 2
+            elif not pr.groups_isolated_by_bwrap:
+                rank = 1
+            else:
+                rank = 0
+            return (rank, name_low)
+        if self._sort_col == 2:
+            nr = app.net_report
+            net_rank = {
+                NetExposure.LIVE: 3,
+                NetExposure.KNOWN: 2,
+                NetExposure.BLOCKED: 1,
+                NetExposure.LOCAL: 0,
+            }[nr.exposure]
+            activity = (nr.ebpf_tx_rate + nr.ebpf_rx_rate, nr.active_sockets + len(nr.listening_ports))
+            return (net_rank, activity[0], activity[1], name_low)
+        # Column 3: Posture
+        posture_rank = 0
+        if app.is_bwrap_overridden:
+            posture_rank = 5
+        elif app.matched_apparmor:
+            p0 = self._profiles_by_file.get(app.matched_apparmor[0])
+            if p0:
+                posture_rank = {
+                    AppArmorMode.ENFORCE: 6,
+                    AppArmorMode.COMPLAIN: 3,
+                    AppArmorMode.UNCONFINED: 2,
+                    AppArmorMode.DISABLED: 1,
+                }[p0.mode]
+        elif app.has_saved_bwrap:
+            posture_rank = 4
+        return (posture_rank, name_low)
+
     def _apply_filter(self, *_args, restore_app_id: str = "") -> None:
         q = self.search_edit.text().strip().lower()
         mode = self.filter_cb.currentData()
@@ -630,6 +692,13 @@ class ApplicationsPage(QWidget):
                 if q not in hay:
                     continue
             filtered.append(app)
+
+        if self._sort_col == 0:
+            filtered.sort(key=lambda a: a.name.lower(), reverse=self._sort_desc)
+        else:
+            # Keep alphabetical tie-breaking A->Z while flipping the primary metric rank
+            filtered.sort(key=lambda a: a.name.lower())
+            filtered.sort(key=lambda a: self._app_sort_key(a)[:-1], reverse=self._sort_desc)
 
         self._filtered_apps = filtered
         self.app_count_lbl.setText(f"{len(filtered)}/{len(self._apps)}")

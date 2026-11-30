@@ -655,6 +655,33 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     win.switch_to_page(3)  # UFW
     win.switch_to_page(0)  # Applications
 
+    # Verify clickable column sorting toggles top/bottom cleanly
+    ap = win.app_page
+    ap.set_data(
+        [
+            DesktopApp(
+                app_id="a_local",
+                desktop_filename="a.desktop",
+                desktop_path="/usr/share/applications/a.desktop",
+                name="Alpha Local",
+            ),
+            DesktopApp(
+                app_id="z_net",
+                desktop_filename="z.desktop",
+                desktop_path="/usr/share/applications/z.desktop",
+                name="Zeta Net",
+            ),
+        ],
+        [],
+        win._cached_ufw,
+    )
+    ap._apps[1].net_report.exposure = NetExposure.KNOWN
+    ap._apps[1].net_report.uses_network = True
+    ap._on_header_clicked(2)  # Net descending -> Zeta Net first
+    assert ap._filtered_apps[0].app_id == "z_net"
+    ap._on_header_clicked(2)  # Toggle ascending -> Alpha Local first
+    assert ap._filtered_apps[0].app_id == "a_local"
+
     win.queue.stage(
         PrivilegedAction(
             kind="ufw_cmd",

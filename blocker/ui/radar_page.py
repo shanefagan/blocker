@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -42,6 +42,8 @@ class NetworkRadarPage(QWidget):
         self._profiles_by_file: dict[str, AppArmorProfile] = {}
         self._displayed_apps: list[DesktopApp] = []
         self._filter_mode = "networked"
+        self._sort_col = 2
+        self._sort_desc = True
         self._ebpf_running = False
         self._ebpf_status = "Off (runs only while open)"
 
@@ -141,6 +143,10 @@ class NetworkRadarPage(QWidget):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionsClickable(True)
+        hdr.setSortIndicatorShown(True)
+        hdr.setSortIndicator(2, Qt.SortOrder.DescendingOrder)
+        hdr.sectionClicked.connect(self._on_header_clicked)
         root.addWidget(self.table, stretch=1)
 
     def set_ebpf_state(self, running: bool, status_msg: str, tx_rate: float = 0.0, rx_rate: float = 0.0) -> None:
@@ -228,18 +234,51 @@ class NetworkRadarPage(QWidget):
         self._filter_mode = key
         self._populate()
 
+    def _on_header_clicked(self, col: int) -> None:
+        if col == self._sort_col:
+            self._sort_desc = not self._sort_desc
+        else:
+            self._sort_col = col
+            self._sort_desc = col not in (0, 4)
+        order = Qt.SortOrder.DescendingOrder if self._sort_desc else Qt.SortOrder.AscendingOrder
+        self.table.horizontalHeader().setSortIndicator(self._sort_col, order)
+        self._populate()
+
+    def _radar_sort_key(self, app: DesktopApp) -> tuple:
+        nr = app.net_report
+        if self._sort_col == 0:
+            return (app.name.lower(),)
+        if self._sort_col == 1:
+            pr = app.priv_report
+            priv_rank = {PrivilegeTier.ROOT: 3, PrivilegeTier.ELEVATED: 2, PrivilegeTier.USER: 1}[pr.tier]
+            return (priv_rank, len(pr.file_caps), len(pr.polkit_actions))
+        if self._sort_col == 2:
+            exp_rank = {
+                NetExposure.LIVE: 3,
+                NetExposure.KNOWN: 2,
+                NetExposure.BLOCKED: 1,
+                NetExposure.LOCAL: 0,
+            }[nr.exposure]
+            return (exp_rank, nr.ebpf_tx_rate + nr.ebpf_rx_rate, nr.active_sockets)
+        if self._sort_col == 3:
+            return (
+                nr.ebpf_tx_rate + nr.ebpf_rx_rate,
+                nr.ebpf_tx_bytes + nr.ebpf_rx_bytes,
+                len(nr.listening_ports),
+                len(nr.remote_ports),
+            )
+        if self._sort_col == 4:
+            return (" · ".join(nr.signals).lower(),)
+        conf_txt, _ = self._confinement_label(app)
+        return (1 if conf_txt != "Unconfined" else 0, conf_txt.lower())
+
     def _populate(self, *_args, restore_app_id: str = "") -> None:
         q = self.search_edit.text().strip().lower()
         self.table.setRowCount(0)
         self._displayed_apps.clear()
 
-        order = {
-            NetExposure.LIVE: 0,
-            NetExposure.BLOCKED: 1,
-            NetExposure.KNOWN: 2,
-            NetExposure.LOCAL: 3,
-        }
-        sorted_apps = sorted(self._apps, key=lambda a: (order[a.net_report.exposure], a.name.lower()))
+        sorted_apps = sorted(self._apps, key=lambda a: a.name.lower())
+        sorted_apps.sort(key=self._radar_sort_key, reverse=self._sort_desc)
         fallback_ic = QIcon.fromTheme("application-x-executable")
         bold = QFont()
         bold.setWeight(QFont.Weight.DemiBold)
