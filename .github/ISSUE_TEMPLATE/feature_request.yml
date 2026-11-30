@@ -1,0 +1,41 @@
+name: Feature Request
+description: Suggest a new capability, confinement workflow, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Applications Workbench & Bubblewrap
+        - Network Radar & eBPF Monitor
+        - AppArmor Policies
+        - UFW Firewall
+        - Privilege & Group Inspector
+        - History & Rollback
+        - CLI / Packaging
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or security goal are you trying to achieve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you like Blocker to handle this?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you considered.
