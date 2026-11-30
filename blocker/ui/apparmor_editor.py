@@ -217,12 +217,17 @@ class AppArmorProfileEditor(QWidget):
             (AppArmorMode.UNCONFINED, "Unconfined Stub"),
             (AppArmorMode.DISABLED, "Disabled"),
         ]
+        mode_bg = "rgba(59, 130, 246, 0.20)" if dark else "rgba(37, 99, 235, 0.14)"
+        mode_fg = "#93c5fd" if dark else "#1d4ed8"
+        mode_bd = "rgba(255, 255, 255, 0.14)" if dark else "rgba(0, 0, 0, 0.16)"
+        mode_btn_css = (
+            f"QPushButton {{ padding: 6px 14px; border-radius: 5px; border: 1px solid {mode_bd}; }}"
+            f"QPushButton:checked {{ background-color: {mode_bg}; color: {mode_fg}; border: 1px solid {mode_fg}; }}"
+        )
         for idx, (m_enum, label) in enumerate(mode_specs):
             b = QPushButton(label)
             b.setCheckable(True)
-            b.setStyleSheet(
-                "QPushButton { padding: 5px 12px; border-radius: 5px; }QPushButton:checked { font-weight: bold; }"
-            )
+            b.setStyleSheet(mode_btn_css)
             b.clicked.connect(lambda _=False, mode=m_enum: self._set_mode(mode))
             self.mode_group.addButton(b, idx)
             self._mode_buttons[m_enum] = b

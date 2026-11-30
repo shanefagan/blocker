@@ -7,7 +7,6 @@ import time
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -17,6 +16,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSplitter,
+    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -86,12 +86,13 @@ class HistoryPage(QWidget):
             metrics.addWidget(t, stretch=1)
         root.addLayout(metrics)
 
-        # Filter Chips + Search + Global Scan / Batch Revert Bar
+        # Filter Tabs + Search + Global Scan / Batch Revert Bar
         bar = QHBoxLayout()
-        bar.setSpacing(6)
-        self.chip_group = QButtonGroup(self)
-        self.chip_group.setExclusive(True)
-        chips = [
+        bar.setSpacing(8)
+        self.filter_tabs = QTabBar(self)
+        self.filter_tabs.setExpanding(False)
+        self.filter_tabs.setDrawBase(True)
+        tabs = [
             ("All History", "all"),
             ("⚠ Problematic", "problematic"),
             ("Active", "active"),
@@ -100,17 +101,11 @@ class HistoryPage(QWidget):
             ("UFW", "ufw"),
             ("Reverted", "reverted"),
         ]
-        for idx, (lbl, key) in enumerate(chips):
-            b = QPushButton(lbl)
-            b.setCheckable(True)
-            if idx == 0:
-                b.setChecked(True)
-            b.setStyleSheet(
-                "QPushButton { padding: 4px 10px; border-radius: 5px; }QPushButton:checked { font-weight: bold; }"
-            )
-            b.clicked.connect(lambda _=False, k=key: self._set_filter(k))
-            self.chip_group.addButton(b, idx)
-            bar.addWidget(b)
+        for lbl, key in tabs:
+            t_idx = self.filter_tabs.addTab(lbl)
+            self.filter_tabs.setTabData(t_idx, key)
+        self.filter_tabs.currentChanged.connect(self._on_tab_changed)
+        bar.addWidget(self.filter_tabs)
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Filter history by app, profile, or rule…")
@@ -226,9 +221,11 @@ class HistoryPage(QWidget):
         )
         self._populate_table()
 
-    def _set_filter(self, key: str) -> None:
-        self._filter_key = key
-        self._populate_table()
+    def _on_tab_changed(self, index: int) -> None:
+        key = self.filter_tabs.tabData(index)
+        if key:
+            self._filter_key = str(key)
+            self._populate_table()
 
     def _populate_table(self) -> None:
         q = self.search_edit.text().strip().lower()

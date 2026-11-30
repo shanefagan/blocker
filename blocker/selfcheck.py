@@ -57,6 +57,7 @@ def check_install() -> int:
 
         app = QApplication.instance() or QApplication(["blocker", "--check-install"])
         win = MainWindow()
+        win._shutdown_workers()
         win.close()
         _ = app
         return 0

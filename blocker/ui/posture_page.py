@@ -6,11 +6,11 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
+    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -47,31 +47,24 @@ class SystemPosturePage(QWidget):
             metrics.addWidget(t, stretch=1)
         root.addLayout(metrics)
 
-        # Filter & Actions Row
+        # Category Tabs & Actions Row
         bar = QHBoxLayout()
-        bar.setSpacing(6)
-        self.chip_group = QButtonGroup(self)
-        self.chip_group.setExclusive(True)
-        chips = [
+        bar.setSpacing(8)
+        self.filter_tabs = QTabBar(self)
+        self.filter_tabs.setExpanding(False)
+        self.filter_tabs.setDrawBase(True)
+        tabs = [
             ("All Checks", "all"),
             ("Platform && Anti-Cheat", "platform"),
             ("Kernel && LSM", "kernel"),
             ("Memory && Hardware", "hardware"),
             ("Needs Attention", "attention"),
         ]
-        for idx, (lbl, key) in enumerate(chips):
-            btn = QPushButton(lbl)
-            btn.setCheckable(True)
-            if idx == 0:
-                btn.setChecked(True)
-            btn.setStyleSheet(
-                "QPushButton { padding: 4px 10px; border-radius: 5px; }QPushButton:checked { font-weight: bold; }"
-            )
-            btn.clicked.connect(lambda _=False, k=key: self._set_filter(k))
-            self.chip_group.addButton(btn, idx)
-            bar.addWidget(btn)
-
-        bar.addStretch(1)
+        for lbl, key in tabs:
+            t_idx = self.filter_tabs.addTab(lbl)
+            self.filter_tabs.setTabData(t_idx, key)
+        self.filter_tabs.currentChanged.connect(self._on_tab_changed)
+        bar.addWidget(self.filter_tabs, stretch=1)
 
         self.copy_btn = QPushButton("Copy Posture Summary")
         self.copy_btn.clicked.connect(self._copy_report)
@@ -156,9 +149,11 @@ class SystemPosturePage(QWidget):
         )
         self._populate()
 
-    def _set_filter(self, key: str) -> None:
-        self._filter_key = key
-        self._populate()
+    def _on_tab_changed(self, index: int) -> None:
+        key = self.filter_tabs.tabData(index)
+        if key:
+            self._filter_key = str(key)
+            self._populate()
 
     def _populate(self) -> None:
         self.table.blockSignals(True)

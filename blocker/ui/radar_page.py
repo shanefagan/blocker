@@ -5,12 +5,12 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -91,12 +91,11 @@ class NetworkRadarPage(QWidget):
         top_bar.addWidget(open_btn)
         root.addLayout(top_bar)
 
-        # Row 2: Filter Chips
-        chip_bar = QHBoxLayout()
-        chip_bar.setSpacing(6)
-        self.chip_group = QButtonGroup(self)
-        self.chip_group.setExclusive(True)
-        chips = [
+        # Row 2: Filter Tabs
+        self.filter_tabs = QTabBar(self)
+        self.filter_tabs.setExpanding(False)
+        self.filter_tabs.setDrawBase(True)
+        tabs = [
             ("Uses Network", "networked"),
             ("Live Activity", "live"),
             ("Listening Ports", "listening"),
@@ -104,19 +103,11 @@ class NetworkRadarPage(QWidget):
             ("Blocked", "blocked"),
             ("All Installed", "all"),
         ]
-        for idx, (label, key) in enumerate(chips):
-            btn = QPushButton(label)
-            btn.setCheckable(True)
-            if idx == 0:
-                btn.setChecked(True)
-            btn.setStyleSheet(
-                "QPushButton { padding: 4px 10px; border-radius: 5px; }QPushButton:checked { font-weight: bold; }"
-            )
-            btn.clicked.connect(lambda _=False, k=key: self._set_chip(k))
-            self.chip_group.addButton(btn, idx)
-            chip_bar.addWidget(btn)
-        chip_bar.addStretch(1)
-        root.addLayout(chip_bar)
+        for label, key in tabs:
+            t_idx = self.filter_tabs.addTab(label)
+            self.filter_tabs.setTabData(t_idx, key)
+        self.filter_tabs.currentChanged.connect(self._on_tab_changed)
+        root.addWidget(self.filter_tabs)
 
         # Network Exposure Matrix Table
         self.table = QTableWidget(0, 6, self)
@@ -230,9 +221,11 @@ class NetworkRadarPage(QWidget):
             return "Unconfined", "gray"
         return " + ".join(parts), variant
 
-    def _set_chip(self, key: str) -> None:
-        self._filter_mode = key
-        self._populate()
+    def _on_tab_changed(self, index: int) -> None:
+        key = self.filter_tabs.tabData(index)
+        if key:
+            self._filter_mode = str(key)
+            self._populate()
 
     def _on_header_clicked(self, col: int) -> None:
         if col == self._sort_col:
