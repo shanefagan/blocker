@@ -31,7 +31,7 @@ blocker = "blocker.app:main"
 blocker-bwrap-exec = "blocker.bwrap_runner:main"
 
 [dependency-groups]
-dev = ["pytest>=9.0.0", "ruff>=0.11.0", "bandit>=1.8.0"]
+dev = ["pytest>=9.0.0", "ruff>=0.17.6", "bandit>=1.8.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["blocker"]
