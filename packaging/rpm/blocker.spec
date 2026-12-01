@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -77,6 +77,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-bwrap-exec.1*
 
 %changelog
+* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.4.0-1
+- Add live Network Radar endpoints, Bubblewrap quick-harden presets, and Wayland/XWayland detection
+
 * Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.3.0-1
 - Add AppArmor log tuner, autostart/systemd-user inspector, XDG Portal store, CLI ruleset export/import, 7-day Enforce soak advisor, and kernel security audit
 

@@ -4,6 +4,16 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-01
+
+### Added
+- **Actionable Network Radar — Live Connections & Endpoints**: Decodes IPv4/IPv6 `/proc/net/{tcp,tcp6,udp,udp6}` sockets into structured live endpoints (`Proto`, `State`, `Local`, `Remote Endpoint`, well-known `Service` hint, and `PID`) in a resizable bottom detail drawer in **Network Radar**.
+- **Bubblewrap Quick-Harden Presets**: Added 4 one-click starting profiles (**Offline Local App**, **Browser / Electron**, **GPU / Media Viewer**, **Strict Ephemeral (tmpfs)**) in the Bubblewrap tab, plus automatic Wayland-native environment flags (`QT_QPA_PLATFORM=wayland`, `GDK_BACKEND=wayland`, `ELECTRON_OZONE_PLATFORM_HINT=wayland`, `MOZ_ENABLE_WAYLAND=1`) whenever `wayland=True` and `x11=False`.
+- **Wayland vs. XWayland Exposure Detection**: Unprivileged `ss -x -H` + `/proc/<pid>/fd` peer-inode detector classifying running apps as **Wayland Native** or **⚠ XWayland (X11)**, with a **Running under XWayland** filter and a one-click **Force Wayland & Deny X11 (bwrap)** action.
+
+### Changed
+- Split GitHub Actions `release` workflow into `.github/workflows/release.yml` (triggered only on `v*` tags) so branch pushes in `ci.yml` never display a `Skipped` release job.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

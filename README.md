@@ -39,6 +39,7 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
     4. **Desktop & URI scheme metadata** (`Network`, `WebBrowser`, `InstantMessaging`, `P2P`, `x-scheme-handler/http`, `magnet`, etc.).
     5. **AppArmor network declarations** and **UFW application port presets**.
     6. **Optional Ephemeral eBPF Live Monitor**: Built-in, zero-dependency `SYS_bpf` monitor (`raw_tp/sock_send_length` and `raw_tp/sock_recv_length`) that runs **only while Blocker is open and opted-in**. Tracks real-time per-executable IPv4/IPv6 TX/RX throughput, catches short-lived network bursts, and automatically detaches its kernel tracepoints the instant you stop it or close the window.
+  - **Live Connections & Endpoints Drawer**: Inspect any selected app's active TCP/UDP remote `IP:port` endpoints, connection states, well-known service hints, and PIDs directly inside Network Radar.
   - Highlights **Unconfined Network Apps** so you can spot network-facing binaries running without container or MAC isolation and cut their network access (`bwrap --unshare-net` or AppArmor `deny network`) in one click.
 
 - **Root vs. User-Level, Group & XDG Portal Permissions Inspector**
@@ -48,7 +49,8 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
   - Lets you strip host groups and file capabilities in one click via Bubblewrap `--unshare-user` (**🔒 Harden Access**).
 
 - **Bubblewrap (`bwrap`) Container Workbench (Unprivileged)**
-  - 2-column container matrix covering namespaces (`--share-net` / `--unshare-net`, `--unshare-user`, `--unshare-pid`, `--unshare-ipc`, `--clearenv`), session sockets (Wayland, X11/XWayland, PipeWire/PulseAudio, D-Bus), hardware nodes (`/dev/dri`, `/dev/nvidia*`, `/dev/video*`, `/dev/bus/usb`), and Home isolation (`Persistent Sandbox Home` with automatic read-only KDE/GTK theme passthrough, `Ephemeral tmpfs Home`, or `Real Home` with `~/.ssh`/`~/.gnupg` masking).
+  - 2-column container matrix with 4 one-click **Quick-Harden Presets** (**Offline Local App**, **Browser / Electron**, **GPU / Media Viewer**, **Strict Ephemeral**), covering namespaces (`--share-net` / `--unshare-net`, `--unshare-user`, `--unshare-pid`, `--unshare-ipc`, `--clearenv`), session sockets (Wayland with native toolkit flags, X11/XWayland, PipeWire/PulseAudio, D-Bus), hardware nodes (`/dev/dri`, `/dev/nvidia*`, `/dev/video*`, `/dev/bus/usb`), and Home isolation (`Persistent Sandbox Home` with automatic read-only KDE/GTK theme passthrough, `Ephemeral tmpfs Home`, or `Real Home` with `~/.ssh`/`~/.gnupg` masking).
+  - **Wayland vs. XWayland Exposure Detection**: Flags running apps connected to `/tmp/.X11-unix` (XWayland) with a one-click **Force Wayland & Deny X11 (bwrap)** action.
   - Run applications sandboxed directly or toggle a `~/.local/share/applications/` `.desktop` override (which sets `DBusActivatable=false` and adds a right-click *"Launch Without Blocker Sandbox"* desktop action).
 
 - **AppArmor 4.x Policy, `apparmor.d` Provenance & Complain → Enforce Flow**

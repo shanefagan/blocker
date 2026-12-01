@@ -1,3 +1,10 @@
+blocker (0.4.0-1) unstable; urgency=medium
+
+  * Add live Network Radar endpoints, Bubblewrap quick-harden presets, and
+    Wayland/XWayland detection
+
+ -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 17:18:31 +0000
+
 blocker (0.3.0-1) unstable; urgency=medium
 
   * Add AppArmor log tuner, autostart/systemd-user inspector, XDG Portal

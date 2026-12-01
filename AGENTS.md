@@ -18,8 +18,9 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 - `blocker/backends/` — Pure Python system backends (no Qt widget imports):
   - `apparmor.py` — Profile parser, header/license preservation, `audit deny` serializer, `aa-install` `flags.d` writer, unprivileged `apparmor_parser -S -K` validator.
   - `autostart_intel.py` — `~/.config/autostart/`, `/etc/xdg/autostart/`, and `systemd --user` background helper scanner & toggle.
-  - `bwrap.py` — Bubblewrap argv builder, profile persistence, `.desktop` override generator.
-  - `desktop_apps.py` — `.desktop` scanner joining AppArmor, UFW, Bubblewrap, network, privilege, portal, and autostart telemetry.
+  - `bwrap.py` — Bubblewrap argv builder, quick-harden presets, profile persistence, `.desktop` override generator.
+  - `desktop_apps.py` — `.desktop` scanner joining AppArmor, UFW, Bubblewrap, network, privilege, portal, autostart, and display-session telemetry.
+  - `display_intel.py` — Unprivileged `ss -x -H` + `/proc/<pid>/fd` Wayland vs. XWayland display protocol detector.
   - `ebpf_client.py` — Qt/subprocess client for `blocker/helper/ebpf_monitor.py`.
   - `enforce_advisor.py` — `journalctl` + 7-day soak + observed-run (`profile_seen.json`) evaluator for Complain → Enforce promotion.
   - `history_db.py` — SQLite WAL ledger, inverse action generator, incident detector, and rollback executor.
