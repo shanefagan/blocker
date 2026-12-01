@@ -195,7 +195,7 @@ class _FlowCanvasSurface(QWidget):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        if self._auto_fit_pending:
+        if self._auto_fit_pending and self._snapshot.app_nodes:
             self.fit_view()
             self._auto_fit_pending = False
         self._sync_timer()
@@ -206,7 +206,7 @@ class _FlowCanvasSurface(QWidget):
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
-        if self._auto_fit_pending:
+        if self._auto_fit_pending and self._snapshot.app_nodes:
             self.fit_view()
             self._auto_fit_pending = False
 
@@ -222,29 +222,50 @@ class _FlowCanvasSurface(QWidget):
         self._rem_rects.clear()
 
         apps = self._snapshot.app_nodes
-        lans = self._snapshot.lan_nodes
-        wans = self._snapshot.wan_nodes
+        raw_lans = list(self._snapshot.lan_nodes)
+        raw_wans = list(self._snapshot.wan_nodes)
         if not apps:
             self._host_box = QRectF(0, 0, 320, 140)
             self._scene_bounds = self._host_box
             return
 
-        has_lan = bool(lans)
-        has_wan = bool(wans)
+        has_lan = bool(raw_lans)
+        has_wan = bool(raw_wans)
 
-        app_x = 26.0
-        lan_x = 430.0
-        wan_x = 830.0 if has_lan else 450.0
+        # Sort LAN and WAN nodes by average Y rank of connected apps (barycenter) to minimize wire crossings
+        app_rank = {a.app_id: float(idx) for idx, a in enumerate(apps)}
 
-        app_gap = 14.0
-        rem_gap = 12.0
+        def _barycenter(rem_id: str, fallback: int) -> tuple[float, int]:
+            ranks = [app_rank[e.app_id] for e in self._snapshot.edges if e.remote_id == rem_id and e.app_id in app_rank]
+            avg = (sum(ranks) / len(ranks)) if ranks else float(fallback)
+            return (avg, fallback)
+
+        lans = [n for _, n in sorted(enumerate(raw_lans), key=lambda iv: _barycenter(iv[1].node_id, iv[0]))]
+        wans = [n for _, n in sorted(enumerate(raw_wans), key=lambda iv: _barycenter(iv[1].node_id, iv[0]))]
+        self._snapshot.lan_nodes = lans
+        self._snapshot.wan_nodes = wans
+
+        # Split Wing Topology:
+        #   [ LAN Peers & Listen ]  <---  [ HOST · Apps ]  --->  [ External WAN & DNS ]
+        # Zero wires ever cross over another column of cards!
+        wing_gap = 148.0
+        if has_lan:
+            lan_x = 24.0
+            app_x = lan_x + self.REM_CARD_W + wing_gap
+        else:
+            lan_x = 0.0
+            app_x = 36.0
+        wan_x = app_x + self.APP_CARD_W + wing_gap
+
+        app_gap = 16.0
+        rem_gap = 11.0
 
         app_total_h = len(apps) * self.APP_CARD_H + max(0, len(apps) - 1) * app_gap
         lan_total_h = len(lans) * self.REM_CARD_H + max(0, len(lans) - 1) * rem_gap if has_lan else 0.0
         wan_total_h = len(wans) * self.REM_CARD_H + max(0, len(wans) - 1) * rem_gap if has_wan else 0.0
-        max_h = max(app_total_h + 62.0, lan_total_h + 44.0, wan_total_h + 44.0, 220.0)
+        max_h = max(app_total_h + 66.0, lan_total_h + 48.0, wan_total_h + 48.0, 220.0)
 
-        app_start_y = 48.0 + max(0.0, (max_h - 62.0 - app_total_h) * 0.5)
+        app_start_y = 50.0 + max(0.0, (max_h - 66.0 - app_total_h) * 0.5)
         for i, anode in enumerate(apps):
             y = app_start_y + i * (self.APP_CARD_H + app_gap)
             self._app_rects[anode.app_id] = QRectF(app_x, y, self.APP_CARD_W, self.APP_CARD_H)
@@ -257,23 +278,21 @@ class _FlowCanvasSurface(QWidget):
         )
 
         if has_lan:
-            lan_start_y = 44.0 + max(0.0, (max_h - 44.0 - lan_total_h) * 0.5)
+            lan_start_y = 46.0 + max(0.0, (max_h - 48.0 - lan_total_h) * 0.5)
             for i, rnode in enumerate(lans):
                 y = lan_start_y + i * (self.REM_CARD_H + rem_gap)
                 self._rem_rects[rnode.node_id] = QRectF(lan_x, y, self.REM_CARD_W, self.REM_CARD_H)
 
         if has_wan:
-            wan_start_y = 44.0 + max(0.0, (max_h - 44.0 - wan_total_h) * 0.5)
+            wan_start_y = 46.0 + max(0.0, (max_h - 48.0 - wan_total_h) * 0.5)
             for i, rnode in enumerate(wans):
                 y = wan_start_y + i * (self.REM_CARD_H + rem_gap)
                 self._rem_rects[rnode.node_id] = QRectF(wan_x, y, self.REM_CARD_W, self.REM_CARD_H)
 
-        right_edge = self._host_box.right()
-        if has_lan:
-            right_edge = max(right_edge, lan_x + self.REM_CARD_W + 16.0)
+        right_edge = self._host_box.right() + 18.0
         if has_wan:
-            right_edge = max(right_edge, wan_x + self.REM_CARD_W + 16.0)
-        self._scene_bounds = QRectF(0.0, 0.0, right_edge, max_h + 16.0)
+            right_edge = max(right_edge, wan_x + self.REM_CARD_W + 24.0)
+        self._scene_bounds = QRectF(0.0, 0.0, right_edge, max_h + 18.0)
 
     def _on_tick(self) -> None:
         self._tick_counter += 1
@@ -423,9 +442,17 @@ class _FlowCanvasSurface(QWidget):
         rr = self._rem_rects.get(rem_id)
         if ar is None or rr is None:
             return None
+        # Left wing (LAN): App left edge -> LAN card right edge
+        if rr.center().x() < ar.center().x():
+            p0 = QPointF(ar.left(), ar.center().y())
+            p3 = QPointF(rr.right(), rr.center().y())
+            dx = max(50.0, (p0.x() - p3.x()) * 0.46)
+            return p0, QPointF(p0.x() - dx, p0.y()), QPointF(p3.x() + dx, p3.y()), p3
+
+        # Right wing (WAN): App right edge -> WAN card left edge
         p0 = QPointF(ar.right(), ar.center().y())
         p3 = QPointF(rr.left(), rr.center().y())
-        dx = max(60.0, (p3.x() - p0.x()) * 0.48)
+        dx = max(50.0, (p3.x() - p0.x()) * 0.46)
         return p0, QPointF(p0.x() + dx, p0.y()), QPointF(p3.x() - dx, p3.y()), p3
 
     def paintEvent(self, _event: QPaintEvent) -> None:
@@ -686,11 +713,22 @@ class _FlowCanvasSurface(QWidget):
             node.subtitle,
         )
 
-        # Right connection port dot
+        # Left and/or Right connection port dots depending on active edges
+        has_left = any(
+            e.app_id == node.app_id and (rr := self._rem_rects.get(e.remote_id)) and rr.center().x() < rect.center().x()
+            for e in self._snapshot.edges
+        )
+        has_right = any(
+            e.app_id == node.app_id and (rr := self._rem_rects.get(e.remote_id)) and rr.center().x() > rect.center().x()
+            for e in self._snapshot.edges
+        )
         port_col = QColor(accent)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(port_col))
-        p.drawEllipse(QPointF(rect.right(), rect.center().y()), 3.5, 3.5)
+        if has_left:
+            p.drawEllipse(QPointF(rect.left(), rect.center().y()), 3.5, 3.5)
+        if has_right:
+            p.drawEllipse(QPointF(rect.right(), rect.center().y()), 3.5, 3.5)
 
     def _draw_remote_card(
         self,
@@ -763,10 +801,11 @@ class _FlowCanvasSurface(QWidget):
             sub_elided,
         )
 
-        # Left port dot
+        # Facing port dot (right side for LAN wing, left side for WAN wing)
+        port_x = rect.right() if node.column == "lan" else rect.left()
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(accent))
-        p.drawEllipse(QPointF(rect.left(), rect.center().y()), 3.2, 3.2)
+        p.drawEllipse(QPointF(port_x, rect.center().y()), 3.2, 3.2)
 
 
 class FlowMapWidget(QWidget):
