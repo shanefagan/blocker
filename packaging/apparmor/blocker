@@ -19,10 +19,15 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   include <abstractions/X>
   include <abstractions/dbus-session>
 
-  # Blocker is strictly offline/local — block and audit all IP/raw networking
+  # Blocker is strictly offline/local — block and audit all IP & raw packet networking
+  # (allow netlink raw for unprivileged `ss -x` Unix-socket Wayland/XWayland inspection)
   audit deny network inet,
   audit deny network inet6,
-  audit deny network raw,
+  audit deny network packet,
+  network netlink raw,
+
+  # Read-only /proc/<pid>/{exe,fd,attr/current} inspection (PTRACE_MODE_READ; never trace/attach)
+  ptrace (read),
 
   # Explicitly protect sensitive user credentials, keys, and desktop password vaults
   audit deny @{HOME}/.ssh/{,**} rwlkm,
@@ -58,6 +63,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   @{PROC}/ r,
   @{PROC}/mounts r,
   @{PROC}/filesystems r,
+  @{PROC}/[0-9]*/attr/current r,
+  @{PROC}/[0-9]*/attr/apparmor/current r,
   @{PROC}/[0-9]*/cmdline r,
   @{PROC}/[0-9]*/comm r,
   @{PROC}/[0-9]*/exe r,
