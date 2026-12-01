@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
 from blocker.backends.autostart_intel import match_background_units_for_app, scan_background_units
+from blocker.backends.display_intel import scan_display_sessions_by_exe
 from blocker.backends.net_intel import (
     analyze_app_network,
     scan_live_sockets_by_exe,
@@ -175,6 +176,7 @@ def discover_desktop_apps(
     polkit_index = load_polkit_action_index()
     all_portal_grants = scan_all_portal_grants()
     all_bg_units = scan_background_units()
+    display_sessions = scan_display_sessions_by_exe()
     kmenu_hidden = load_kmenuedit_hidden_desktops()
 
     desktop_files: dict[str, Path] = {}
@@ -269,6 +271,7 @@ def discover_desktop_apps(
             if bin_path != real_bin:
                 pids.extend(running_by_exe.get(bin_path, []))
             app.running_pids = pids
+            app.display_session = display_sessions.get(real_bin) or display_sessions.get(bin_path, "")
 
         app.net_report = analyze_app_network(
             app=app,

@@ -7,9 +7,11 @@ from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QTabBar,
     QTableWidget,
     QTableWidgetItem,
@@ -26,7 +28,7 @@ from blocker.models import (
     PrivilegeTier,
     format_bytes,
 )
-from blocker.ui.widgets import MetricTile, qcolor_for_variant
+from blocker.ui.widgets import MetricTile, PanelBox, qcolor_for_variant
 
 
 class NetworkRadarPage(QWidget):
@@ -109,8 +111,12 @@ class NetworkRadarPage(QWidget):
         self.filter_tabs.currentChanged.connect(self._on_tab_changed)
         root.addWidget(self.filter_tabs)
 
+        # Vertical splitter: Network Exposure Matrix + Live Endpoints Detail Drawer
+        splitter = QSplitter(Qt.Orientation.Vertical, self)
+        root.addWidget(splitter, stretch=1)
+
         # Network Exposure Matrix Table
-        self.table = QTableWidget(0, 6, self)
+        self.table = QTableWidget(0, 6, splitter)
         self.table.setHorizontalHeaderLabels(
             [
                 "Application",
@@ -122,10 +128,12 @@ class NetworkRadarPage(QWidget):
             ]
         )
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         self.table.itemDoubleClicked.connect(lambda *_: self._inspect_selected())
+        self.table.currentCellChanged.connect(lambda row, *_: self._show_endpoints_for_row(row))
 
         hdr = self.table.horizontalHeader()
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -138,7 +146,37 @@ class NetworkRadarPage(QWidget):
         hdr.setSortIndicatorShown(True)
         hdr.setSortIndicator(2, Qt.SortOrder.DescendingOrder)
         hdr.sectionClicked.connect(self._on_header_clicked)
-        root.addWidget(self.table, stretch=1)
+
+        # Bottom Detail Panel: Live Remote Endpoints & Process Details
+        self.ep_panel = PanelBox(
+            "Live Connections & Endpoints",
+            "Select an application above to inspect active /proc/net sockets, remote endpoints, and PIDs",
+        )
+        self.ep_summary_lbl = QLabel("No application selected.")
+        self.ep_summary_lbl.setWordWrap(True)
+        self.ep_summary_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.ep_panel.body_layout.addWidget(self.ep_summary_lbl)
+
+        self.ep_table = QTableWidget(0, 6)
+        self.ep_table.setHorizontalHeaderLabels(["Proto", "State", "Local", "Remote Endpoint", "Service", "PID"])
+        self.ep_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.ep_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.ep_table.setAlternatingRowColors(True)
+        self.ep_table.verticalHeader().setVisible(False)
+        ehdr = self.ep_table.horizontalHeader()
+        ehdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        ehdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        ehdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        ehdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        ehdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        ehdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        self.ep_panel.body_layout.addWidget(self.ep_table, stretch=1)
+
+        splitter.addWidget(self.table)
+        splitter.addWidget(self.ep_panel)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([470, 185])
 
     def set_ebpf_state(self, running: bool, status_msg: str, tx_rate: float = 0.0, rx_rate: float = 0.0) -> None:
         self._ebpf_running = running
@@ -356,6 +394,51 @@ class NetworkRadarPage(QWidget):
 
         if restore_row >= 0:
             self.table.selectRow(restore_row)
+            self._show_endpoints_for_row(restore_row)
+        elif self._displayed_apps:
+            self.table.selectRow(0)
+            self._show_endpoints_for_row(0)
+        else:
+            self._show_endpoints_for_row(-1)
+
+    def _show_endpoints_for_row(self, row: int) -> None:
+        self.ep_table.setRowCount(0)
+        if not (0 <= row < len(self._displayed_apps)):
+            self.ep_summary_lbl.setText("No application selected.")
+            return
+        app = self._displayed_apps[row]
+        nr = app.net_report
+        pids_str = ", ".join(str(pid) for pid, _ in app.running_pids[:6]) or "not running"
+        ebpf_str = ""
+        if nr.has_ebpf_traffic:
+            tx_s = format_bytes(nr.ebpf_tx_bytes)
+            rx_s = format_bytes(nr.ebpf_rx_bytes)
+            ebpf_str = f" &nbsp;·&nbsp; <b>eBPF:</b> ↑{tx_s} ↓{rx_s}"
+        self.ep_summary_lbl.setText(
+            f"<b>{app.name}</b> &nbsp;·&nbsp; <code>{app.binary_path or app.exec_line}</code>"
+            f" &nbsp;·&nbsp; <b>PIDs:</b> {pids_str}{ebpf_str}"
+        )
+
+        if not nr.live_endpoints:
+            self.ep_table.insertRow(0)
+            msg = QTableWidgetItem("No active /proc/net sockets right now (press F5 or start eBPF Monitor for bursts)")
+            msg.setForeground(qcolor_for_variant("gray"))
+            self.ep_table.setItem(0, 3, msg)
+            return
+
+        for ep in nr.live_endpoints:
+            r = self.ep_table.rowCount()
+            self.ep_table.insertRow(r)
+            self.ep_table.setItem(r, 0, QTableWidgetItem(ep.proto))
+            st_item = QTableWidgetItem(ep.state)
+            st_var = "teal" if ep.state == "ESTABLISHED" else ("amber" if ep.state == "LISTEN" else "gray")
+            st_item.setForeground(qcolor_for_variant(st_var))
+            self.ep_table.setItem(r, 1, st_item)
+            self.ep_table.setItem(r, 2, QTableWidgetItem(f"{ep.local_addr}:{ep.local_port}"))
+            rem_txt = f"{ep.remote_addr}:{ep.remote_port}" if ep.remote_port > 0 else "*"
+            self.ep_table.setItem(r, 3, QTableWidgetItem(rem_txt))
+            self.ep_table.setItem(r, 4, QTableWidgetItem(ep.service_hint or "—"))
+            self.ep_table.setItem(r, 5, QTableWidgetItem(str(ep.pid) if ep.pid else "—"))
 
     def _inspect_selected(self) -> None:
         row = self.table.currentRow()

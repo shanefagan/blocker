@@ -46,6 +46,111 @@ SENSITIVE_HOME_DIRS = (
     ".password-store",
 )
 
+BWRAP_PRESETS: tuple[tuple[str, str, str], ...] = (
+    (
+        "offline_local",
+        "Offline Local App",
+        "No network, stripped host groups, persistent sandbox home, Wayland only (no X11/camera/USB)",
+    ),
+    (
+        "browser_electron",
+        "Browser / Electron",
+        "Network allowed, stripped host groups, persistent sandbox home, Wayland + PipeWire + GPU, Downloads rw",
+    ),
+    (
+        "gpu_media",
+        "GPU / Media Viewer",
+        "No network, stripped host groups, persistent sandbox home, Wayland + PipeWire + GPU, Pictures/Videos/Music ro",
+    ),
+    (
+        "strict_ephemeral",
+        "Strict Ephemeral (tmpfs)",
+        "No network, stripped groups, --clearenv, wiped tmpfs home, Wayland only (no X11/GPU/audio/D-Bus)",
+    ),
+)
+
+
+def apply_bwrap_preset(profile: BwrapProfile, preset_id: str) -> BwrapProfile:
+    """Return a copy of `profile` configured with one of the built-in quick-harden presets."""
+    out = dataclasses.replace(profile, xdg_folders=dict(profile.xdg_folders))
+    none_xdg = dict.fromkeys(("Downloads", "Documents", "Pictures", "Music", "Videos", "Desktop"), "none")
+
+    if preset_id == "offline_local":
+        out.share_net = False
+        out.unshare_user = True
+        out.unshare_ipc = True
+        out.unshare_pid = True
+        out.unshare_uts = True
+        out.clear_env = False
+        out.wayland = True
+        out.x11 = False
+        out.audio_pipewire = False
+        out.dbus_session = True
+        out.dbus_system = False
+        out.gpu_dri = False
+        out.camera = False
+        out.usb_devices = False
+        out.home_mode = "sandbox"
+        out.hide_ssh_gpg = True
+        out.xdg_folders = {**none_xdg, "Documents": "rw"}  # type: ignore[assignment]
+    elif preset_id == "browser_electron":
+        out.share_net = True
+        out.unshare_user = True
+        out.unshare_ipc = True
+        out.unshare_pid = True
+        out.unshare_uts = True
+        out.clear_env = False
+        out.wayland = True
+        out.x11 = False
+        out.audio_pipewire = True
+        out.dbus_session = True
+        out.dbus_system = False
+        out.gpu_dri = True
+        out.camera = False
+        out.usb_devices = False
+        out.home_mode = "sandbox"
+        out.hide_ssh_gpg = True
+        out.xdg_folders = {**none_xdg, "Downloads": "rw"}  # type: ignore[assignment]
+    elif preset_id == "gpu_media":
+        out.share_net = False
+        out.unshare_user = True
+        out.unshare_ipc = True
+        out.unshare_pid = True
+        out.unshare_uts = True
+        out.clear_env = False
+        out.wayland = True
+        out.x11 = False
+        out.audio_pipewire = True
+        out.dbus_session = True
+        out.dbus_system = False
+        out.gpu_dri = True
+        out.camera = False
+        out.usb_devices = False
+        out.home_mode = "sandbox"
+        out.hide_ssh_gpg = True
+        out.xdg_folders = {**none_xdg, "Pictures": "ro", "Videos": "ro", "Music": "ro"}  # type: ignore[assignment]
+    elif preset_id == "strict_ephemeral":
+        out.share_net = False
+        out.unshare_user = True
+        out.unshare_ipc = True
+        out.unshare_pid = True
+        out.unshare_uts = True
+        out.clear_env = True
+        out.wayland = True
+        out.x11 = False
+        out.audio_pipewire = False
+        out.dbus_session = False
+        out.dbus_system = False
+        out.gpu_dri = False
+        out.camera = False
+        out.usb_devices = False
+        out.home_mode = "tmpfs"
+        out.hide_ssh_gpg = True
+        out.xdg_folders = none_xdg  # type: ignore[assignment]
+    else:
+        raise ValueError(f"Unknown Bubblewrap preset: {preset_id}")
+    return out
+
 
 def is_bwrap_available() -> bool:
     return shutil.which("bwrap") is not None
@@ -300,6 +405,23 @@ def build_bwrap_argv(
             argv.extend(["--ro-bind-try", xauth, xauth])
     else:
         argv.extend(["--unsetenv", "DISPLAY", "--unsetenv", "XAUTHORITY"])
+        if profile.wayland:
+            argv.extend(
+                [
+                    "--setenv",
+                    "QT_QPA_PLATFORM",
+                    "wayland",
+                    "--setenv",
+                    "GDK_BACKEND",
+                    "wayland",
+                    "--setenv",
+                    "ELECTRON_OZONE_PLATFORM_HINT",
+                    "wayland",
+                    "--setenv",
+                    "MOZ_ENABLE_WAYLAND",
+                    "1",
+                ]
+            )
 
     if profile.audio_pipewire:
         for pw_sock in ("pipewire-0", "pipewire-0-manager", "pulse"):

@@ -1072,3 +1072,84 @@ def test_kernel_security_audit_parser() -> None:
     assert len(events) == 3
     assert any("evdi:" in e for e in events)
     assert any("Lockdown:" in e for e in events)
+
+
+def test_proc_ip_decoder_and_live_endpoints() -> None:
+    from blocker.backends.net_intel import decode_proc_ip
+    from blocker.models import LiveSocketEndpoint
+
+    assert decode_proc_ip("0100007F", ipv6=False) == "127.0.0.1"
+    assert decode_proc_ip("01010101", ipv6=False) == "1.1.1.1"
+    assert decode_proc_ip("0000000000000000FFFF000001010101", ipv6=True) == "1.1.1.1"
+    assert decode_proc_ip("00000000000000000000000001000000", ipv6=True) == "::1"
+
+    ep = LiveSocketEndpoint(
+        proto="TCP",
+        state="ESTABLISHED",
+        local_addr="192.168.1.10",
+        local_port=51234,
+        remote_addr="1.1.1.1",
+        remote_port=443,
+        pid=4242,
+        service_hint="HTTPS / QUIC",
+    )
+    app = DesktopApp(
+        app_id="demo",
+        desktop_filename="demo.desktop",
+        desktop_path="/usr/share/applications/demo.desktop",
+        name="Demo",
+        binary_path="/usr/bin/demo",
+        binary_name="demo",
+    )
+    rep = analyze_app_network(
+        app=app,
+        profiles_by_file={},
+        live_sockets={"/usr/bin/demo": LiveExeSockets(active_count=1, remote_ports={443}, endpoints=[ep])},
+        observed_history={},
+        elf_cache={"/usr/bin/demo": ([], False)},
+    )
+    assert len(rep.live_endpoints) == 1
+    assert rep.live_endpoints[0].remote_addr == "1.1.1.1"
+    assert rep.live_endpoints[0].service_hint == "HTTPS / QUIC"
+
+
+def test_bwrap_quick_harden_presets_and_wayland_env() -> None:
+    from blocker.backends.bwrap import apply_bwrap_preset
+
+    base = BwrapProfile(app_id="demo", app_name="Demo", exec_cmd="/usr/bin/demo")
+    off = apply_bwrap_preset(base, "offline_local")
+    assert off.share_net is False
+    assert off.unshare_user is True
+    assert off.wayland is True
+    assert off.x11 is False
+    argv = build_bwrap_argv(off, ensure_dirs=False)
+    assert "--unshare-net" in argv
+    assert "QT_QPA_PLATFORM" in argv
+    assert "ELECTRON_OZONE_PLATFORM_HINT" in argv
+
+    browser = apply_bwrap_preset(base, "browser_electron")
+    assert browser.share_net is True
+    assert browser.gpu_dri is True
+    assert browser.xdg_folders["Downloads"] == "rw"
+
+    ephem = apply_bwrap_preset(base, "strict_ephemeral")
+    assert ephem.home_mode == "tmpfs"
+    assert ephem.clear_env is True
+    assert ephem.dbus_session is False
+
+
+def test_display_intel_wayland_vs_xwayland_parser() -> None:
+    from blocker.backends.display_intel import classify_display_session, parse_ss_display_inodes
+
+    ss_lines = [
+        "u_str ESTAB 0 0 /run/user/1000/wayland-1 49933 * 142720",
+        "u_str ESTAB 0 0 @/tmp/.X11-unix/X0 52002 * 45589",
+        "u_str LISTEN 0 128 /run/user/1000/wayland-1 1000 * 0",
+    ]
+    wl, x11 = parse_ss_display_inodes(ss_lines)
+    assert wl == {142720}
+    assert x11 == {45589}
+    assert classify_display_session(True, False, session_is_wayland=True) == "wayland"
+    assert classify_display_session(False, True, session_is_wayland=True) == "xwayland"
+    assert classify_display_session(True, True, session_is_wayland=True) == "xwayland"
+    assert classify_display_session(False, True, session_is_wayland=False) == "x11"

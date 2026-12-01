@@ -316,6 +316,20 @@ def format_bytes(num_bytes: float) -> str:
 
 
 @dataclass
+class LiveSocketEndpoint:
+    """Single live TCP/UDP socket endpoint observed in /proc/net for an application."""
+
+    proto: str
+    state: str
+    local_addr: str
+    local_port: int
+    remote_addr: str
+    remote_port: int
+    pid: int = 0
+    service_hint: str = ""
+
+
+@dataclass
 class AppNetworkReport:
     """Multi-signal network capability & live socket/eBPF assessment for a desktop application."""
 
@@ -325,6 +339,7 @@ class AppNetworkReport:
     active_sockets: int = 0
     listening_ports: list[int] = field(default_factory=list)
     remote_ports: list[int] = field(default_factory=list)
+    live_endpoints: list[LiveSocketEndpoint] = field(default_factory=list)
     linked_net_libs: list[str] = field(default_factory=list)
     signals: list[str] = field(default_factory=list)
     ebpf_tx_bytes: int = 0
@@ -441,6 +456,7 @@ class DesktopApp:
     priv_report: AppPrivilegeReport = field(default_factory=AppPrivilegeReport)
     portal_grants: list[PortalGrantEntry] = field(default_factory=list)
     background_helpers: list[BackgroundHelperEntry] = field(default_factory=list)
+    display_session: str = ""  # "", "wayland", "xwayland", "x11"
 
 
 @dataclass

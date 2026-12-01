@@ -37,6 +37,8 @@ from blocker.backends.apparmor import (
 )
 from blocker.backends.autostart_intel import BackgroundUnitInfo, set_user_autostart_enabled
 from blocker.backends.bwrap import (
+    BWRAP_PRESETS,
+    apply_bwrap_preset,
     delete_bwrap_profile,
     format_bwrap_command_preview,
     install_desktop_override,
@@ -121,6 +123,7 @@ class ApplicationsPage(QWidget):
         self.filter_cb.addItem("Has AppArmor Profile", "aa")
         self.filter_cb.addItem("Sandboxed (bwrap)", "bwrap")
         self.filter_cb.addItem("Has Autostart / Background Helper", "autostart")
+        self.filter_cb.addItem("Running under XWayland", "xwayland")
         self.filter_cb.addItem("Running Now", "running")
         self.filter_cb.currentIndexChanged.connect(self._apply_filter)
         filter_row.addWidget(self.filter_cb, stretch=1)
@@ -191,6 +194,10 @@ class ApplicationsPage(QWidget):
         self.run_badge = StatusBadge("", "green")
         self.run_badge.setVisible(False)
         title_row.addWidget(self.run_badge)
+
+        self.display_badge = StatusBadge("", "gray")
+        self.display_badge.setVisible(False)
+        title_row.addWidget(self.display_badge)
         title_row.addStretch(1)
         title_col.addLayout(title_row)
 
@@ -244,6 +251,22 @@ class ApplicationsPage(QWidget):
         self.prob_banner.add_action_widget(self.prob_revert_btn)
         self.prob_banner.setVisible(False)
         right_l.addWidget(self.prob_banner)
+
+        # XWayland Exposure Alert Banner (shown when running app holds an X11 socket on Wayland)
+        self.xwayland_banner = BannerBox(
+            "<b>⚠ XWayland Exposure:</b> This running app is connected to the legacy X11/XWayland socket, "
+            "which weakens Wayland window &amp; input isolation.",
+            variant="amber",
+        )
+        self.force_wayland_btn = QPushButton("Force Wayland && Deny X11 (bwrap)")
+        self.force_wayland_btn.setToolTip(
+            "Saves a Bubblewrap profile with X11 disabled and Wayland native flags enabled "
+            "(QT_QPA_PLATFORM=wayland, GDK_BACKEND=wayland, ELECTRON_OZONE_PLATFORM_HINT=wayland)"
+        )
+        self.force_wayland_btn.clicked.connect(self._force_wayland_bwrap)
+        self.xwayland_banner.add_action_widget(self.force_wayland_btn)
+        self.xwayland_banner.setVisible(False)
+        right_l.addWidget(self.xwayland_banner)
         self._active_prob_record: ChangeRecord | None = None
 
         # Enforcement & Inspection Tabs
@@ -305,6 +328,28 @@ class ApplicationsPage(QWidget):
         reset_btn.clicked.connect(self._reset_current_bwrap)
         ctrl_row.addWidget(reset_btn)
         ctrl_panel.body_layout.addLayout(ctrl_row)
+
+        preset_row = QHBoxLayout()
+        preset_row.setSpacing(8)
+        preset_row.addWidget(QLabel("Quick-Harden Preset:"))
+        self.bw_preset_cb = QComboBox()
+        for pid, plabel, pdesc in BWRAP_PRESETS:
+            self.bw_preset_cb.addItem(plabel, pid)
+            self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)
+        self.bw_preset_cb.currentIndexChanged.connect(self._update_preset_hint)
+        preset_row.addWidget(self.bw_preset_cb)
+
+        apply_preset_btn = QPushButton("Apply Preset")
+        apply_preset_btn.setToolTip("Populate toggles below from this preset (preview changes before clicking Save)")
+        apply_preset_btn.clicked.connect(self._apply_selected_bwrap_preset)
+        preset_row.addWidget(apply_preset_btn)
+
+        self.bw_preset_hint = QLabel("")
+        self.bw_preset_hint.setStyleSheet("color: palette(placeholder-text);")
+        self.bw_preset_hint.setWordWrap(True)
+        preset_row.addWidget(self.bw_preset_hint, stretch=1)
+        self._update_preset_hint()
+        ctrl_panel.body_layout.addLayout(preset_row)
         vbox.addWidget(ctrl_panel)
 
         grid = QGridLayout()
@@ -777,6 +822,8 @@ class ApplicationsPage(QWidget):
                 continue
             if mode == "autostart" and not app.background_helpers:
                 continue
+            if mode == "xwayland" and app.display_session != "xwayland":
+                continue
             if mode == "running" and not app.running_pids:
                 continue
 
@@ -960,6 +1007,27 @@ class ApplicationsPage(QWidget):
             self.run_badge.setVisible(True)
         else:
             self.run_badge.setVisible(False)
+
+        if app.display_session == "wayland":
+            self.display_badge.set_badge("Wayland Native", "green")
+            self.display_badge.setToolTip("Connected directly to Wayland compositor (isolated input/windows)")
+            self.display_badge.setVisible(True)
+            self.xwayland_banner.setVisible(False)
+        elif app.display_session == "xwayland":
+            self.display_badge.set_badge("⚠ XWayland (X11)", "amber")
+            self.display_badge.setToolTip(
+                "Connected to XWayland (/tmp/.X11-unix) — can observe other XWayland windows/keystrokes"
+            )
+            self.display_badge.setVisible(True)
+            self.xwayland_banner.setVisible(True)
+        elif app.display_session == "x11":
+            self.display_badge.set_badge("X11", "gray")
+            self.display_badge.setToolTip("Connected to X11 display server")
+            self.display_badge.setVisible(True)
+            self.xwayland_banner.setVisible(False)
+        else:
+            self.display_badge.setVisible(False)
+            self.xwayland_banner.setVisible(False)
 
         self._load_bwrap_into_ui(app)
         self.quick_net_btn.setText("Allow Network" if not self.bw_net.isChecked() else "⊘ Cut Network")
@@ -1182,6 +1250,45 @@ class ApplicationsPage(QWidget):
     # ------------------------------------------------------------------
     # Bubblewrap Handlers
     # ------------------------------------------------------------------
+    def _update_preset_hint(self) -> None:
+        pid = self.bw_preset_cb.currentData()
+        desc = next((d for k, _, d in BWRAP_PRESETS if k == pid), "")
+        self.bw_preset_hint.setText(desc)
+
+    def _apply_selected_bwrap_preset(self) -> None:
+        if self._current_app is None or self._current_bwrap is None:
+            return
+        pid = str(self.bw_preset_cb.currentData() or "")
+        if not pid:
+            return
+        self._current_bwrap = apply_bwrap_preset(self._current_bwrap, pid)
+        self._apply_bwrap_model_to_widgets(self._current_bwrap)
+        self._update_bwrap_preview()
+
+    def _force_wayland_bwrap(self) -> None:
+        if self._current_app is None:
+            return
+        app = self._current_app
+        prof = self._collect_bwrap_from_ui() or load_bwrap_profile(app)
+        prof.wayland = True
+        prof.x11 = False
+        save_bwrap_profile(
+            prof,
+            title=f"Force Wayland & deny X11 in Bubblewrap for {app.name}",
+            db=self.db,
+        )
+        self._current_bwrap = prof
+        self._apply_bwrap_model_to_widgets(prof)
+        self._update_bwrap_preview()
+        self.tabs.setCurrentIndex(0)
+        self.refreshRequested.emit()
+        QMessageBox.information(
+            self,
+            "Wayland-Only Sandbox Saved",
+            f"Saved Bubblewrap profile for {app.name} with X11 disabled and Wayland native flags enabled.\n\n"
+            "Relaunch the app via '▶ Run in bwrap' (or enable Wrap Desktop Launcher) to run without XWayland.",
+        )
+
     def _load_bwrap_into_ui(self, app: DesktopApp) -> None:
         self._updating_bwrap = True
         bw = load_bwrap_profile(app)
@@ -1190,6 +1297,13 @@ class ApplicationsPage(QWidget):
         self.ck_desktop_override.blockSignals(True)
         self.ck_desktop_override.setChecked(app.is_bwrap_overridden)
         self.ck_desktop_override.blockSignals(False)
+        self._apply_bwrap_model_to_widgets(bw)
+        self._updating_bwrap = False
+        self._update_bwrap_preview()
+
+    def _apply_bwrap_model_to_widgets(self, bw: BwrapProfile) -> None:
+        prev_flag = self._updating_bwrap
+        self._updating_bwrap = True
 
         self.bw_net.setCheckedSilent(bw.share_net)
         self.bw_user.setCheckedSilent(bw.unshare_user)
@@ -1223,8 +1337,7 @@ class ApplicationsPage(QWidget):
         self._bwrap_extra_binds = list(bw.extra_binds)
         self._rebuild_bwrap_binds_list()
 
-        self._updating_bwrap = False
-        self._update_bwrap_preview()
+        self._updating_bwrap = prev_flag
 
     def _collect_bwrap_from_ui(self) -> BwrapProfile | None:
         if self._current_app is None or self._current_bwrap is None:

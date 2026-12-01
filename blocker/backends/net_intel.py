@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import re
 import struct
@@ -16,6 +17,7 @@ from blocker.models import (
     AppNetworkReport,
     DesktopApp,
     EbpfExeTraffic,
+    LiveSocketEndpoint,
     NetExposure,
     format_bytes,
 )
@@ -120,16 +122,78 @@ KNOWN_NET_RUNTIMES = {
 _SCRIPT_TARGET_RE = re.compile(r"(/opt/[^\s\"']+|/usr/lib/[^\s\"']+)")
 
 
+_TCP_STATE_NAMES: dict[int, str] = {
+    0x01: "ESTABLISHED",
+    0x02: "SYN_SENT",
+    0x03: "SYN_RECV",
+    0x04: "FIN_WAIT1",
+    0x05: "FIN_WAIT2",
+    0x06: "TIME_WAIT",
+    0x07: "CLOSE",
+    0x08: "CLOSE_WAIT",
+    0x09: "LAST_ACK",
+    0x0A: "LISTEN",
+    0x0B: "CLOSING",
+}
+
+WELL_KNOWN_PORTS: dict[int, str] = {
+    21: "FTP",
+    22: "SSH",
+    25: "SMTP",
+    53: "DNS",
+    80: "HTTP",
+    123: "NTP",
+    143: "IMAP",
+    443: "HTTPS / QUIC",
+    465: "SMTPS",
+    587: "SMTP Submission",
+    631: "IPP / CUPS",
+    853: "DNS-over-TLS",
+    993: "IMAPS",
+    1716: "KDE Connect",
+    3478: "STUN / WebRTC",
+    5222: "XMPP",
+    5228: "Google Talk / FCM",
+    5353: "mDNS",
+    6697: "IRC-TLS",
+    6881: "BitTorrent",
+    8080: "HTTP-Alt",
+    8443: "HTTPS-Alt",
+    27015: "Steam",
+    27031: "Steam Remote Play",
+    27036: "Steam Remote Play",
+    53317: "LocalSend",
+}
+
+
+def decode_proc_ip(ip_hex: str, ipv6: bool) -> str:
+    """Decode Linux /proc/net/{tcp,tcp6,udp,udp6} little-endian hex IP string."""
+    h = ip_hex.strip().upper()
+    with contextlib.suppress(ValueError):
+        if not ipv6 and len(h) == 8:
+            raw = bytes.fromhex(h)[::-1]
+            return str(ipaddress.IPv4Address(raw))
+        if ipv6 and len(h) == 32:
+            raw = b"".join(bytes.fromhex(h[i : i + 8])[::-1] for i in range(0, 32, 8))
+            addr = ipaddress.IPv6Address(raw)
+            if addr.ipv4_mapped is not None:
+                return str(addr.ipv4_mapped)
+            return str(addr)
+    return ip_hex
+
+
 @dataclass
 class LiveExeSockets:
     active_count: int = 0
     listening_ports: set[int] = field(default_factory=set)
     remote_ports: set[int] = field(default_factory=set)
+    endpoints: list[LiveSocketEndpoint] = field(default_factory=list)
 
 
 @dataclass
 class _ProcSock:
     proto: str
+    local_ip_hex: str
     local_port: int
     rem_ip_hex: str
     rem_port: int
@@ -159,7 +223,7 @@ def _read_proc_net_table(path: Path, proto: str, ipv6: bool) -> dict[int, _ProcS
         if len(cols) < 10:
             continue
         try:
-            _, lport_h = cols[1].split(":")
+            lip_h, lport_h = cols[1].split(":")
             rem_ip_h, rport_h = cols[2].split(":")
             st = int(cols[3], 16)
             inode = int(cols[9])
@@ -167,6 +231,7 @@ def _read_proc_net_table(path: Path, proto: str, ipv6: bool) -> dict[int, _ProcS
                 continue
             by_inode[inode] = _ProcSock(
                 proto=proto,
+                local_ip_hex=lip_h.upper(),
                 local_port=int(lport_h, 16),
                 rem_ip_hex=rem_ip_h.upper(),
                 rem_port=int(rport_h, 16),
@@ -188,10 +253,12 @@ def scan_live_sockets_by_exe() -> dict[str, LiveExeSockets]:
         return {}
 
     by_exe: dict[str, LiveExeSockets] = {}
+    seen_ep_keys: dict[str, set[tuple[str, str, int, str, int]]] = {}
     proc = Path("/proc")
     for entry in proc.iterdir():
         if not entry.name.isdigit():
             continue
+        pid = int(entry.name)
         fd_dir = entry / "fd"
         try:
             exe_real = str((entry / "exe").readlink()).removesuffix(" (deleted)")
@@ -216,15 +283,44 @@ def scan_live_sockets_by_exe() -> dict[str, LiveExeSockets]:
 
             rec = by_exe.setdefault(exe_real, LiveExeSockets())
             is_v6 = sock.proto.endswith("6")
-            if sock.proto.startswith("tcp") and sock.state == 0x0A:
+            state_name = _TCP_STATE_NAMES.get(sock.state, f"0x{sock.state:02X}")
+            if sock.proto.startswith("udp"):
+                state_name = "LISTEN" if sock.rem_port == 0 else "CONNECTED"
+
+            is_listen = sock.proto.startswith("tcp") and sock.state == 0x0A
+            is_udp_listen = sock.proto.startswith("udp") and sock.rem_port == 0 and sock.local_port > 0
+            is_active = not _is_loopback_hex(sock.rem_ip_hex, is_v6) or sock.rem_port > 0
+
+            if is_listen:
                 rec.listening_ports.add(sock.local_port)
-            elif sock.proto.startswith("udp") and sock.rem_port == 0 and sock.local_port > 0:
+            elif is_udp_listen:
                 rec.listening_ports.add(sock.local_port)
                 rec.active_count += 1
-            elif not _is_loopback_hex(sock.rem_ip_hex, is_v6) or sock.rem_port > 0:
+            elif is_active:
                 rec.active_count += 1
                 if sock.rem_port > 0:
                     rec.remote_ports.add(sock.rem_port)
+
+            if (is_listen or is_udp_listen or is_active) and len(rec.endpoints) < 40:
+                l_addr = decode_proc_ip(sock.local_ip_hex, is_v6)
+                r_addr = "*" if sock.rem_port == 0 else decode_proc_ip(sock.rem_ip_hex, is_v6)
+                ep_key = (sock.proto, l_addr, sock.local_port, r_addr, sock.rem_port)
+                ep_seen = seen_ep_keys.setdefault(exe_real, set())
+                if ep_key not in ep_seen:
+                    ep_seen.add(ep_key)
+                    hint_port = sock.rem_port if sock.rem_port > 0 else sock.local_port
+                    rec.endpoints.append(
+                        LiveSocketEndpoint(
+                            proto=sock.proto.upper(),
+                            state=state_name,
+                            local_addr=l_addr,
+                            local_port=sock.local_port,
+                            remote_addr=r_addr,
+                            remote_port=sock.rem_port,
+                            pid=pid,
+                            service_hint=WELL_KNOWN_PORTS.get(hint_port, ""),
+                        )
+                    )
 
     return by_exe
 
@@ -383,6 +479,7 @@ def analyze_app_network(
     active_sockets = 0
     listening_ports: set[int] = set()
     remote_ports: set[int] = set()
+    live_endpoints: list[LiveSocketEndpoint] = []
     observed_hit = False
     ebpf_tx = ebpf_rx = 0
     ebpf_tx_rate = ebpf_rx_rate = 0.0
@@ -414,6 +511,7 @@ def analyze_app_network(
             active_sockets += ls.active_count
             listening_ports.update(ls.listening_ports)
             remote_ports.update(ls.remote_ports)
+            live_endpoints.extend(ls.endpoints)
 
     if active_sockets > 0:
         rports = ", ".join(f":{pt}" for pt in sorted(remote_ports)[:4])
@@ -516,6 +614,7 @@ def analyze_app_network(
         active_sockets=active_sockets,
         listening_ports=sorted(listening_ports),
         remote_ports=sorted(remote_ports),
+        live_endpoints=live_endpoints,
         linked_net_libs=linked_net,
         signals=signals,
         ebpf_tx_bytes=ebpf_tx,
