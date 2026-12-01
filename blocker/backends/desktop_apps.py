@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import configparser
+import contextlib
 import json
 import shlex
 import shutil
+import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
 from blocker.backends.net_intel import (
@@ -27,8 +29,37 @@ SYSTEM_APPS_DIRS = (
 )
 USER_APPS_DIR = Path.home() / ".local" / "share" / "applications"
 BWRAP_CONFIG_DIR = Path.home() / ".config" / "blocker" / "bwrap"
+KMENUEDIT_MENU_FILE = Path.home() / ".config" / "menus" / "applications-kmenuedit.menu"
 
 _EXEC_FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"}
+
+
+def _is_valid_executable(cmd_or_path: str) -> bool:
+    """Return True if a .desktop Exec/TryExec target actually exists on disk or in PATH."""
+    s = cmd_or_path.strip()
+    if not s:
+        return False
+    p = Path(s).expanduser()
+    if p.is_absolute():
+        return p.is_file()
+    return shutil.which(s) is not None
+
+
+def load_kmenuedit_hidden_desktops(menu_path: Path = KMENUEDIT_MENU_FILE) -> set[str]:
+    """Return `.desktop` filenames deleted/hidden via KDE Menu Editor (`.hidden` menu)."""
+    hidden: set[str] = set()
+    if not menu_path.is_file():
+        return hidden
+    with contextlib.suppress(OSError, ET.ParseError):
+        root = ET.fromstring(menu_path.read_text(encoding="utf-8", errors="replace"))  # noqa: S314  # nosec B314
+        for menu in root.findall("Menu"):
+            name_el = menu.find("Name")
+            if name_el is not None and (name_el.text or "").strip() == ".hidden":
+                for inc in menu.findall("Include"):
+                    for fn in inc.findall("Filename"):
+                        if fn.text and fn.text.strip():
+                            hidden.add(fn.text.strip())
+    return hidden
 
 
 def _clean_exec_to_binary(exec_line: str) -> tuple[str, str]:
@@ -135,6 +166,7 @@ def discover_desktop_apps(
     user_ctx = get_current_user_context()
     polkit_index = load_polkit_action_index()
     all_portal_grants = scan_all_portal_grants()
+    kmenu_hidden = load_kmenuedit_hidden_desktops()
 
     desktop_files: dict[str, Path] = {}
     for sdir in SYSTEM_APPS_DIRS:
@@ -152,6 +184,8 @@ def discover_desktop_apps(
     apps: list[DesktopApp] = []
 
     for filename, sys_path in sorted(desktop_files.items(), key=lambda kv: kv[0].lower()):
+        if not include_nodisplay and filename in kmenu_hidden:
+            continue
         active_path = user_overrides.get(filename, sys_path)
         cp = configparser.ConfigParser(interpolation=None, strict=False)
         try:
@@ -169,6 +203,10 @@ def discover_desktop_apps(
         if not include_nodisplay and sec.get("NoDisplay", "false").lower() == "true":
             continue
 
+        try_exec = sec.get("TryExec", "").strip()
+        if try_exec and not _is_valid_executable(try_exec):
+            continue
+
         is_overridden = sec.get("X-Blocker-Bwrap", "false").lower() == "true"
         orig_exec = sec.get("X-Blocker-Orig-Exec", "").strip()
         exec_line = orig_exec if (is_overridden and orig_exec) else sec.get("Exec", "").strip()
@@ -181,6 +219,8 @@ def discover_desktop_apps(
         name = sec.get("Name", filename.removesuffix(".desktop")).strip()
         app_id = filename.removesuffix(".desktop")
         bin_path, bin_name = _clean_exec_to_binary(exec_line)
+        if not _is_valid_executable(bin_path):
+            continue
 
         cats = [c.strip() for c in sec.get("Categories", "").split(";") if c.strip()]
         mimes = [m.strip() for m in sec.get("MimeType", "").split(";") if m.strip()]

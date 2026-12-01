@@ -23,6 +23,7 @@ from blocker.backends.apparmor import (
     validate_profile_text,
 )
 from blocker.backends.bwrap import build_bwrap_argv, profile_path_for
+from blocker.backends.desktop_apps import _is_valid_executable, load_kmenuedit_hidden_desktops
 from blocker.backends.enforce_advisor import (
     assess_promotion,
     parse_allowed_journal_lines,
@@ -937,3 +938,18 @@ def test_sync_bundle_file_and_folder_roundtrip(tmp_path) -> None:
     )
     assert bw_n == 0
     assert priv_n >= 1
+
+
+def test_desktop_scanner_skips_missing_binaries_and_kmenuedit_hidden(tmp_path) -> None:
+    assert _is_valid_executable("/nonexistent/stale/craft-mgr") is False
+    assert _is_valid_executable(sys.executable) is True
+
+    menu_xml = tmp_path / "applications-kmenuedit.menu"
+    menu_xml.write_text(
+        "<Menu><Menu><Name>.hidden</Name><Include>"
+        "<Filename>ai.storyteller.effectcraft.desktop</Filename>"
+        "</Include></Menu></Menu>",
+        encoding="utf-8",
+    )
+    hidden = load_kmenuedit_hidden_desktops(menu_xml)
+    assert "ai.storyteller.effectcraft.desktop" in hidden
