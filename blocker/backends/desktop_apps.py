@@ -14,6 +14,8 @@ from blocker.backends.autostart_intel import match_background_units_for_app, sca
 from blocker.backends.display_intel import scan_display_sessions_by_exe
 from blocker.backends.net_intel import (
     analyze_app_network,
+    match_exe_keys,
+    resolve_wrapper_targets,
     scan_live_sockets_by_exe,
     update_observed_history,
 )
@@ -265,13 +267,22 @@ def discover_desktop_apps(
         app.matched_ufw_presets = [pr.name for pr in ufw_presets if _preset_matches_app(pr, app)]
 
         if bin_path:
-            bp = Path(bin_path)
-            real_bin = str(bp.resolve()) if bp.exists() else bin_path
-            pids = list(running_by_exe.get(real_bin, []))
-            if bin_path != real_bin:
-                pids.extend(running_by_exe.get(bin_path, []))
+            w_targets = resolve_wrapper_targets(bin_path)
+            pids: list[tuple[int, str]] = []
+            for k in match_exe_keys(bin_path, bin_name, running_by_exe, wrapper_targets=w_targets):
+                pids.extend(running_by_exe[k])
             app.running_pids = pids
-            app.display_session = display_sessions.get(real_bin) or display_sessions.get(bin_path, "")
+
+            disp_modes = [
+                display_sessions[k]
+                for k in match_exe_keys(bin_path, bin_name, display_sessions, wrapper_targets=w_targets)
+            ]
+            if "xwayland" in disp_modes:
+                app.display_session = "xwayland"
+            elif "wayland" in disp_modes:
+                app.display_session = "wayland"
+            elif "x11" in disp_modes:
+                app.display_session = "x11"
 
         app.net_report = analyze_app_network(
             app=app,

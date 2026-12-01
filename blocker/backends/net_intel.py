@@ -119,7 +119,89 @@ KNOWN_NET_RUNTIMES = {
     "zed",
 }
 
-_SCRIPT_TARGET_RE = re.compile(r"(/opt/[^\s\"']+|/usr/lib/[^\s\"']+)")
+_SCRIPT_TARGET_RE = re.compile(r"(/(?:opt|usr/lib|usr/share|usr/libexec)/[^\s\"']+)")
+
+_GENERIC_BIN_NAMES = {
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "env",
+    "python",
+    "python3",
+    "node",
+    "java",
+    "perl",
+    "ruby",
+    "flatpak",
+    "snap",
+    "wine",
+    "wine64",
+    "electron",
+    "xdg-open",
+    "gio",
+    "pkexec",
+    "sudo",
+    "bwrap",
+}
+
+
+def resolve_wrapper_targets(binary_path: str) -> list[str]:
+    """If `binary_path` is a shell launcher script (e.g. /usr/bin/brave), return real target binaries it execs."""
+    if not binary_path:
+        return []
+    bp = Path(binary_path)
+    out: list[str] = []
+    with contextlib.suppress(OSError):
+        if not bp.is_file() or bp.stat().st_size > 32768:
+            return []
+        head = bp.read_bytes()
+        if not head.startswith(b"#!"):
+            return []
+        txt = head.decode("utf-8", errors="ignore")
+        for m in _SCRIPT_TARGET_RE.findall(txt):
+            cand = Path(m.rstrip(");,"))
+            if cand.is_file():
+                real = str(cand.resolve())
+                if real not in out:
+                    out.append(real)
+    return out
+
+
+def match_exe_keys(
+    binary_path: str,
+    binary_name: str,
+    available_keys: set[str] | dict[str, object],
+    *,
+    wrapper_targets: list[str] | None = None,
+) -> list[str]:
+    """Find matching executable keys across realpath, wrapper-script targets, and non-generic basenames."""
+    matched: list[str] = []
+    seen: set[str] = set()
+
+    def _add(k: str) -> None:
+        if k and k in available_keys and k not in seen:
+            seen.add(k)
+            matched.append(k)
+
+    if binary_path:
+        _add(binary_path)
+        p = Path(binary_path)
+        if p.exists():
+            _add(str(p.resolve()))
+
+    for wt in wrapper_targets if wrapper_targets is not None else resolve_wrapper_targets(binary_path):
+        _add(wt)
+
+    bname_low = binary_name.lower()
+    if len(bname_low) >= 3 and bname_low not in _GENERIC_BIN_NAMES:
+        for k in available_keys:
+            if k not in seen and Path(k).name.lower() == bname_low:
+                seen.add(k)
+                matched.append(k)
+
+    return matched
 
 
 _TCP_STATE_NAMES: dict[int, str] = {
@@ -488,16 +570,18 @@ def analyze_app_network(
     if app.binary_path:
         p = Path(app.binary_path)
         bin_real = str(p.resolve()) if p.exists() else app.binary_path
+    wrapper_targets = resolve_wrapper_targets(app.binary_path)
 
     # 1. Live eBPF session traffic (if optional eBPF monitor is enabled)
     if ebpf_traffic:
-        for candidate in {bin_real, app.binary_path}:
-            if candidate and candidate in ebpf_traffic:
-                et = ebpf_traffic[candidate]
-                ebpf_tx += et.tx_bytes
-                ebpf_rx += et.rx_bytes
-                ebpf_tx_rate += et.tx_rate_bps
-                ebpf_rx_rate += et.rx_rate_bps
+        for candidate in match_exe_keys(
+            app.binary_path, app.binary_name, ebpf_traffic, wrapper_targets=wrapper_targets
+        ):
+            et = ebpf_traffic[candidate]
+            ebpf_tx += et.tx_bytes
+            ebpf_rx += et.rx_bytes
+            ebpf_tx_rate += et.tx_rate_bps
+            ebpf_rx_rate += et.rx_rate_bps
         if (ebpf_tx + ebpf_rx) > 0:
             rate_str = ""
             if (ebpf_tx_rate + ebpf_rx_rate) >= 16.0:
@@ -505,13 +589,12 @@ def analyze_app_network(
             signals.append(f"eBPF live: ↑ {format_bytes(ebpf_tx)} · ↓ {format_bytes(ebpf_rx)}{rate_str}")
 
     # 2. Live open sockets in /proc/net
-    for candidate in {bin_real, app.binary_path}:
-        if candidate and candidate in live_sockets:
-            ls = live_sockets[candidate]
-            active_sockets += ls.active_count
-            listening_ports.update(ls.listening_ports)
-            remote_ports.update(ls.remote_ports)
-            live_endpoints.extend(ls.endpoints)
+    for candidate in match_exe_keys(app.binary_path, app.binary_name, live_sockets, wrapper_targets=wrapper_targets):
+        ls = live_sockets[candidate]
+        active_sockets += ls.active_count
+        listening_ports.update(ls.listening_ports)
+        remote_ports.update(ls.remote_ports)
+        live_endpoints.extend(ls.endpoints)
 
     if active_sockets > 0:
         rports = ", ".join(f":{pt}" for pt in sorted(remote_ports)[:4])
@@ -521,9 +604,10 @@ def analyze_app_network(
         signals.append(f"Listening ports: {lports}")
 
     # 3. Historical socket/eBPF observation on this machine
-    if bin_real and bin_real in observed_history:
+    hist_keys = match_exe_keys(app.binary_path, app.binary_name, observed_history, wrapper_targets=wrapper_targets)
+    if hist_keys:
         observed_hit = True
-        hist_entry = observed_history[bin_real]
+        hist_entry = observed_history[hist_keys[0]]
         if active_sockets == 0 and not listening_ports and (ebpf_tx + ebpf_rx) == 0:
             hist_ports = hist_entry.get("ports", []) if isinstance(hist_entry, dict) else []
             via = "eBPF/sockets" if (isinstance(hist_entry, dict) and hist_entry.get("ebpf")) else "sockets"

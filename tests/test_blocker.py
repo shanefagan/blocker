@@ -1112,6 +1112,19 @@ def test_proc_ip_decoder_and_live_endpoints() -> None:
     assert rep.live_endpoints[0].remote_addr == "1.1.1.1"
     assert rep.live_endpoints[0].service_hint == "HTTPS / QUIC"
 
+    # Wrapper-script & case-insensitive basename matching (e.g. /usr/bin/brave -> /opt/brave-bin/brave)
+    from blocker.backends.net_intel import match_exe_keys
+
+    keys = {"/opt/brave-bin/brave": object(), "/home/user/.config/discord/Discord": object()}
+    assert match_exe_keys("/usr/bin/brave", "brave", keys, wrapper_targets=["/opt/brave-bin/brave"]) == [
+        "/opt/brave-bin/brave"
+    ]
+    assert match_exe_keys("/usr/bin/discord", "discord", keys, wrapper_targets=[]) == [
+        "/home/user/.config/discord/Discord"
+    ]
+    # Generic interpreter names must NOT match arbitrary binaries
+    assert match_exe_keys("/usr/bin/bash", "bash", {"/opt/foo/bash": object()}, wrapper_targets=[]) == []
+
 
 def test_bwrap_quick_harden_presets_and_wayland_env() -> None:
     from blocker.backends.bwrap import apply_bwrap_preset
