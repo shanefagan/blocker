@@ -22,7 +22,7 @@ from blocker.backends.apparmor import (
     update_profile_mode_in_text,
     validate_profile_text,
 )
-from blocker.backends.bwrap import build_bwrap_argv
+from blocker.backends.bwrap import build_bwrap_argv, profile_path_for
 from blocker.backends.enforce_advisor import (
     assess_promotion,
     parse_allowed_journal_lines,
@@ -36,7 +36,7 @@ from blocker.backends.net_intel import (
     analyze_app_network,
     read_elf_needed_libs,
 )
-from blocker.backends.polkit import collect_batch_warnings
+from blocker.backends.polkit import ChangeQueue, collect_batch_warnings
 from blocker.backends.priv_intel import (
     analyze_app_privilege,
     get_current_user_context,
@@ -634,6 +634,47 @@ def test_polkit_helper_rejects_path_traversal() -> None:
         _assert_inside_apparmor("/etc/passwd")
     with pytest.raises(ValueError):
         _assert_inside_apparmor("/etc/apparmor.d/../ufw/ufw.conf")
+    # Shared AppArmor core directories must never be overwritten
+    if Path("/etc/apparmor.d/abstractions").exists():
+        with pytest.raises(ValueError, match="protected AppArmor directory"):
+            _assert_inside_apparmor("/etc/apparmor.d/abstractions/base")
+    if Path("/etc/apparmor.d/tunables").exists():
+        with pytest.raises(ValueError, match="protected AppArmor directory"):
+            _assert_inside_apparmor("/etc/apparmor.d/tunables/global")
+
+
+def test_security_hardening_ufw_bwrap_heredoc_and_custom_paths(tmp_path) -> None:
+    # 1. ufw --force reset must not bypass ALLOWED_UFW_VERBS
+    with pytest.raises(ValueError, match="Disallowed ufw subcommand"):
+        execute_action({"kind": "ufw_cmd", "argv": ["ufw", "--force", "reset"]})
+    with pytest.raises(ValueError, match="Control characters"):
+        execute_action({"kind": "ufw_cmd", "argv": ["ufw", "allow", "80/tcp\nrm -rf /"]})
+
+    # 2. bwrap app_id path traversal refused
+    with pytest.raises(ValueError, match="Invalid app_id"):
+        profile_path_for("..")
+    with pytest.raises(ValueError, match="Invalid app_id"):
+        profile_path_for("")
+
+    # 3. Shell script export rotates heredoc delimiter if content contains BLOCKER_EOF
+    q = ChangeQueue(db=HistoryDB(tmp_path / "sec_test.db"))
+    q.stage(
+        PrivilegedAction(
+            kind="write_file",
+            description="Test heredoc collision",
+            target_path="/etc/apparmor.d/local/demo",
+            new_content="# comment\nBLOCKER_EOF\n  deny network inet,\n",
+        )
+    )
+    script = q.export_shell_script()
+    assert "cat <<'BLOCKER_EOF_1'" in script
+
+    # 4. CustomAppArmorPath strips injected newlines/commas
+    ov = AppArmorManagedOverrides(
+        custom_paths=[CustomAppArmorPath(path="@{HOME}/safe/**\n  capability sys_admin,", access="r")]
+    )
+    rendered = serialize_local_override("", ov)
+    assert "\n  capability sys_admin," not in rendered
 
 
 def test_cli_version_and_selfcheck(capsys, tmp_path, monkeypatch) -> None:

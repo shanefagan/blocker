@@ -281,7 +281,9 @@ def serialize_local_override(unmanaged: str, overrides: AppArmorManagedOverrides
             lines.append(f"{META_PREFIX}xdg.{folder}={state}")
 
     for cp in overrides.custom_paths:
-        lines.append(f"{META_PREFIX}custom_path={cp.access}|{cp.path}")
+        clean_meta = cp.path.replace("\n", "").replace("\r", "").replace("|", "").replace(",", "").strip()
+        if clean_meta:
+            lines.append(f"{META_PREFIX}custom_path={cp.access}|{clean_meta}")
 
     lines.append("")
     deny_kw = "audit deny" if overrides.audit_denials else "deny"
@@ -361,7 +363,7 @@ def serialize_local_override(unmanaged: str, overrides: AppArmorManagedOverrides
             lines.append(f"  owner @{{HOME}}/{folder}/** rwk,")
 
     for cp in overrides.custom_paths:
-        clean = cp.path.strip()
+        clean = cp.path.replace("\n", "").replace("\r", "").replace(",", "").replace(";", "").strip()
         if not clean:
             continue
         needs_quotes = " " in clean and not (clean.startswith('"') and clean.endswith('"'))

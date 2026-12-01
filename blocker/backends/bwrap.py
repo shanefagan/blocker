@@ -51,8 +51,16 @@ def is_bwrap_available() -> bool:
     return shutil.which("bwrap") is not None
 
 
+def _sanitize_app_id(app_id: str) -> str:
+    """Ensure app_id cannot traverse outside CONFIG_DIR or SANDBOX_HOMES_DIR."""
+    clean = app_id.strip().replace("/", "_").replace("\\", "_").replace("\x00", "")
+    if not clean or clean in (".", ".."):
+        raise ValueError(f"Invalid app_id: {app_id!r}")
+    return clean
+
+
 def profile_path_for(app_id: str) -> Path:
-    safe = app_id.replace("/", "_")
+    safe = _sanitize_app_id(app_id)
     return CONFIG_DIR / f"{safe}.json"
 
 
@@ -142,7 +150,7 @@ def save_bwrap_profile(
     title: str = "",
     db=None,
 ) -> Path:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     p = profile_path_for(profile.app_id)
     existed_before = p.exists()
     before_txt = p.read_text(encoding="utf-8", errors="replace") if existed_before else ""
@@ -309,9 +317,10 @@ def build_bwrap_argv(
         argv.extend(["--bind-try", "/run/dbus/system_bus_socket", "/run/dbus/system_bus_socket"])
 
     if profile.home_mode == "sandbox":
-        sbox_home = SANDBOX_HOMES_DIR / profile.app_id.replace("/", "_")
+        sbox_home = SANDBOX_HOMES_DIR / _sanitize_app_id(profile.app_id)
         if ensure_dirs:
-            sbox_home.mkdir(parents=True, exist_ok=True)
+            SANDBOX_HOMES_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+            sbox_home.mkdir(parents=True, exist_ok=True, mode=0o700)
         argv.extend(["--bind", str(sbox_home), home])
         for rel_cfg in THEME_CONFIG_PATHS:
             src_cfg = home_path / rel_cfg

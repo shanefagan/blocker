@@ -24,11 +24,14 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   audit deny network inet6,
   audit deny network raw,
 
-  # Explicitly protect sensitive user credentials and keys
+  # Explicitly protect sensitive user credentials, keys, and desktop password vaults
   audit deny @{HOME}/.ssh/{,**} rwlkm,
   audit deny @{HOME}/.gnupg/{,**} rwlkm,
   audit deny @{HOME}/.aws/{,**} rwlkm,
   audit deny @{HOME}/.kube/{,**} rwlkm,
+  audit deny @{HOME}/.pki/{,**} rwlkm,
+  audit deny @{HOME}/.local/share/kwalletd/{,**} rwlkm,
+  audit deny @{HOME}/.local/share/keyrings/{,**} rwlkm,
 
   # Blocker executable and Python runtime
   /usr/bin/blocker r,

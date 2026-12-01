@@ -155,9 +155,14 @@ class ChangeQueue:
             lines.append(f"# {act.description}")
             if act.kind == "write_file":
                 lines.append(f"mkdir -p {shlex.quote(str(Path(act.target_path).parent))}")
-                lines.append(f"cat <<'BLOCKER_EOF' > {shlex.quote(act.target_path)}")
+                delim = "BLOCKER_EOF"
+                suffix = 1
+                while delim in act.new_content:
+                    delim = f"BLOCKER_EOF_{suffix}"
+                    suffix += 1
+                lines.append(f"cat <<'{delim}' > {shlex.quote(act.target_path)}")
                 lines.append(act.new_content.rstrip("\n"))
-                lines.append("BLOCKER_EOF")
+                lines.append(delim)
             elif act.kind == "delete_file":
                 lines.append(f"rm -f {shlex.quote(act.target_path)}")
             elif act.kind == "set_disable_symlink":

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -14,8 +15,9 @@ APPARMOR_ROOT = Path("/etc/apparmor.d").resolve()
 AA_INSTALL_FLAGS_FILE = Path("/etc/apparmor/flags.d/99-blocker.conf")
 DISABLE_DIR = APPARMOR_ROOT / "disable"
 BACKUP_DIR = APPARMOR_ROOT / ".blocker-backups"
+PROTECTED_APPARMOR_SUBDIRS = {"abstractions", "tunables", "abi", "cache", ".blocker-backups"}
 
-ALLOWED_UFW_SUBCOMMANDS = {
+ALLOWED_UFW_VERBS = {
     "allow",
     "deny",
     "reject",
@@ -26,16 +28,15 @@ ALLOWED_UFW_SUBCOMMANDS = {
     "disable",
     "reload",
     "logging",
-    "--force",
 }
 ALLOWED_SERVICES = {"ufw", "apparmor"}
 ALLOWED_SERVICE_VERBS = {"start", "stop", "restart", "reload", "enable", "disable"}
 ALLOWED_PACMAN_PACKAGES = {"apparmor.d", "apparmor.d-git"}
 
 
-def _assert_inside_apparmor(raw_path: str) -> Path:
-    if not raw_path:
-        raise ValueError("Empty target path")
+def _assert_inside_apparmor(raw_path: str, *, allow_protected_subdirs: bool = False) -> Path:
+    if not raw_path or "\x00" in raw_path:
+        raise ValueError("Empty or invalid target path")
     p = Path(raw_path)
     # Allowlist Blocker's own aa-install flags override file so pacman hooks keep user mode choices
     if raw_path == str(AA_INSTALL_FLAGS_FILE):
@@ -43,12 +44,31 @@ def _assert_inside_apparmor(raw_path: str) -> Path:
         return etc_aa / "flags.d" / "99-blocker.conf"
     resolved_parent = p.parent.resolve()
     try:
-        resolved_parent.relative_to(APPARMOR_ROOT)
+        rel_parent = resolved_parent.relative_to(APPARMOR_ROOT)
     except ValueError as exc:
         raise ValueError(f"Path outside /etc/apparmor.d refused: {raw_path}") from exc
     if "/" in p.name or p.name in ("", ".", ".."):
         raise ValueError(f"Invalid filename: {raw_path}")
+    if not allow_protected_subdirs and rel_parent.parts and rel_parent.parts[0] in PROTECTED_APPARMOR_SUBDIRS:
+        raise ValueError(f"Refusing to modify protected AppArmor directory '{rel_parent.parts[0]}': {raw_path}")
     return resolved_parent / p.name
+
+
+def _atomic_write_nofollow(target: Path, content: str) -> None:
+    """Write content atomically via O_CREAT|O_EXCL|O_NOFOLLOW temp file to prevent symlink attacks."""
+    tmp = target.with_name(f".{target.name}.blocker-tmp")
+    tmp.unlink(missing_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o644)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    tmp.replace(target)
 
 
 def _backup_if_exists(path: Path) -> None:
@@ -63,8 +83,8 @@ def _backup_if_exists(path: Path) -> None:
     shutil.copy2(path, BACKUP_DIR / f"{ts}_{rel_safe}")
 
 
-def _run_checked(argv: list[str]) -> tuple[bool, str]:
-    res = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
+def _run_checked(argv: list[str], *, timeout: int = 30) -> tuple[bool, str]:
+    res = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
     out = "\n".join(x for x in (res.stdout.strip(), res.stderr.strip()) if x)
     return res.returncode == 0, out
 
@@ -78,10 +98,7 @@ def execute_action(act: dict) -> tuple[bool, str]:
         content = act.get("new_content", "")
         target.parent.mkdir(parents=True, exist_ok=True)
         _backup_if_exists(target)
-        tmp = target.with_name(f".{target.name}.blocker-tmp")
-        tmp.write_text(content, encoding="utf-8")
-        tmp.chmod(0o644)
-        tmp.replace(target)
+        _atomic_write_nofollow(target, content)
         return True, f"Wrote {target}"
 
     if kind == "delete_file":
@@ -124,11 +141,14 @@ def execute_action(act: dict) -> tuple[bool, str]:
         argv = list(act.get("argv", []))
         if len(argv) < 2 or argv[0] != "ufw":
             raise ValueError(f"Invalid ufw argv: {argv}")
-        if argv[1] not in ALLOWED_UFW_SUBCOMMANDS:
-            raise ValueError(f"Disallowed ufw subcommand: {argv[1]}")
+        if any(not isinstance(x, str) or "\x00" in x or "\n" in x or "\r" in x for x in argv):
+            raise ValueError("Control characters refused in ufw argv")
+        verb_idx = 2 if argv[1] == "--force" else 1
+        if len(argv) <= verb_idx or argv[verb_idx] not in ALLOWED_UFW_VERBS:
+            raise ValueError(f"Disallowed ufw subcommand in argv: {argv}")
         ufw_bin = shutil.which("ufw") or "/usr/bin/ufw"
         cmd = [ufw_bin]
-        if argv[1] in ("enable", "delete") and "--force" not in argv:
+        if argv[verb_idx] in ("enable", "delete") and "--force" not in argv:
             cmd.append("--force")
         cmd.extend(argv[1:])
         return _run_checked(cmd)
@@ -151,7 +171,7 @@ def execute_action(act: dict) -> tuple[bool, str]:
         if not pkgs or any(p not in ALLOWED_PACMAN_PACKAGES for p in pkgs):
             raise ValueError(f"Disallowed package in pacman_install: {pkgs}")
         pacman_bin = shutil.which("pacman") or "/usr/bin/pacman"
-        return _run_checked([pacman_bin, "-S", "--noconfirm", "--needed", *pkgs])
+        return _run_checked([pacman_bin, "-S", "--noconfirm", "--needed", *pkgs], timeout=300)
 
     raise ValueError(f"Unknown action kind: {kind} ({desc})")
 
