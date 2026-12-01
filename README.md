@@ -40,6 +40,7 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
     5. **AppArmor network declarations** and **UFW application port presets**.
     6. **Optional Ephemeral eBPF Live Monitor**: Built-in, zero-dependency `SYS_bpf` monitor (`raw_tp/sock_send_length` and `raw_tp/sock_recv_length`) that runs **only while Blocker is open and opted-in**. Tracks real-time per-executable IPv4/IPv6 TX/RX throughput, catches short-lived network bursts, and automatically detaches its kernel tracepoints the instant you stop it or close the window.
   - **Live Connections & Endpoints Drawer**: Inspect any selected app's active TCP/UDP remote `IP:port` endpoints, connection states, well-known service hints, and PIDs directly inside Network Radar.
+  - **Optional `✦ Visual Flow Map`**: Switch to an interactive, zero-idle-cost `QPainter` topology canvas (`LAN Peers & Listening Ports` ← `HOST` → `External WAN & DNS`) with offline ARP enrichment, animated packet flows, and amber highlights on unconfined WAN connections.
   - Highlights **Unconfined Network Apps** so you can spot network-facing binaries running without container or MAC isolation and cut their network access (`bwrap --unshare-net` or AppArmor `deny network`) in one click.
 
 - **Root vs. User-Level, Group & XDG Portal Permissions Inspector**

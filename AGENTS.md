@@ -23,6 +23,7 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
   - `display_intel.py` — Unprivileged `ss -x -H` + `/proc/<pid>/fd` Wayland vs. XWayland display protocol detector.
   - `ebpf_client.py` — Qt/subprocess client for `blocker/helper/ebpf_monitor.py`.
   - `enforce_advisor.py` — `journalctl` + 7-day soak + observed-run (`profile_seen.json`) evaluator for Complain → Enforce promotion.
+  - `flow_graph.py` — Offline ARP reader and LAN/Host/WAN topology builder for the optional Radar Visual Flow Map.
   - `history_db.py` — SQLite WAL ledger, inverse action generator, incident detector, and rollback executor.
   - `log_tuner.py` — `journalctl` `apparmor="DENIED"/"ALLOWED"` parser generating deduplicated `local/` allow rule suggestions.
   - `net_intel.py` — `/proc/net` socket mapper, ELF `DT_NEEDED` reader, and network exposure classifier.
@@ -35,7 +36,7 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 - `blocker/helper/` — Privileged helpers invoked via `pkexec`:
   - `privileged_apply.py` — Strict allowlisted executor for `/etc/apparmor.d/*`, `/etc/apparmor/flags.d/99-blocker.conf`, `apparmor_parser`, `ufw`, `systemctl`, and `pacman -S apparmor.d`.
   - `ebpf_monitor.py` — Standalone `SYS_bpf` tracepoint monitor (`raw_tp/sock_send_length`, `raw_tp/sock_recv_length`).
-- `blocker/ui/` — PySide6/Qt6 workbench UI (`main_window.py`, `app_page.py`, `radar_page.py`, `apparmor_page.py`, `apparmor_editor.py`, `ufw_page.py`, `history_page.py`, `posture_page.py`, `diff_dialog.py`, `widgets.py`).
+- `blocker/ui/` — PySide6/Qt6 workbench UI (`main_window.py`, `app_page.py`, `radar_page.py`, `flow_canvas.py`, `apparmor_page.py`, `apparmor_editor.py`, `ufw_page.py`, `history_page.py`, `posture_page.py`, `diff_dialog.py`, `widgets.py`).
 - `packaging/` — Arch `PKGBUILD`, Debian `debian/`, Fedora `blocker.spec`, AppArmor profile `packaging/apparmor/blocker`, Polkit policy, `.desktop` file, man pages, and `bump-version.sh`.
 - `tests/` — `pytest` suite (`test_blocker.py`, `test_versions.py`).
 

@@ -4,6 +4,13 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-01
+
+### Added
+- **Optional Visual Flow Map (`✦ Visual Flow Map`) in Network Radar**: Interactive native Qt `QPainter` topology canvas visualizing active desktop app connections in a zero-crossing **centered Host split-wing** layout (`LAN Peers & Listening Ports` ← `HOST · Apps` → `External WAN & DNS`), featuring:
+  - Offline `/proc/net/arp` LAN interface & MAC enrichment, LAN service detection (`:8009` Google Cast, `:5353` mDNS, `:53317` LocalSend, `:1716` KDE Connect, `:8096` Jellyfin), known DNS resolvers, and automatic `+N More Endpoints` pooling.
+  - Bandwidth-scaled glowing packet dots, arrival pulse rings, amber highlights on unconfined WAN flows, barycenter wire sorting, pan/zoom, `Pause FX`, click-to-focus, and zero background CPU cost when hidden.
+
 ## [0.4.3] - 2026-12-01
 
 ### Fixed
