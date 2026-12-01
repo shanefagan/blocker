@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-01
+
+### Fixed
+- **Symlink-Resolved `/proc/<pid>/net` AppArmor Access**: Because `/proc/net` is a symlink to `self/net` (`/proc/<pid>/net`), AppArmor mediated `/proc/net/{tcp,tcp6,udp,udp6,unix}` against `@{PROC}/[0-9]*/net/*`. Added `@{PROC}/[0-9]*/net/{tcp,tcp6,udp,udp6,unix,raw,snmp,sockstat} r,` (plus `@{PROC}/[0-9]*/mounts r,`, `/etc/iproute2/`, and `/sys/devices/**/dm/uuid r,`) to `/etc/apparmor.d/blocker` so live remote endpoints render under Enforce mode.
+
 ## [0.4.2] - 2026-12-01
 
 ### Fixed

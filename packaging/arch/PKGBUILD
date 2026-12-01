@@ -4,7 +4,7 @@
 # ../../install.sh do that for you).
 
 pkgname=blocker
-pkgver=0.4.2
+pkgver=0.4.3
 pkgrel=1
 pkgdesc="Application confinement, network exposure radar, and firewall workbench (AppArmor, UFW, Bubblewrap)"
 arch=('any')

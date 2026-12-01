@@ -52,6 +52,7 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /etc/passwd r,
   /etc/group r,
   /etc/os-release r,
+  /etc/iproute2/{,**} r,
   /etc/systemd/user/{,**} r,
   /etc/xdg/{,**} r,
   /usr/share/{,**} r,
@@ -60,8 +61,10 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /opt/** r,
 
   # Process, socket, LSM, UEFI, TPM2, IOMMU, sysctl, and BTF read-only telemetry
+  # (/proc/net and /proc/mounts are symlinks to /proc/<pid>/net and /proc/<pid>/mounts)
   @{PROC}/ r,
   @{PROC}/mounts r,
+  @{PROC}/[0-9]*/mounts r,
   @{PROC}/filesystems r,
   @{PROC}/[0-9]*/attr/current r,
   @{PROC}/[0-9]*/attr/apparmor/current r,
@@ -72,9 +75,12 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   @{PROC}/[0-9]*/fd/* r,
   @{PROC}/[0-9]*/stat r,
   @{PROC}/[0-9]*/status r,
-  @{PROC}/net/{tcp,tcp6,udp,udp6,unix} r,
+  @{PROC}/net/{tcp,tcp6,udp,udp6,unix,raw,snmp,sockstat} r,
+  @{PROC}/[0-9]*/net/{tcp,tcp6,udp,udp6,unix,raw,snmp,sockstat} r,
   @{PROC}/sys/kernel/{,**} r,
+  @{PROC}/sys/net/ipv{4,6}/ip_local_port_range r,
   @{PROC}/sys/user/max_user_namespaces r,
+  /sys/fs/cgroup/{,**} r,
   /sys/module/apparmor/{,**} r,
   /sys/kernel/security/{apparmor/**,lockdown,lsm} r,
   /sys/kernel/btf/vmlinux r,
@@ -86,6 +92,7 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /sys/devices/system/cpu/vulnerabilities/{,**} r,
   /sys/block/ r,
   /sys/block/dm-*/dm/uuid r,
+  /sys/devices/**/dm/uuid r,
 
   # Blocker's own user config, SQLite WAL history, desktop overrides, and user-chosen sync/backup folders
   # (Note: sensitive credential & wallet dirs above remain strictly blocked by 'audit deny')

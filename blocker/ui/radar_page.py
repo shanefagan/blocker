@@ -305,6 +305,7 @@ class NetworkRadarPage(QWidget):
 
     def _populate(self, *_args, restore_app_id: str = "") -> None:
         q = self.search_edit.text().strip().lower()
+        self.table.blockSignals(True)
         self.table.setRowCount(0)
         self._displayed_apps.clear()
 
@@ -392,6 +393,7 @@ class NetworkRadarPage(QWidget):
             conf_item.setForeground(qcolor_for_variant(conf_var))
             self.table.setItem(row, 5, conf_item)
 
+        self.table.blockSignals(False)
         if restore_row >= 0:
             self.table.selectRow(restore_row)
             self._show_endpoints_for_row(restore_row)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.4.2
+Version:        0.4.3
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -77,6 +77,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-bwrap-exec.1*
 
 %changelog
+* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.4.3-1
+- Allow /proc/<pid>/net symlink targets in Blocker AppArmor profile for live socket endpoints
+
 * Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.4.2-1
 - Fix Blocker self-confinement AppArmor profile for /proc/<pid>/{exe,fd} and ss -x inspection
 
