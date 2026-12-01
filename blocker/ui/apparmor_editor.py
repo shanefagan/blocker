@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -20,6 +21,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -41,6 +44,7 @@ from blocker.backends.enforce_advisor import (
     assess_promotion,
     scan_complain_activity,
 )
+from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
 from blocker.models import (
     AppArmorManagedOverrides,
@@ -50,7 +54,7 @@ from blocker.models import (
     PrivilegedAction,
     ProfileOrigin,
 )
-from blocker.ui.widgets import BannerBox, CheckItem, PanelBox, StatusBadge, is_dark_mode
+from blocker.ui.widgets import BannerBox, CheckItem, PanelBox, StatusBadge, is_dark_mode, qcolor_for_variant
 
 
 def badge_for_mode(mode: AppArmorMode) -> tuple[str, str]:
@@ -88,6 +92,9 @@ class AppArmorProfileEditor(QWidget):
         self._selected_mode = AppArmorMode.COMPLAIN
         self._aa_d_in_repo = is_apparmor_d_in_repos()
         self._complain_activity: dict[str, ProfileComplaintStats] = {}
+        self._observed_runs: dict[str, float] = {}
+        self._log_suggestions: dict[str, list[AppArmorLogSuggestion]] = {}
+        self._current_suggestions: list[AppArmorLogSuggestion] = []
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -154,6 +161,38 @@ class AppArmorProfileEditor(QWidget):
         self.promo_banner.add_action_widget(self.promo_btn)
         self.promo_banner.setVisible(False)
         self.vbox.addWidget(self.promo_banner)
+
+        # Interactive Denial / Complaint Log Tuner Panel (shown only when journal events exist)
+        self.log_tuner_panel = PanelBox(
+            "Observed Denials & Complaints (journalctl — Last 7 Days)",
+            "Select an observed access below to append an allow rule into /etc/apparmor.d/local/<profile>",
+        )
+        self.log_table = QTableWidget(0, 4)
+        self.log_table.setHorizontalHeaderLabels(["Event", "Count", "Suggested local/ Rule", "Operation / Note"])
+        self.log_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.log_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.log_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.log_table.setAlternatingRowColors(True)
+        self.log_table.verticalHeader().setVisible(False)
+        self.log_table.setMaximumHeight(130)
+        lhdr = self.log_table.horizontalHeader()
+        lhdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        lhdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        lhdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        lhdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.log_tuner_panel.body_layout.addWidget(self.log_table)
+
+        lt_row = QHBoxLayout()
+        self.log_tuner_hint = QLabel("")
+        self.log_tuner_hint.setStyleSheet("color: palette(placeholder-text);")
+        lt_row.addWidget(self.log_tuner_hint, stretch=1)
+        self.allow_log_btn = QPushButton("+ Allow Selected Rule in local/")
+        self.allow_log_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 4px 12px; }")
+        self.allow_log_btn.clicked.connect(self._allow_selected_log_suggestion)
+        lt_row.addWidget(self.allow_log_btn)
+        self.log_tuner_panel.body_layout.addLayout(lt_row)
+        self.log_tuner_panel.setVisible(False)
+        self.vbox.addWidget(self.log_tuner_panel)
 
         # Clear, multi-option Missing Include Guidance Box
         self.missing_panel = PanelBox(
@@ -420,6 +459,12 @@ class AppArmorProfileEditor(QWidget):
     def set_complain_activity(self, activity: dict[str, ProfileComplaintStats]) -> None:
         self._complain_activity = activity
 
+    def set_observed_runs(self, observed_runs: dict[str, float]) -> None:
+        self._observed_runs = observed_runs
+
+    def set_log_suggestions(self, suggestions: dict[str, list[AppArmorLogSuggestion]]) -> None:
+        self._log_suggestions = suggestions
+
     def load_profile(self, profile: AppArmorProfile | None) -> None:
         self._updating = True
         self._profile = copy.deepcopy(profile) if profile is not None else None
@@ -427,6 +472,7 @@ class AppArmorProfileEditor(QWidget):
         if self._profile is None:
             self.setEnabled(False)
             self.title_lbl.setText("No AppArmor profile selected")
+            self.log_tuner_panel.setVisible(False)
             self._updating = False
             return
 
@@ -481,11 +527,20 @@ class AppArmorProfileEditor(QWidget):
         if p.mode == AppArmorMode.COMPLAIN and p.is_healthy:
             if not self._complain_activity:
                 self._complain_activity = scan_complain_activity(window_days=7)
-            assessment = assess_promotion(p, self._complain_activity, window_days=7)
+            assessment = assess_promotion(
+                p,
+                self._complain_activity,
+                window_days=7,
+                observed_runs=self._observed_runs,
+            )
             if assessment.ready:
                 self.promo_banner.set_variant("green")
                 self.promo_banner.set_text(f"<b>✓ Ready to Enforce:</b> {assessment.summary}")
                 self.promo_btn.setVisible(True)
+            elif assessment.complaint_count == 0:
+                self.promo_banner.set_variant("blue")
+                self.promo_banner.set_text(f"<b>Complain Soak Check:</b> {assessment.summary}")
+                self.promo_btn.setVisible(False)
             else:
                 sample_txt = "<br>".join(f"<code>{s}</code>" for s in assessment.samples[:3])
                 self.promo_banner.set_variant("amber")
@@ -496,6 +551,8 @@ class AppArmorProfileEditor(QWidget):
             self.promo_banner.setVisible(True)
         else:
             self.promo_banner.setVisible(False)
+
+        self._populate_log_tuner(p)
         att_display = p.attachment or "(transition profile)"
         self.meta_lbl.setText(
             f"<b>Profile:</b> <code>{p.file_path}</code> &nbsp;·&nbsp; "
@@ -559,6 +616,56 @@ class AppArmorProfileEditor(QWidget):
 
         self._updating = False
         self._refresh_live_preview()
+
+    def _populate_log_tuner(self, p: AppArmorProfile) -> None:
+        items = list(self._log_suggestions.get(p.profile_name) or self._log_suggestions.get(p.filename) or [])
+        self._current_suggestions = items
+        self.log_table.setRowCount(0)
+        if not items:
+            self.log_tuner_panel.setVisible(False)
+            return
+
+        bold = QFont()
+        bold.setWeight(QFont.Weight.DemiBold)
+        for sug in items[:25]:
+            r = self.log_table.rowCount()
+            self.log_table.insertRow(r)
+            ev_item = QTableWidgetItem(sug.event_type)
+            ev_item.setFont(bold)
+            ev_item.setForeground(qcolor_for_variant("red" if sug.event_type == "DENIED" else "amber"))
+            self.log_table.setItem(r, 0, ev_item)
+            self.log_table.setItem(r, 1, QTableWidgetItem(f"{sug.count}×"))
+            rule_item = QTableWidgetItem(sug.suggested_rule)
+            rule_item.setFont(bold)
+            self.log_table.setItem(r, 2, rule_item)
+            note = f"{sug.operation}" + (f" · ⚠ {sug.sensitive_warning}" if sug.sensitive_warning else "")
+            self.log_table.setItem(r, 3, QTableWidgetItem(note))
+
+        self.log_table.selectRow(0)
+        self.log_tuner_hint.setText(
+            f"{len(items)} distinct suggestion(s) — click '+ Allow Selected Rule in local/' "
+            "then Validate & Review Diff."
+        )
+        self.log_tuner_panel.setVisible(True)
+
+    def _allow_selected_log_suggestion(self) -> None:
+        row = self.log_table.currentRow()
+        if not (0 <= row < len(self._current_suggestions)):
+            return
+        sug = self._current_suggestions[row]
+        if sug.sensitive_warning:
+            ans = QMessageBox.question(
+                self,
+                "Sensitive Rule Warning",
+                f"{sug.sensitive_warning}\n\nAppend '{sug.suggested_rule}' to local/ override anyway?",
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+        cur_lines = [ln.strip() for ln in self.extra_raw_edit.toPlainText().splitlines() if ln.strip()]
+        if sug.suggested_rule not in cur_lines:
+            cur_lines.append(sug.suggested_rule)
+            self.extra_raw_edit.setPlainText("\n".join(cur_lines) + "\n")
+            self._refresh_live_preview()
 
     def _collect_overrides(self) -> AppArmorManagedOverrides:
         if self._profile is None:

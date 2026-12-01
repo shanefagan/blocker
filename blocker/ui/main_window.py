@@ -31,8 +31,13 @@ from blocker.backends.apparmor import (
 from blocker.backends.bwrap import is_bwrap_available
 from blocker.backends.desktop_apps import discover_desktop_apps
 from blocker.backends.ebpf_client import EbpfMonitorClient
-from blocker.backends.enforce_advisor import ProfileComplaintStats, scan_complain_activity
+from blocker.backends.enforce_advisor import (
+    ProfileComplaintStats,
+    scan_complain_activity,
+    update_observed_profile_runs,
+)
 from blocker.backends.history_db import ChangeRecord, HistoryDB, read_recent_ufw_blocks
+from blocker.backends.log_tuner import AppArmorLogSuggestion, scan_apparmor_log_suggestions
 from blocker.backends.net_intel import (
     analyze_app_network,
     load_observed_history,
@@ -62,6 +67,8 @@ class _SystemStateSnapshot:
     apps: list[DesktopApp]
     bwrap_ok: bool
     complain_activity: dict[str, ProfileComplaintStats]
+    observed_runs: dict[str, float]
+    log_suggestions: dict[str, list[AppArmorLogSuggestion]]
     ufw_blocks: list[str]
     changes: list[ChangeRecord]
     posture: SystemPostureReport
@@ -99,6 +106,8 @@ class _StateRefreshWorker(QThread):
         )
         bwrap_ok = is_bwrap_available()
         complain_activity = scan_complain_activity(window_days=7)
+        observed_runs = update_observed_profile_runs(running_map, profiles)
+        log_suggestions = scan_apparmor_log_suggestions(window_days=7)
         ufw_blocks = read_recent_ufw_blocks(limit=25)
         changes = worker_db.list_changes(limit=300)
         posture = collect_system_posture()
@@ -113,6 +122,8 @@ class _StateRefreshWorker(QThread):
                 apps=apps,
                 bwrap_ok=bwrap_ok,
                 complain_activity=complain_activity,
+                observed_runs=observed_runs,
+                log_suggestions=log_suggestions,
                 ufw_blocks=ufw_blocks,
                 changes=changes,
                 posture=posture,
@@ -468,9 +479,21 @@ class MainWindow(QMainWindow):
             else:
                 self._history_nav_btn.setText("  History && Rollback")
 
-        self.app_page.set_data(apps, profiles, ufw_state)
+        self.app_page.set_data(
+            apps,
+            profiles,
+            ufw_state,
+            complain_activity=snap.complain_activity,
+            observed_runs=snap.observed_runs,
+            log_suggestions=snap.log_suggestions,
+        )
         self.radar_page.set_data(apps, profiles)
-        self.apparmor_page.set_profiles(profiles, complain_activity=snap.complain_activity)
+        self.apparmor_page.set_profiles(
+            profiles,
+            complain_activity=snap.complain_activity,
+            observed_runs=snap.observed_runs,
+            log_suggestions=snap.log_suggestions,
+        )
         self.ufw_page.set_ufw_state(ufw_state)
         self.posture_page.set_report(snap.posture)
 

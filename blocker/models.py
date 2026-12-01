@@ -403,6 +403,19 @@ class PortalGrantEntry:
 
 
 @dataclass
+class BackgroundHelperEntry:
+    """XDG autostart `.desktop` entry or enabled `systemd --user` service linked to an app."""
+
+    kind: str  # "autostart" or "systemd_user"
+    name: str
+    source_path: str
+    exec_line: str
+    enabled: bool = True
+    is_user_owned: bool = False
+    bwrap_wrapped: bool = False
+
+
+@dataclass
 class DesktopApp:
     app_id: str
     desktop_filename: str
@@ -427,6 +440,7 @@ class DesktopApp:
     net_report: AppNetworkReport = field(default_factory=AppNetworkReport)
     priv_report: AppPrivilegeReport = field(default_factory=AppPrivilegeReport)
     portal_grants: list[PortalGrantEntry] = field(default_factory=list)
+    background_helpers: list[BackgroundHelperEntry] = field(default_factory=list)
 
 
 @dataclass

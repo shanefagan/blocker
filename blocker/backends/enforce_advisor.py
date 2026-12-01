@@ -1,15 +1,20 @@
-"""Complain-to-Enforce promotion advisor using journalctl AppArmor ALLOWED logs."""
+"""Complain-to-Enforce promotion advisor using journalctl logs, profile age, and observed runs."""
 
 from __future__ import annotations
 
 import contextlib
+import json
+import os
 import re
 import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from blocker.models import AppArmorMode, AppArmorProfile
+
+PROFILE_SEEN_PATH = Path.home() / ".local" / "share" / "blocker" / "profile_seen.json"
 
 _AA_ALLOWED_RE = re.compile(
     r"^(\d+(?:\.\d+)?)\s+.*apparmor=\"ALLOWED\""
@@ -34,6 +39,60 @@ class PromotionAssessment:
     window_days: int
     summary: str
     samples: list[str] = field(default_factory=list)
+    age_days: float = 0.0
+    observed_recently: bool = False
+
+
+def load_observed_profile_runs(path: Path = PROFILE_SEEN_PATH) -> dict[str, float]:
+    """Load `{profile_name: last_seen_unix_ts}` ledger of profiles observed running."""
+    if not path.is_file():
+        return {}
+    with contextlib.suppress(OSError, json.JSONDecodeError, TypeError, ValueError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): float(v) for k, v in data.items() if isinstance(v, (int, float))}
+    return {}
+
+
+def update_observed_profile_runs(
+    running_by_exe: dict[str, list[tuple[int, str]]],
+    profiles: list[AppArmorProfile],
+    *,
+    now: float | None = None,
+    path: Path = PROFILE_SEEN_PATH,
+) -> dict[str, float]:
+    """Record timestamps for any AppArmor profile whose binary is currently running in /proc."""
+    ts = time.time() if now is None else now
+    seen = load_observed_profile_runs(path)
+    changed = False
+
+    running_basenames = {Path(exe).name.lower() for exe in running_by_exe if exe}
+    running_exes_low = {exe.lower() for exe in running_by_exe if exe}
+
+    for p in profiles:
+        pname = p.profile_name.lower()
+        fname = p.filename.lower().removesuffix(".apparmor.d")
+        att = p.attachment.lower()
+        is_running = (
+            pname in running_basenames
+            or fname in running_basenames
+            or any(exe in att for exe in running_exes_low if len(exe) >= 6)
+        )
+        if is_running:
+            seen[p.profile_name] = ts
+            seen[p.filename] = ts
+            changed = True
+
+    if changed:
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = path.with_suffix(".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(seen, fh, indent=2)
+                fh.write("\n")
+            tmp.replace(path)
+    return seen
 
 
 def parse_allowed_journal_lines(lines: list[str]) -> dict[str, ProfileComplaintStats]:
@@ -88,8 +147,12 @@ def assess_promotion(
     profile: AppArmorProfile,
     activity: dict[str, ProfileComplaintStats],
     window_days: int = 7,
+    *,
+    observed_runs: dict[str, float] | None = None,
+    now: float | None = None,
+    profile_mtime: float | None = None,
 ) -> PromotionAssessment:
-    """Evaluate whether a Complain-mode profile has been quiet long enough to promote to Enforce."""
+    """Evaluate whether a Complain-mode profile has soaked >= window_days AND been observed running quietly."""
     if profile.mode != AppArmorMode.COMPLAIN:
         return PromotionAssessment(
             ready=False,
@@ -105,6 +168,7 @@ def assess_promotion(
             summary="Resolve missing include files before enforcing.",
         )
 
+    cur_ts = time.time() if now is None else now
     candidates = {
         profile.profile_name,
         profile.filename,
@@ -116,24 +180,69 @@ def assess_promotion(
             matched = activity[c]
             break
 
-    if matched is None or matched.complaint_count == 0:
+    # If the profile has active ALLOWED complaints, keep it in Complain mode immediately
+    if matched is not None and matched.complaint_count > 0:
         return PromotionAssessment(
-            ready=True,
-            complaint_count=0,
+            ready=False,
+            complaint_count=matched.complaint_count,
             window_days=window_days,
             summary=(
-                f"Quiet in Complain mode (0 ALLOWED complaints in the last {window_days} days) — "
-                "ready to promote to Enforce (Block + Audit Log)."
+                f"{matched.complaint_count} ALLOWED complaint(s) logged in the last {window_days} days — "
+                "keep in Complain mode until resolved."
+            ),
+            samples=list(matched.samples),
+        )
+
+    # Determine profile age (how long it has soaked since last modified)
+    mtime = profile_mtime
+    if mtime is None and profile.file_path:
+        with contextlib.suppress(OSError):
+            st = Path(profile.file_path).stat()
+            mtime = st.st_mtime
+    age_days = max(0.0, (cur_ts - mtime) / 86400.0) if mtime is not None else 0.0
+
+    # Determine if the app has actually been observed running within the window
+    seen_map = observed_runs if observed_runs is not None else load_observed_profile_runs()
+    last_seen = 0.0
+    for c in candidates:
+        last_seen = max(last_seen, seen_map.get(c, 0.0))
+    observed_recently = last_seen > 0.0 and (cur_ts - last_seen) <= (window_days * 86400.0)
+
+    if age_days < float(window_days):
+        rem = max(0.1, float(window_days) - age_days)
+        return PromotionAssessment(
+            ready=False,
+            complaint_count=0,
+            window_days=window_days,
+            age_days=age_days,
+            observed_recently=observed_recently,
+            summary=(
+                f"Soaking in Complain mode ({age_days:.1f} / {window_days} days elapsed, 0 complaints so far — "
+                f"{rem:.1f} day(s) remaining before recommending Enforce)."
+            ),
+        )
+
+    if not observed_recently:
+        return PromotionAssessment(
+            ready=False,
+            complaint_count=0,
+            window_days=window_days,
+            age_days=age_days,
+            observed_recently=False,
+            summary=(
+                f"0 complaints, but this app has not been observed running in the last {window_days} days — "
+                "launch and use it in Complain mode before enforcing."
             ),
         )
 
     return PromotionAssessment(
-        ready=False,
-        complaint_count=matched.complaint_count,
+        ready=True,
+        complaint_count=0,
         window_days=window_days,
+        age_days=age_days,
+        observed_recently=True,
         summary=(
-            f"{matched.complaint_count} ALLOWED complaint(s) logged in the last {window_days} days — "
-            "keep in Complain mode until resolved."
+            f"Observed running with 0 ALLOWED complaints over {age_days:.0f}+ days in Complain mode — "
+            "ready to promote to Enforce (Block + Audit Log)."
         ),
-        samples=list(matched.samples),
     )

@@ -21,11 +21,13 @@ def check_install() -> int:
 
         from blocker.backends import (
             apparmor,
+            autostart_intel,
             bwrap,
             desktop_apps,
             ebpf_client,
             enforce_advisor,
             history_db,
+            log_tuner,
             net_intel,
             polkit,
             portal_intel,
@@ -39,12 +41,14 @@ def check_install() -> int:
 
         _ = (
             apparmor,
+            autostart_intel,
             bwrap,
             desktop_apps,
             ebpf_client,
             ebpf_monitor,
             enforce_advisor,
             history_db,
+            log_tuner,
             net_intel,
             polkit,
             portal_intel,

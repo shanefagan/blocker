@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import platform
+import re
+import shutil
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -612,6 +615,136 @@ def _check_cpu_vulns() -> PostureCheck:
     )
 
 
+_MOD_REJECT_RE = re.compile(
+    r"\b([A-Za-z0-9_-]{2,32}):\s*(?:module verification failed|loading out-of-tree module|Loading of unsigned module)",
+    re.IGNORECASE,
+)
+_MOD_KEY_RE = re.compile(
+    r"(?:Loading of unsigned module|PKCS#7 signature not signed with a trusted key|"
+    r"module verification failed|Required key not available|Lockdown:\s*[^\n]+)",
+    re.IGNORECASE,
+)
+
+
+def parse_kernel_security_events(lines: list[str]) -> tuple[list[str], list[str]]:
+    """Extract rejected/unsigned kernel module names and deduplicated Lockdown/signature audit lines."""
+    rejected_mods: set[str] = set()
+    events: list[str] = []
+    seen_events: set[str] = set()
+
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("--"):
+            continue
+        mm = _MOD_REJECT_RE.search(line)
+        if mm:
+            mod = mm.group(1)
+            if mod.lower() not in {"kernel", "systemd-udevd", "modprobe"}:
+                rejected_mods.add(mod)
+        km = _MOD_KEY_RE.search(line)
+        if km:
+            snippet = km.group(0).strip()
+            if mm:
+                snippet = f"{mm.group(1)}: {snippet}"
+            if snippet not in seen_events:
+                seen_events.add(snippet)
+                events.append(snippet[:140])
+                if len(events) >= 6:
+                    break
+    return sorted(rejected_mods), events
+
+
+def _check_kernel_security_audit() -> PostureCheck:
+    """Scan current boot kernel journal for Kernel Lockdown denials and rejected unsigned modules."""
+    dmesg_restrict = _read_text(Path("/proc/sys/kernel/dmesg_restrict"))
+    lines: list[str] = []
+    ran_ok = False
+    if shutil.which("journalctl"):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            res = subprocess.run(
+                [
+                    "journalctl",
+                    "-k",
+                    "-b",
+                    "--no-pager",
+                    "-n",
+                    "120",
+                    "-g",
+                    "Lockdown:|PKCS#7|module verification failed|Loading of unsigned module|Required key not available",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if res.returncode == 0:
+                ran_ok = True
+                lines = [ln for ln in res.stdout.splitlines() if ln.strip() and not ln.startswith("--")]
+
+    rejected_mods, events = parse_kernel_security_events(lines)
+    if events:
+        if rejected_mods:
+            mods_str = ", ".join(rejected_mods[:4])
+            return PostureCheck(
+                check_id="kernel_audit",
+                category="kernel",
+                name="Kernel Security & Module Audit",
+                status_label=f"{len(events)} Event(s)",
+                variant="amber",
+                value=f"Rejected: {mods_str}",
+                summary=(
+                    f"Kernel rejected unsigned module(s) or blocked Lockdown action this boot: {' | '.join(events[:2])}"
+                ),
+                guidance=(
+                    f"Unsigned/DKMS module(s) ({mods_str}) were rejected under Lockdown / module.sig_enforce. "
+                    f"To silence log spam on this kernel only without uninstalling the driver, add "
+                    f"`module_blacklist={rejected_mods[0]}` to this kernel's bootloader entry."
+                ),
+                source_path="journalctl -k -b",
+            )
+        return PostureCheck(
+            check_id="kernel_audit",
+            category="kernel",
+            name="Kernel Security & Module Audit",
+            status_label=f"{len(events)} Event(s)",
+            variant="amber",
+            value=f"{len(events)} lockdown / signature event(s)",
+            summary=f"Kernel security audit events logged this boot: {' | '.join(events[:2])}",
+            guidance="Inspect full details with `sudo journalctl -k -b -g 'Lockdown:|PKCS#7|module verification'`.",
+            source_path="journalctl -k -b",
+        )
+
+    if dmesg_restrict == "1" and not ran_ok:
+        return PostureCheck(
+            check_id="kernel_audit",
+            category="kernel",
+            name="Kernel Security & Module Audit",
+            status_label="Restricted",
+            variant="blue",
+            value="dmesg_restrict = 1 (needs journal/root)",
+            summary=(
+                "Kernel ring buffer is restricted from unprivileged users (dmesg_restrict=1). "
+                "Unsigned DKMS module rejections or Lockdown denials are hidden from unprivileged scans."
+            ),
+            guidance=(
+                "Run `sudo journalctl -k -b -g 'Lockdown:|PKCS#7|module verification|unsigned module'` to inspect. "
+                "To silence an unsigned module on one kernel only, add `module_blacklist=<mod>` to its boot entry."
+            ),
+            source_path="journalctl -k -b",
+        )
+
+    return PostureCheck(
+        check_id="kernel_audit",
+        category="kernel",
+        name="Kernel Security & Module Audit",
+        status_label="Clean",
+        variant="green",
+        value="0 rejected modules / denials",
+        summary="No unsigned kernel module rejections or Kernel Lockdown denials observed in this boot.",
+        source_path="journalctl -k -b",
+    )
+
+
 def collect_system_posture() -> SystemPostureReport:
     """Scan host UEFI, TPM2, Kernel Lockdown, IOMMU, LSMs, LUKS, sysctls, and CPU mitigations."""
     sb_chk, boot_mode, sb_state, sb_var = _check_secure_boot()
@@ -624,6 +757,7 @@ def collect_system_posture() -> SystemPostureReport:
     bpf_chk = _check_unpriv_bpf()
     userns_chk = _check_userns()
     mem_chks = _check_aslr_and_kptr()
+    audit_chk = _check_kernel_security_audit()
     cpu_chk = _check_cpu_vulns()
 
     checks = [
@@ -637,6 +771,7 @@ def collect_system_posture() -> SystemPostureReport:
         bpf_chk,
         userns_chk,
         *mem_chks,
+        audit_chk,
         cpu_chk,
     ]
     return SystemPostureReport(

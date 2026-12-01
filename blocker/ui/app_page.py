@@ -35,6 +35,7 @@ from blocker.backends.apparmor import (
     build_confined_desktop_profile,
     validate_profile_text,
 )
+from blocker.backends.autostart_intel import BackgroundUnitInfo, set_user_autostart_enabled
 from blocker.backends.bwrap import (
     delete_bwrap_profile,
     format_bwrap_command_preview,
@@ -45,6 +46,7 @@ from blocker.backends.bwrap import (
     save_bwrap_profile,
 )
 from blocker.backends.history_db import ChangeRecord, HistoryDB
+from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.portal_intel import revoke_portal_grant
 from blocker.backends.ufw import build_ufw_add_argv
@@ -118,6 +120,7 @@ class ApplicationsPage(QWidget):
         self.filter_cb.addItem("Unconfined Network Apps", "unconf_net")
         self.filter_cb.addItem("Has AppArmor Profile", "aa")
         self.filter_cb.addItem("Sandboxed (bwrap)", "bwrap")
+        self.filter_cb.addItem("Has Autostart / Background Helper", "autostart")
         self.filter_cb.addItem("Running Now", "running")
         self.filter_cb.currentIndexChanged.connect(self._apply_filter)
         filter_row.addWidget(self.filter_cb, stretch=1)
@@ -520,19 +523,60 @@ class ApplicationsPage(QWidget):
     # Tab 3: Privilege, Account & Group Access Inspector
     # ------------------------------------------------------------------
     def _build_privilege_tab(self) -> None:
-        tab = QWidget()
+        outer = QWidget()
+        outer_l = QVBoxLayout(outer)
+        outer_l.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea(outer)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        outer_l.addWidget(scroll)
+
+        tab = QWidget(scroll)
         vbox = QVBoxLayout(tab)
         vbox.setContentsMargins(8, 8, 8, 8)
         vbox.setSpacing(10)
+        scroll.setWidget(tab)
 
         top_panel = PanelBox(
             "Execution Account, File Capabilities & Privilege Escalation",
             "Apps with root escalation, file capabilities, or sensitive groups warrant stronger containerization",
         )
         self.priv_reasons_list = QListWidget()
-        self.priv_reasons_list.setMaximumHeight(100)
+        self.priv_reasons_list.setMaximumHeight(95)
         top_panel.body_layout.addWidget(self.priv_reasons_list)
         vbox.addWidget(top_panel)
+
+        bg_panel = PanelBox(
+            "Login Autostart & systemd --user Background Helpers",
+            "Detects autostart entries and systemd --user services that may bypass launcher sandboxes",
+        )
+        self.bg_table = QTableWidget(0, 4)
+        self.bg_table.setHorizontalHeaderLabels(["Type", "Unit / Entry", "Login Status", "Exec Command"])
+        self.bg_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.bg_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.bg_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.bg_table.setAlternatingRowColors(True)
+        self.bg_table.verticalHeader().setVisible(False)
+        self.bg_table.setMaximumHeight(115)
+        bhdr = self.bg_table.horizontalHeader()
+        bhdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        bhdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        bhdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        bhdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        bg_panel.body_layout.addWidget(self.bg_table)
+
+        bg_btn_row = QHBoxLayout()
+        self.bg_hint_lbl = QLabel("No login autostart entries or enabled systemd --user services detected.")
+        self.bg_hint_lbl.setWordWrap(True)
+        self.bg_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
+        bg_btn_row.addWidget(self.bg_hint_lbl, stretch=1)
+        self.toggle_autostart_btn = QPushButton("Toggle Login Autostart")
+        self.toggle_autostart_btn.setEnabled(False)
+        self.toggle_autostart_btn.clicked.connect(self._toggle_selected_autostart)
+        bg_btn_row.addWidget(self.toggle_autostart_btn)
+        bg_panel.body_layout.addLayout(bg_btn_row)
+        vbox.addWidget(bg_panel)
 
         portal_panel = PanelBox(
             "XDG Desktop Portal Permissions (Wayland / Session Store)",
@@ -578,9 +622,10 @@ class ApplicationsPage(QWidget):
         ghdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         ghdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         grp_panel.body_layout.addWidget(self.grp_table, stretch=1)
+        self.grp_table.setMinimumHeight(180)
         vbox.addWidget(grp_panel, stretch=1)
 
-        self.detail_tabs.addTab(tab, "Privilege, Groups && Portals")
+        self.detail_tabs.addTab(outer, "Privilege, Groups && Portals")
 
     # ------------------------------------------------------------------
     # Tab 4: Network & UFW Port Presets
@@ -620,11 +665,20 @@ class ApplicationsPage(QWidget):
         apps: list[DesktopApp],
         profiles: list[AppArmorProfile],
         ufw_state: UfwState,
+        complain_activity: dict | None = None,
+        observed_runs: dict[str, float] | None = None,
+        log_suggestions: dict[str, list[AppArmorLogSuggestion]] | None = None,
     ) -> None:
         prev_id = self._current_app.app_id if self._current_app else ""
         self._apps = apps
         self._profiles_by_file = {p.filename: p for p in profiles}
         self._ufw_state = ufw_state
+        if complain_activity is not None:
+            self.aa_editor.set_complain_activity(complain_activity)
+        if observed_runs is not None:
+            self.aa_editor.set_observed_runs(observed_runs)
+        if log_suggestions is not None:
+            self.aa_editor.set_log_suggestions(log_suggestions)
         self._apply_filter(restore_app_id=prev_id)
 
     def select_app_by_id(self, app_id: str) -> None:
@@ -720,6 +774,8 @@ class ApplicationsPage(QWidget):
             if mode == "aa" and not app.matched_apparmor:
                 continue
             if mode == "bwrap" and not (app.has_saved_bwrap or app.is_bwrap_overridden):
+                continue
+            if mode == "autostart" and not app.background_helpers:
                 continue
             if mode == "running" and not app.running_pids:
                 continue
@@ -1002,6 +1058,78 @@ class ApplicationsPage(QWidget):
             )
         else:
             self.portal_hint_lbl.setText("No persisted XDG Desktop Portal permissions recorded for this app.")
+
+        # Populate Login Autostart & systemd --user Background Helpers
+        self.bg_table.setRowCount(0)
+        bypass_warn = False
+        for bh in app.background_helpers:
+            brow = self.bg_table.rowCount()
+            self.bg_table.insertRow(brow)
+            kind_lbl = "Autostart" if bh.kind == "autostart" else "systemd --user"
+            self.bg_table.setItem(brow, 0, QTableWidgetItem(kind_lbl))
+            n_it = QTableWidgetItem(bh.name)
+            n_it.setFont(bold)
+            n_it.setToolTip(bh.source_path)
+            self.bg_table.setItem(brow, 1, n_it)
+
+            if not bh.enabled:
+                st_lbl, st_var = "Disabled (Hidden)", "gray"
+            elif bh.bwrap_wrapped:
+                st_lbl, st_var = "Active (bwrap)", "green"
+            elif app.is_bwrap_overridden or app.has_saved_bwrap:
+                st_lbl, st_var = "⚠ Active (Unsandboxed!)", "amber"
+                bypass_warn = True
+            else:
+                st_lbl, st_var = "Active at Login", "blue"
+
+            st_it = QTableWidgetItem(st_lbl)
+            st_it.setForeground(qcolor_for_variant(st_var))
+            st_it.setFont(bold)
+            self.bg_table.setItem(brow, 2, st_it)
+            self.bg_table.setItem(brow, 3, QTableWidgetItem(bh.exec_line))
+
+        has_autostart = any(b.kind == "autostart" for b in app.background_helpers)
+        self.toggle_autostart_btn.setEnabled(has_autostart)
+        if app.background_helpers:
+            self.bg_table.selectRow(0)
+            if bypass_warn:
+                self.bg_hint_lbl.setText(
+                    "⚠ Autostart runs this app unsandboxed at login even if the desktop launcher uses bwrap."
+                )
+            else:
+                self.bg_hint_lbl.setText(f"{len(app.background_helpers)} background autostart/service unit(s) linked.")
+        else:
+            self.bg_hint_lbl.setText("No login autostart entries or enabled systemd --user services detected.")
+
+    def _toggle_selected_autostart(self) -> None:
+        if self._current_app is None:
+            return
+        row = self.bg_table.currentRow()
+        if not (0 <= row < len(self._current_app.background_helpers)):
+            return
+        bh = self._current_app.background_helpers[row]
+        if bh.kind != "autostart":
+            QMessageBox.information(
+                self,
+                "systemd --user Service",
+                f"'{bh.name}' is managed by systemd (`systemctl --user enable/disable {bh.name}`).",
+            )
+            return
+        unit = BackgroundUnitInfo(
+            kind=bh.kind,
+            name=bh.name,
+            source_path=bh.source_path,
+            exec_line=bh.exec_line,
+            enabled=bh.enabled,
+            is_user_owned=bh.is_user_owned,
+            bwrap_wrapped=bh.bwrap_wrapped,
+        )
+        ok, msg = set_user_autostart_enabled(unit, enabled=not bh.enabled)
+        if ok:
+            self.refreshRequested.emit()
+            QMessageBox.information(self, "Autostart Updated", msg)
+        else:
+            QMessageBox.warning(self, "Autostart Update Failed", msg)
 
     def _revoke_selected_portal(self) -> None:
         if self._current_app is None:

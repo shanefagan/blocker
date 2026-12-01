@@ -22,6 +22,11 @@ from blocker.backends.apparmor import (
     update_profile_mode_in_text,
     validate_profile_text,
 )
+from blocker.backends.autostart_intel import (
+    match_background_units_for_app,
+    scan_background_units,
+    set_user_autostart_enabled,
+)
 from blocker.backends.bwrap import build_bwrap_argv, profile_path_for
 from blocker.backends.desktop_apps import _is_valid_executable, load_kmenuedit_hidden_desktops
 from blocker.backends.enforce_advisor import (
@@ -32,6 +37,7 @@ from blocker.backends.history_db import (
     HistoryDB,
     build_inverse_privileged_actions,
 )
+from blocker.backends.log_tuner import parse_apparmor_log_suggestions
 from blocker.backends.net_intel import (
     LiveExeSockets,
     analyze_app_network,
@@ -318,6 +324,7 @@ def test_privilege_intelligence_tiers_and_unshare_user() -> None:
 
 
 def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
+    now = 1796100000.0
     sample_lines = [
         '1796032800.100000 host kernel: audit: type=1400 audit(1.0:1): apparmor="ALLOWED" '
         'operation="open" profile="noisy_app" name="/etc/foo" comm="noisy"',
@@ -336,10 +343,44 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         attachment="/usr/bin/quiet_app",
         flags=["complain"],
     )
-    adv_quiet = assess_promotion(quiet_prof, activity, window_days=7)
+    # 1. Newly created profile (< 7 days old) -> NOT ready yet
+    adv_young = assess_promotion(
+        quiet_prof,
+        activity,
+        window_days=7,
+        observed_runs={"quiet_app": now - 3600},
+        now=now,
+        profile_mtime=now - 2 * 86400,
+    )
+    assert adv_young.ready is False
+    assert "Soaking in Complain mode" in adv_young.summary
+
+    # 2. Old enough (>= 7 days), 0 complaints, but NEVER observed running -> NOT ready yet
+    adv_unseen = assess_promotion(
+        quiet_prof,
+        activity,
+        window_days=7,
+        observed_runs={},
+        now=now,
+        profile_mtime=now - 10 * 86400,
+    )
+    assert adv_unseen.ready is False
+    assert "not been observed running" in adv_unseen.summary
+
+    # 3. Old enough (>= 7 days), observed running recently, 0 complaints -> READY
+    adv_quiet = assess_promotion(
+        quiet_prof,
+        activity,
+        window_days=7,
+        observed_runs={"quiet_app": now - 3600},
+        now=now,
+        profile_mtime=now - 10 * 86400,
+    )
     assert adv_quiet.ready is True
     assert adv_quiet.complaint_count == 0
+    assert adv_quiet.observed_recently is True
 
+    # 4. Noisy profile with active ALLOWED complaints -> NOT ready
     noisy_prof = AppArmorProfile(
         filename="noisy_app",
         file_path="/etc/apparmor.d/noisy_app",
@@ -347,7 +388,14 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         attachment="/usr/bin/noisy_app",
         flags=["complain"],
     )
-    adv_noisy = assess_promotion(noisy_prof, activity, window_days=7)
+    adv_noisy = assess_promotion(
+        noisy_prof,
+        activity,
+        window_days=7,
+        observed_runs={"noisy_app": now - 3600},
+        now=now,
+        profile_mtime=now - 10 * 86400,
+    )
     assert adv_noisy.ready is False
     assert adv_noisy.complaint_count == 2
 
@@ -953,3 +1001,74 @@ def test_desktop_scanner_skips_missing_binaries_and_kmenuedit_hidden(tmp_path) -
     )
     hidden = load_kmenuedit_hidden_desktops(menu_xml)
     assert "ai.storyteller.effectcraft.desktop" in hidden
+
+
+def test_apparmor_log_tuner_parses_files_caps_net_and_sensitive_warnings() -> None:
+    home = str(Path.home())
+    lines = [
+        '1796100001.0 host kernel: audit: apparmor="DENIED" operation="open" class="file" '
+        'profile="btop" name="/sys/devices/virtual/powercap/energy_uj" requested_mask="r" denied_mask="r"',
+        '1796100002.0 host kernel: audit: apparmor="DENIED" operation="open" class="file" '
+        'profile="btop" name="/sys/devices/virtual/powercap/energy_uj" requested_mask="r" denied_mask="r"',
+        f'1796100003.0 host kernel: audit: apparmor="DENIED" operation="open" class="file" '
+        f'profile="demo" name="{home}/.config/demo/settings.ini" requested_mask="wc" denied_mask="wc"',
+        f'1796100004.0 host kernel: audit: apparmor="DENIED" operation="open" class="file" '
+        f'profile="demo" name="{home}/.ssh/id_ed25519" requested_mask="r" denied_mask="r"',
+        '1796100005.0 host kernel: audit: apparmor="ALLOWED" operation="capable" class="cap" '
+        'profile="btop" capname="perfmon"',
+        '1796100006.0 host kernel: audit: apparmor="DENIED" operation="create" class="net" '
+        'profile="demo" family="inet" sock_type="stream"',
+    ]
+    parsed = parse_apparmor_log_suggestions(lines)
+    assert "btop" in parsed
+    btop_rules = {s.suggested_rule: s for s in parsed["btop"]}
+    assert "/sys/devices/virtual/powercap/energy_uj r," in btop_rules
+    assert btop_rules["/sys/devices/virtual/powercap/energy_uj r,"].count == 2
+    assert "capability perfmon," in btop_rules
+
+    demo_rules = {s.suggested_rule: s for s in parsed["demo"]}
+    assert "owner @{HOME}/.config/demo/settings.ini w," in demo_rules
+    assert "network inet stream," in demo_rules
+    ssh_sug = demo_rules["owner @{HOME}/.ssh/id_ed25519 r,"]
+    assert ssh_sug.sensitive_warning != ""
+
+
+def test_autostart_scanner_and_toggle(tmp_path, monkeypatch) -> None:
+    user_auto = tmp_path / "user_autostart"
+    sys_auto = tmp_path / "sys_autostart"
+    user_auto.mkdir()
+    sys_auto.mkdir()
+    monkeypatch.setattr("blocker.backends.autostart_intel.USER_AUTOSTART_DIR", user_auto)
+    monkeypatch.setattr("blocker.backends.autostart_intel.USER_SYSTEMD_DIRS", ())
+
+    (sys_auto / "com.github.wwmm.easyeffects.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Easy Effects\nExec=easyeffects --gapplication-service\n",
+        encoding="utf-8",
+    )
+    units = scan_background_units(user_autostart=user_auto, sys_autostart=sys_auto)
+    assert len(units) == 1
+    matched = match_background_units_for_app(
+        "com.github.wwmm.easyeffects", "com.github.wwmm.easyeffects.desktop", "easyeffects", units
+    )
+    assert len(matched) == 1
+    assert matched[0].enabled is True
+
+    ok, _msg = set_user_autostart_enabled(matched[0], enabled=False)
+    assert ok is True
+    units_after = scan_background_units(user_autostart=user_auto, sys_autostart=sys_auto)
+    assert units_after[0].enabled is False
+
+
+def test_kernel_security_audit_parser() -> None:
+    from blocker.backends.system_posture import parse_kernel_security_events
+
+    lines = [
+        "Dec 01 10:00:01 host kernel: evdi: module verification failed: signature and/or required key missing - tainting kernel",
+        "Dec 01 10:00:01 host kernel: Lockdown: modprobe: unsigned module loading is restricted; see man kernel_lockdown.7",
+        "Dec 01 10:00:02 host kernel: PKCS#7 signature not signed with a trusted key",
+    ]
+    mods, events = parse_kernel_security_events(lines)
+    assert "evdi" in mods
+    assert len(events) == 3
+    assert any("evdi:" in e for e in events)
+    assert any("Lockdown:" in e for e in events)

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.enforce_advisor import ProfileComplaintStats, assess_promotion, scan_complain_activity
+from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
 from blocker.models import AppArmorMode, AppArmorProfile, ProfileOrigin
 from blocker.ui.apparmor_editor import AppArmorProfileEditor
@@ -30,6 +31,8 @@ class AppArmorPage(QWidget):
         self._profiles: list[AppArmorProfile] = []
         self._filtered: list[AppArmorProfile] = []
         self._complain_activity: dict[str, ProfileComplaintStats] = {}
+        self._observed_runs: dict[str, float] = {}
+        self._log_suggestions: dict[str, list[AppArmorLogSuggestion]] = {}
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -57,6 +60,7 @@ class AppArmorPage(QWidget):
         self.filter_combo.addItem("Enforce Mode", "enforce")
         self.filter_combo.addItem("Complain Mode", "complain")
         self.filter_combo.addItem("Quiet Complain (Ready to Enforce)", "quiet_complain")
+        self.filter_combo.addItem("Has Recent Denials / Complaints", "has_logs")
         self.filter_combo.addItem("Unconfined Stubs", "unconfined")
         self.filter_combo.addItem("Disabled Profiles", "disabled")
         self.filter_combo.addItem("With Local Overrides", "overridden")
@@ -84,6 +88,8 @@ class AppArmorPage(QWidget):
         self,
         profiles: list[AppArmorProfile],
         complain_activity: dict[str, ProfileComplaintStats] | None = None,
+        observed_runs: dict[str, float] | None = None,
+        log_suggestions: dict[str, list[AppArmorLogSuggestion]] | None = None,
     ) -> None:
         prev_file = ""
         row = self.list_widget.currentRow()
@@ -94,7 +100,13 @@ class AppArmorPage(QWidget):
         self._complain_activity = (
             complain_activity if complain_activity is not None else scan_complain_activity(window_days=7)
         )
+        if observed_runs is not None:
+            self._observed_runs = observed_runs
+        if log_suggestions is not None:
+            self._log_suggestions = log_suggestions
         self.editor.set_complain_activity(self._complain_activity)
+        self.editor.set_observed_runs(self._observed_runs)
+        self.editor.set_log_suggestions(self._log_suggestions)
         self._apply_filter(restore_filename=prev_file)
 
     def select_profile_by_filename(self, filename: str) -> None:
@@ -124,7 +136,14 @@ class AppArmorPage(QWidget):
                 continue
             if mode_filter == "complain" and p.mode != AppArmorMode.COMPLAIN:
                 continue
-            if mode_filter == "quiet_complain" and not assess_promotion(p, self._complain_activity, 7).ready:
+            if (
+                mode_filter == "quiet_complain"
+                and not assess_promotion(p, self._complain_activity, 7, observed_runs=self._observed_runs).ready
+            ):
+                continue
+            if mode_filter == "has_logs" and not (
+                self._log_suggestions.get(p.profile_name) or self._log_suggestions.get(p.filename)
+            ):
                 continue
             if mode_filter == "unconfined" and p.mode != AppArmorMode.UNCONFINED:
                 continue

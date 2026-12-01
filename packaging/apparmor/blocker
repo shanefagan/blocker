@@ -47,6 +47,7 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /etc/passwd r,
   /etc/group r,
   /etc/os-release r,
+  /etc/systemd/user/{,**} r,
   /etc/xdg/{,**} r,
   /usr/share/{,**} r,
   /usr/local/share/{,**} r,

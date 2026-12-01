@@ -10,6 +10,7 @@ import shutil
 import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
+from blocker.backends.autostart_intel import match_background_units_for_app, scan_background_units
 from blocker.backends.net_intel import (
     analyze_app_network,
     scan_live_sockets_by_exe,
@@ -21,7 +22,14 @@ from blocker.backends.priv_intel import (
     get_current_user_context,
     load_polkit_action_index,
 )
-from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, PortalGrantEntry, UfwAppPreset
+from blocker.models import (
+    AppArmorProfile,
+    BackgroundHelperEntry,
+    DesktopApp,
+    EbpfExeTraffic,
+    PortalGrantEntry,
+    UfwAppPreset,
+)
 
 SYSTEM_APPS_DIRS = (
     Path("/usr/share/applications"),
@@ -166,6 +174,7 @@ def discover_desktop_apps(
     user_ctx = get_current_user_context()
     polkit_index = load_polkit_action_index()
     all_portal_grants = scan_all_portal_grants()
+    all_bg_units = scan_background_units()
     kmenu_hidden = load_kmenuedit_hidden_desktops()
 
     desktop_files: dict[str, Path] = {}
@@ -291,6 +300,24 @@ def discover_desktop_apps(
                 sensitive=g.sensitive,
             )
             for g in matched_portals
+        ]
+        matched_bg = match_background_units_for_app(
+            app_id=app.app_id,
+            desktop_filename=app.desktop_filename,
+            binary_name=app.binary_name,
+            all_units=all_bg_units,
+        )
+        app.background_helpers = [
+            BackgroundHelperEntry(
+                kind=u.kind,
+                name=u.name,
+                source_path=u.source_path,
+                exec_line=u.exec_line,
+                enabled=u.enabled,
+                is_user_owned=u.is_user_owned,
+                bwrap_wrapped=u.bwrap_wrapped,
+            )
+            for u in matched_bg
         ]
         apps.append(app)
 
