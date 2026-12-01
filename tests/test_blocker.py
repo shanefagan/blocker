@@ -1166,3 +1166,60 @@ def test_display_intel_wayland_vs_xwayland_parser() -> None:
     assert classify_display_session(False, True, session_is_wayland=True) == "xwayland"
     assert classify_display_session(True, True, session_is_wayland=True) == "xwayland"
     assert classify_display_session(False, True, session_is_wayland=False) == "x11"
+
+
+def test_flow_graph_builder_and_offscreen_canvas_toggle() -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from blocker.backends.flow_graph import build_flow_graph, classify_ip_scope
+    from blocker.models import AppNetworkReport, LiveSocketEndpoint
+    from blocker.ui.radar_page import NetworkRadarPage
+
+    assert classify_ip_scope("127.0.0.1") == "loopback"
+    assert classify_ip_scope("192.168.1.71") == "lan"
+    assert classify_ip_scope("224.0.0.251") == "multicast"
+    assert classify_ip_scope("1.1.1.1") == "wan"
+
+    brave = DesktopApp(
+        app_id="brave-browser",
+        desktop_filename="brave-browser.desktop",
+        desktop_path="/usr/share/applications/brave-browser.desktop",
+        name="Brave",
+        binary_path="/usr/bin/brave",
+        binary_name="brave",
+        net_report=AppNetworkReport(
+            exposure=NetExposure.LIVE,
+            uses_network=True,
+            active_sockets=3,
+            live_endpoints=[
+                LiveSocketEndpoint("TCP", "ESTABLISHED", "192.168.1.237", 41234, "192.168.1.71", 8009, 4940),
+                LiveSocketEndpoint("TCP", "ESTABLISHED", "192.168.1.237", 41235, "1.1.1.1", 443, 4940, "HTTPS / QUIC"),
+                LiveSocketEndpoint("UDP", "LISTEN", "224.0.0.251", 5353, "*", 0, 4940, "mDNS"),
+            ],
+            ebpf_tx_rate=16384.0,
+            ebpf_rx_rate=65536.0,
+            ebpf_tx_bytes=32768,
+            ebpf_rx_bytes=131072,
+        ),
+    )
+    snap = build_flow_graph([brave], {}, arp_cache={"192.168.1.71": ("aa:bb:cc:dd:ee:ff", "wlan0")})
+    assert len(snap.app_nodes) == 1
+    assert len(snap.lan_nodes) == 2  # LAN Google Cast + mDNS listen
+    assert len(snap.wan_nodes) == 1  # Cloudflare 1.1.1.1
+    assert any("Google Cast" in n.subtitle and "wlan0" in n.subtitle for n in snap.lan_nodes)
+    # Unconfined app talking to WAN gets amber edge highlight
+    wan_edge = next(e for e in snap.edges if e.remote_id == "known:1.1.1.1")
+    assert wan_edge.variant == "amber"
+
+    _ = QApplication.instance() or QApplication([])
+    radar = NetworkRadarPage()
+    radar.resize(1100, 700)
+    radar.set_data([brave], [])
+    assert radar.view_stack.currentIndex() == 0
+    radar.flow_toggle_btn.setChecked(True)
+    assert radar.view_stack.currentIndex() == 1
+    assert len(radar.flow_map.canvas._snapshot.app_nodes) == 1
+    radar.grab()  # Exercises full QPainter paintEvent offscreen
+    radar.flow_toggle_btn.setChecked(False)
+    assert radar.view_stack.currentIndex() == 0

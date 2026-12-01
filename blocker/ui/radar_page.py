@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QTabBar,
     QTableWidget,
     QTableWidgetItem,
@@ -28,6 +29,7 @@ from blocker.models import (
     PrivilegeTier,
     format_bytes,
 )
+from blocker.ui.flow_canvas import FlowMapWidget
 from blocker.ui.widgets import MetricTile, PanelBox, qcolor_for_variant
 
 
@@ -82,6 +84,14 @@ class NetworkRadarPage(QWidget):
         self.ebpf_btn.clicked.connect(self.toggleEbpfRequested.emit)
         top_bar.addWidget(self.ebpf_btn)
 
+        self.flow_toggle_btn = QPushButton("✦ Visual Flow Map")
+        self.flow_toggle_btn.setCheckable(True)
+        self.flow_toggle_btn.setToolTip(
+            "Toggle optional live topology & packet-flow visualizer for active external and LAN connections"
+        )
+        self.flow_toggle_btn.toggled.connect(self._on_flow_view_toggled)
+        top_bar.addWidget(self.flow_toggle_btn)
+
         cut_btn = QPushButton("⊘ Cut Network (bwrap)")
         cut_btn.setToolTip("Save a Bubblewrap profile with --unshare-net for the selected application")
         cut_btn.clicked.connect(self._cut_selected_network)
@@ -93,8 +103,17 @@ class NetworkRadarPage(QWidget):
         top_bar.addWidget(open_btn)
         root.addLayout(top_bar)
 
+        self.view_stack = QStackedWidget(self)
+        root.addWidget(self.view_stack, stretch=1)
+
+        # Page 0: Standard Table + Endpoints Drawer
+        table_page = QWidget(self.view_stack)
+        tp_vbox = QVBoxLayout(table_page)
+        tp_vbox.setContentsMargins(0, 0, 0, 0)
+        tp_vbox.setSpacing(8)
+
         # Row 2: Filter Tabs
-        self.filter_tabs = QTabBar(self)
+        self.filter_tabs = QTabBar(table_page)
         self.filter_tabs.setExpanding(False)
         self.filter_tabs.setDrawBase(True)
         tabs = [
@@ -109,11 +128,11 @@ class NetworkRadarPage(QWidget):
             t_idx = self.filter_tabs.addTab(label)
             self.filter_tabs.setTabData(t_idx, key)
         self.filter_tabs.currentChanged.connect(self._on_tab_changed)
-        root.addWidget(self.filter_tabs)
+        tp_vbox.addWidget(self.filter_tabs)
 
         # Vertical splitter: Network Exposure Matrix + Live Endpoints Detail Drawer
-        splitter = QSplitter(Qt.Orientation.Vertical, self)
-        root.addWidget(splitter, stretch=1)
+        splitter = QSplitter(Qt.Orientation.Vertical, table_page)
+        tp_vbox.addWidget(splitter, stretch=1)
 
         # Network Exposure Matrix Table
         self.table = QTableWidget(0, 6, splitter)
@@ -178,6 +197,22 @@ class NetworkRadarPage(QWidget):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([470, 185])
 
+        self.view_stack.addWidget(table_page)
+
+        # Page 1: Optional Visual Flow Map
+        self.flow_map = FlowMapWidget(self.view_stack)
+        self.flow_map.inspectAppRequested.connect(self.inspectAppRequested.emit)
+        self.view_stack.addWidget(self.flow_map)
+
+    def _on_flow_view_toggled(self, active: bool) -> None:
+        self.flow_toggle_btn.setText("☰ Table View" if active else "✦ Visual Flow Map")
+        self.search_edit.setVisible(not active)
+        if active:
+            self.flow_map.set_data(self._apps, self._profiles_by_file)
+            self.view_stack.setCurrentIndex(1)
+        else:
+            self.view_stack.setCurrentIndex(0)
+
     def set_ebpf_state(self, running: bool, status_msg: str, tx_rate: float = 0.0, rx_rate: float = 0.0) -> None:
         self._ebpf_running = running
         self._ebpf_status = status_msg
@@ -226,6 +261,8 @@ class NetworkRadarPage(QWidget):
         )
 
         self._populate(restore_app_id=prev_id)
+        if self.view_stack.currentIndex() == 1:
+            self.flow_map.set_data(apps, self._profiles_by_file)
 
     def _is_app_confined(self, app: DesktopApp) -> bool:
         if app.is_bwrap_overridden or app.has_saved_bwrap:
@@ -442,17 +479,27 @@ class NetworkRadarPage(QWidget):
             self.ep_table.setItem(r, 4, QTableWidgetItem(ep.service_hint or "—"))
             self.ep_table.setItem(r, 5, QTableWidgetItem(str(ep.pid) if ep.pid else "—"))
 
-    def _inspect_selected(self) -> None:
+    def _selected_target_app(self) -> DesktopApp | None:
+        if self.view_stack.currentIndex() == 1:
+            aid = self.flow_map.selected_app_id
+            if aid:
+                return next((a for a in self._apps if a.app_id == aid), None)
+            return None
         row = self.table.currentRow()
         if 0 <= row < len(self._displayed_apps):
-            self.inspectAppRequested.emit(self._displayed_apps[row].app_id)
+            return self._displayed_apps[row]
+        return None
+
+    def _inspect_selected(self) -> None:
+        app = self._selected_target_app()
+        if app is not None:
+            self.inspectAppRequested.emit(app.app_id)
 
     def _cut_selected_network(self) -> None:
-        row = self.table.currentRow()
-        if not (0 <= row < len(self._displayed_apps)):
-            QMessageBox.information(self, "Select Application", "Select an application row first.")
+        app = self._selected_target_app()
+        if app is None:
+            QMessageBox.information(self, "Select Application", "Select an application first.")
             return
-        app = self._displayed_apps[row]
         prof = load_bwrap_profile(app)
         prof.share_net = False
         save_bwrap_profile(prof, title=f"Cut network in Bubblewrap for {app.name}")
