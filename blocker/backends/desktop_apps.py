@@ -13,12 +13,13 @@ from blocker.backends.net_intel import (
     scan_live_sockets_by_exe,
     update_observed_history,
 )
+from blocker.backends.portal_intel import match_portal_grants_for_app, scan_all_portal_grants
 from blocker.backends.priv_intel import (
     analyze_app_privilege,
     get_current_user_context,
     load_polkit_action_index,
 )
-from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwAppPreset
+from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, PortalGrantEntry, UfwAppPreset
 
 SYSTEM_APPS_DIRS = (
     Path("/usr/share/applications"),
@@ -133,6 +134,7 @@ def discover_desktop_apps(
     elf_cache: dict[str, tuple[list[str], bool]] = {}
     user_ctx = get_current_user_context()
     polkit_index = load_polkit_action_index()
+    all_portal_grants = scan_all_portal_grants()
 
     desktop_files: dict[str, Path] = {}
     for sdir in SYSTEM_APPS_DIRS:
@@ -233,6 +235,23 @@ def discover_desktop_apps(
             polkit_index=polkit_index,
             profiles_by_file=profiles_by_file,
         )
+        matched_portals = match_portal_grants_for_app(
+            app_id=app.app_id,
+            desktop_filename=app.desktop_filename,
+            binary_name=app.binary_name,
+            all_grants=all_portal_grants,
+        )
+        app.portal_grants = [
+            PortalGrantEntry(
+                table=g.table,
+                table_label=g.display_scope,
+                resource_id=g.resource_id,
+                app_id=g.app_id,
+                permissions=list(g.permissions),
+                sensitive=g.sensitive,
+            )
+            for g in matched_portals
+        ]
         apps.append(app)
 
     apps.sort(key=lambda a: a.name.lower())

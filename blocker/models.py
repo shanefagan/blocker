@@ -391,6 +391,18 @@ class AppPrivilegeReport:
 
 
 @dataclass
+class PortalGrantEntry:
+    """Persisted XDG Desktop Portal permission granted to an application."""
+
+    table: str
+    table_label: str
+    resource_id: str
+    app_id: str
+    permissions: list[str] = field(default_factory=list)
+    sensitive: bool = False
+
+
+@dataclass
 class DesktopApp:
     app_id: str
     desktop_filename: str
@@ -414,6 +426,7 @@ class DesktopApp:
     running_pids: list[tuple[int, str]] = field(default_factory=list)
     net_report: AppNetworkReport = field(default_factory=AppNetworkReport)
     priv_report: AppPrivilegeReport = field(default_factory=AppPrivilegeReport)
+    portal_grants: list[PortalGrantEntry] = field(default_factory=list)
 
 
 @dataclass

@@ -4,11 +4,16 @@ blocker \- application confinement, network radar, and firewall workbench
 .SH SYNOPSIS
 .B blocker
 .RB [ \-\-page
-.IR apps | radar | apparmor | ufw | history ]
+.IR apps | radar | apparmor | ufw | history | posture ]
 .br
 .B blocker
 .BR \-\-history " | " \-\-revert\-last " | " \-\-revert\-problematic " | " \-\-revert
 .I ID
+.br
+.B blocker
+.BI \-\-export\-rules " PATH"
+|
+.BI \-\-import\-rules " PATH"
 .br
 .B blocker
 .BR \-\-version " | " \-\-check\-install
@@ -57,6 +62,17 @@ Revert all active changes currently flagged as problematic.
 .TP
 .BI \-\-revert " ID"
 Revert a specific change ID from the database.
+.TP
+.BI \-\-export\-rules " PATH"
+Export personal Bubblewrap profiles, AppArmor local overrides, persistent mode flags,
+and UFW rules to a directory (for Git/cloud sync) or a single
+.I .json
+bundle file.
+.TP
+.BI \-\-import\-rules " PATH"
+Import a previously exported personal ruleset directory or
+.I .json
+bundle file.
 .TP
 .B \-\-version
 Print the version and exit.

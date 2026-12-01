@@ -37,10 +37,24 @@ from blocker.backends.net_intel import (
     read_elf_needed_libs,
 )
 from blocker.backends.polkit import ChangeQueue, collect_batch_warnings
+from blocker.backends.portal_intel import (
+    PortalGrant,
+    match_portal_grants_for_app,
+    parse_busctl_list_json,
+    parse_busctl_lookup_json,
+)
 from blocker.backends.priv_intel import (
     analyze_app_privilege,
     get_current_user_context,
     read_file_capabilities,
+)
+from blocker.backends.sync_bundle import (
+    RulesetBundle,
+    export_bundle_to_file,
+    load_bundle_from_file,
+    load_bundle_from_folder,
+    stage_and_apply_bundle,
+    sync_bundle_to_folder,
 )
 from blocker.backends.system_posture import (
     collect_system_posture,
@@ -854,3 +868,72 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     win.close()
     _ = app
     _ = load_all_profiles, load_ufw_state
+
+
+def test_xdg_portal_parsers_and_app_matching() -> None:
+    ids = parse_busctl_list_json('{"type":"as","data":[["camera","microphone"]]}')
+    assert ids == ["camera", "microphone"]
+
+    app_map = parse_busctl_lookup_json(
+        '{"type":"a{sas}v","data":[{"com.obsproject.Studio":["yes"]},{"type":"y","data":0}]}'
+    )
+    assert app_map == {"com.obsproject.Studio": ["yes"]}
+
+    grants = [
+        PortalGrant(
+            table="devices",
+            table_label="Hardware Devices",
+            resource_id="camera",
+            app_id="com.obsproject.Studio",
+            permissions=["yes"],
+            sensitive=True,
+        ),
+        PortalGrant(
+            table="screencast",
+            table_label="Screen Capture",
+            resource_id="tok123",
+            app_id="org.openrgb.OpenRGB",
+            permissions=["yes"],
+            sensitive=True,
+        ),
+    ]
+    matched = match_portal_grants_for_app("com.obsproject.Studio", "com.obsproject.Studio.desktop", "obs", grants)
+    assert len(matched) == 1
+    assert matched[0].resource_id == "camera"
+
+
+def test_sync_bundle_file_and_folder_roundtrip(tmp_path) -> None:
+    bundle = RulesetBundle(
+        hostname="test-workstation",
+        bwrap_profiles={"demo_app.json": '{"app_id": "demo_app", "share_net": false}\n'},
+        desktop_overrides=["demo_app.desktop"],
+        apparmor_flags_conf="btop enforce\n",
+        apparmor_local={"btop": "  owner @{HOME}/Projects/** r,\n"},
+        apparmor_custom={"my_tool": "# SPDX-License-Identifier: GPL-2.0-only\nprofile my_tool /usr/bin/my_tool {\n}\n"},
+        ufw_rules=[{"action": "allow", "direction": "in", "protocol": "udp", "dst_port": "53317", "app_name": ""}],
+    )
+
+    # Single-file roundtrip
+    json_path = tmp_path / "backup.blocker-bundle.json"
+    export_bundle_to_file(bundle, json_path)
+    loaded_file = load_bundle_from_file(json_path)
+    assert loaded_file.hostname == "test-workstation"
+    assert "demo_app.json" in loaded_file.bwrap_profiles
+    assert loaded_file.apparmor_local["btop"] == "  owner @{HOME}/Projects/** r,\n"
+
+    # Cloud sync folder roundtrip
+    sync_dir = tmp_path / "ProtonDrive" / "Blocker"
+    sync_bundle_to_folder(bundle, sync_dir)
+    assert (sync_dir / "manifest.json").is_file()
+    assert (sync_dir / "apparmor" / "local" / "btop").is_file()
+    loaded_dir = load_bundle_from_folder(sync_dir)
+    assert loaded_dir.apparmor_flags_conf == "btop enforce\n"
+    assert len(loaded_dir.ufw_rules) == 1
+
+    # Stage privileged diffs without touching real bwrap config dir
+    q = ChangeQueue(db=HistoryDB(tmp_path / "sync_hist.db"))
+    bw_n, priv_n, _notes = stage_and_apply_bundle(
+        loaded_dir, q, q.db, apply_bwrap=False, stage_apparmor=True, stage_ufw=False
+    )
+    assert bw_n == 0
+    assert priv_n >= 1

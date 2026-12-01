@@ -67,6 +67,52 @@ def _run_cli_revert(target: str) -> int:
     return 0 if ok else 1
 
 
+def _run_cli_export_rules(raw_target: str) -> int:
+    from blocker.backends.sync_bundle import (
+        collect_local_ruleset,
+        export_bundle_to_file,
+        sync_bundle_to_folder,
+    )
+
+    target = Path(raw_target).expanduser()
+    bundle = collect_local_ruleset()
+    if target.suffix.lower() == ".json":
+        export_bundle_to_file(bundle, target)
+    else:
+        sync_bundle_to_folder(bundle, target)
+    print(f"Exported {bundle.summary_counts()} to {target}")
+    return 0
+
+
+def _run_cli_import_rules(raw_source: str) -> int:
+    from blocker.backends.polkit import ChangeQueue
+    from blocker.backends.sync_bundle import (
+        load_bundle_from_file,
+        load_bundle_from_folder,
+        stage_and_apply_bundle,
+    )
+
+    src = Path(raw_source).expanduser()
+    try:
+        bundle = load_bundle_from_folder(src) if src.is_dir() else load_bundle_from_file(src)
+    except (OSError, ValueError, KeyError) as exc:
+        sys.stderr.write(f"Failed to load ruleset from {src}: {exc}\n")
+        return 1
+
+    db = HistoryDB()
+    queue = ChangeQueue(db=db)
+    bw_n, priv_n, notes = stage_and_apply_bundle(bundle, queue, db)
+    for n in notes:
+        print(n)
+    if priv_n > 0:
+        ok, msg, _ = queue.apply_via_pkexec()
+        stream = sys.stdout if ok else sys.stderr
+        stream.write(msg + "\n")
+        return 0 if ok else 1
+    _ = bw_n
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
     if "--version" in args:
@@ -76,6 +122,18 @@ def main(argv: list[str] | None = None) -> int:
         return selfcheck.check_install()
     if "--history" in args:
         return _run_cli_history()
+    if "--export-rules" in args:
+        idx = args.index("--export-rules") + 1
+        if idx >= len(args):
+            sys.stderr.write("blocker --export-rules requires a target folder or .json path\n")
+            return 2
+        return _run_cli_export_rules(args[idx])
+    if "--import-rules" in args:
+        idx = args.index("--import-rules") + 1
+        if idx >= len(args):
+            sys.stderr.write("blocker --import-rules requires a source folder or .json path\n")
+            return 2
+        return _run_cli_import_rules(args[idx])
     if "--revert-last" in args:
         return _run_cli_revert("last")
     if "--revert-problematic" in args:
@@ -103,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     if "--page" in args:
         idx_arg = args.index("--page") + 1
         if idx_arg < len(args):
-            page_map = {"apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4}
+            page_map = {"apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4, "posture": 5}
             if args[idx_arg] in page_map:
                 win.switch_to_page(page_map[args[idx_arg]])
     win.show()

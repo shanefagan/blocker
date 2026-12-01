@@ -41,8 +41,9 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
     6. **Optional Ephemeral eBPF Live Monitor**: Built-in, zero-dependency `SYS_bpf` monitor (`raw_tp/sock_send_length` and `raw_tp/sock_recv_length`) that runs **only while Blocker is open and opted-in**. Tracks real-time per-executable IPv4/IPv6 TX/RX throughput, catches short-lived network bursts, and automatically detaches its kernel tracepoints the instant you stop it or close the window.
   - Highlights **Unconfined Network Apps** so you can spot network-facing binaries running without container or MAC isolation and cut their network access (`bwrap --unshare-net` or AppArmor `deny network`) in one click.
 
-- **Root vs. User-Level & Group Permissions Inspector**
+- **Root vs. User-Level, Group & XDG Portal Permissions Inspector**
   - Classifies every desktop app by execution privilege: **Root-level** (`pkexec`/`sudo`/setuid-root/UID 0), **Elevated** (Linux `security.capability` file capabilities, setgid, or Polkit root helper policies), or **User-level** with its full list of inherited host supplementary groups (`wheel`, `sys`, `storage`, `i2c`, `uucp`, `plugdev`, `rfkill`, `network`, `video`, `render`, etc.).
+  - **XDG Desktop Portal Store**: Inspects and revokes persisted Wayland/freedesktop portal permissions (`ScreenCast`, `Camera`, `Microphone`, `Remote Desktop`, `Background`, `Global Shortcuts`, etc.) directly over session D-Bus.
   - Lets you strip host groups and file capabilities in one click via Bubblewrap `--unshare-user` (**🔒 Harden Access**).
 
 - **Bubblewrap (`bwrap`) Container Workbench (Unprivileged)**
@@ -92,13 +93,36 @@ just check        # ruff lint + format check, bandit security scan, pytest, --ch
 ## CLI Reference
 
 ```bash
-blocker                      # launch the Qt6 workbench GUI
-blocker --history            # list recent SQLite-recorded security changes
-blocker --revert-last        # revert the most recent active change
-blocker --revert-problematic # revert all changes flagged as problematic
-blocker --revert <ID>        # revert a specific change by ID
-blocker --check-install      # verify imports and offscreen Qt6 initialization
-blocker --version            # print installed version
+blocker                             # launch the Qt6 workbench GUI
+blocker --history                   # list recent SQLite-recorded security changes
+blocker --revert-last               # revert the most recent active change
+blocker --revert-problematic        # revert all changes flagged as problematic
+blocker --revert <ID>               # revert a specific change by ID
+blocker --export-rules <dir|.json>  # export personal bwrap, AppArmor & UFW ruleset
+blocker --import-rules <dir|.json>  # restore/sync a personal ruleset onto this machine
+blocker --check-install             # verify imports and offscreen Qt6 initialization
+blocker --version                   # print installed version
+```
+
+## Backing Up & Syncing Your Personal Ruleset
+
+All of Blocker's rules live in standard, plain-text files that you can version in a private Git repo or sync via Proton Drive, Google Drive, iCloud/rclone, Nextcloud, or Syncthing:
+
+- **Bubblewrap profiles**: `~/.config/blocker/bwrap/*.json` (and `~/.local/share/applications/*.desktop` for launcher overrides)
+- **AppArmor local overrides**: `/etc/apparmor.d/local/*`
+- **AppArmor persistent modes (`aa-install`)**: `/etc/apparmor/flags.d/99-blocker.conf`
+- **UFW host rules**: `/etc/ufw/user.rules` and `/etc/ufw/user6.rules`
+- **Change history & rollback DB**: `~/.local/share/blocker/history.db`
+
+To snapshot or restore all personal rules into a single synced folder (or `.json` file) from the terminal:
+
+```bash
+# Export diffable per-layer files into a private repo or synced drive folder:
+blocker --export-rules ~/Sync/blocker-rules
+
+# Or export/import a single portable JSON file:
+blocker --export-rules ~/blocker-backup.json
+blocker --import-rules ~/blocker-backup.json
 ```
 
 ## Packaging & Releases

@@ -28,7 +28,9 @@ def check_install() -> int:
             history_db,
             net_intel,
             polkit,
+            portal_intel,
             priv_intel,
+            sync_bundle,
             system_posture,
             ufw,
         )
@@ -45,8 +47,10 @@ def check_install() -> int:
             history_db,
             net_intel,
             polkit,
+            portal_intel,
             priv_intel,
             privileged_apply,
+            sync_bundle,
             system_posture,
             ufw,
         )

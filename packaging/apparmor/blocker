@@ -79,14 +79,12 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /sys/block/ r,
   /sys/block/dm-*/dm/uuid r,
 
-  # Blocker's own user config, SQLite WAL history, desktop overrides, and Qt theme reads
-  owner @{HOME}/.config/blocker/{,**} rwk,
-  owner @{HOME}/.local/share/blocker/{,**} rwk,
-  owner @{HOME}/.local/share/applications/{,**} rwk,
-  owner @{HOME}/.local/share/icons/{,**} r,
-  owner @{HOME}/.local/share/color-schemes/{,**} r,
-  owner @{HOME}/.config/{kdeglobals,kdedefaults/**,Trolltech.conf,gtk-3.0/**,gtk-4.0/**,qt6ct/**,Kvantum/**,fontconfig/**} r,
-  owner @{HOME}/.cache/{,**} rwk,
+  # Blocker's own user config, SQLite WAL history, desktop overrides, and user-chosen sync/backup folders
+  # (Note: sensitive credential & wallet dirs above remain strictly blocked by 'audit deny')
+  owner @{HOME}/ r,
+  owner @{HOME}/** rwk,
+  owner /run/media/*/{,**} rwk,
+  owner /mnt/{,**} rwk,
   owner /tmp/{,**} rwk,
   owner @{run}/user/@{uid}/{,**} rwk,
 
@@ -94,6 +92,7 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/apparmor_parser ix,
   /usr/bin/aa-enabled ix,
   /usr/bin/aa-install r,
+  /usr/bin/busctl ix,
   /usr/bin/pacman ix,
   /usr/bin/systemctl ix,
   /usr/bin/journalctl ix,

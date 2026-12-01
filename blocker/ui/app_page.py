@@ -46,6 +46,7 @@ from blocker.backends.bwrap import (
 )
 from blocker.backends.history_db import ChangeRecord, HistoryDB
 from blocker.backends.polkit import ChangeQueue
+from blocker.backends.portal_intel import revoke_portal_grant
 from blocker.backends.ufw import build_ufw_add_argv
 from blocker.models import (
     AppArmorMode,
@@ -529,9 +530,38 @@ class ApplicationsPage(QWidget):
             "Apps with root escalation, file capabilities, or sensitive groups warrant stronger containerization",
         )
         self.priv_reasons_list = QListWidget()
-        self.priv_reasons_list.setMaximumHeight(115)
+        self.priv_reasons_list.setMaximumHeight(100)
         top_panel.body_layout.addWidget(self.priv_reasons_list)
         vbox.addWidget(top_panel)
+
+        portal_panel = PanelBox(
+            "XDG Desktop Portal Permissions (Wayland / Session Store)",
+            "Persisted ScreenCast, Camera, Microphone, Remote Desktop, and Background grants",
+        )
+        self.portal_table = QTableWidget(0, 3)
+        self.portal_table.setHorizontalHeaderLabels(["Portal Scope", "App ID", "Granted Permission"])
+        self.portal_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.portal_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.portal_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.portal_table.setAlternatingRowColors(True)
+        self.portal_table.verticalHeader().setVisible(False)
+        self.portal_table.setMaximumHeight(130)
+        phdr = self.portal_table.horizontalHeader()
+        phdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        phdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        phdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        portal_panel.body_layout.addWidget(self.portal_table)
+
+        p_btn_row = QHBoxLayout()
+        self.portal_hint_lbl = QLabel("No persisted XDG Desktop Portal permissions recorded for this app.")
+        self.portal_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
+        p_btn_row.addWidget(self.portal_hint_lbl, stretch=1)
+        self.revoke_portal_btn = QPushButton("Revoke Selected Portal Grant")
+        self.revoke_portal_btn.clicked.connect(self._revoke_selected_portal)
+        self.revoke_portal_btn.setEnabled(False)
+        p_btn_row.addWidget(self.revoke_portal_btn)
+        portal_panel.body_layout.addLayout(p_btn_row)
+        vbox.addWidget(portal_panel)
 
         grp_panel = PanelBox(
             "Inherited User Account & Supplementary Groups",
@@ -550,7 +580,7 @@ class ApplicationsPage(QWidget):
         grp_panel.body_layout.addWidget(self.grp_table, stretch=1)
         vbox.addWidget(grp_panel, stretch=1)
 
-        self.detail_tabs.addTab(tab, "Privilege && Groups")
+        self.detail_tabs.addTab(tab, "Privilege, Groups && Portals")
 
     # ------------------------------------------------------------------
     # Tab 4: Network & UFW Port Presets
@@ -947,6 +977,53 @@ class ApplicationsPage(QWidget):
             st_item = QTableWidgetItem(st_txt)
             st_item.setForeground(qcolor_for_variant(st_var))
             self.grp_table.setItem(row, 2, st_item)
+
+        # Populate XDG Desktop Portal Grants
+        self.portal_table.setRowCount(0)
+        for pg in app.portal_grants:
+            prow = self.portal_table.rowCount()
+            self.portal_table.insertRow(prow)
+            sc_item = QTableWidgetItem(pg.table_label)
+            if pg.sensitive:
+                sc_item.setFont(bold)
+            self.portal_table.setItem(prow, 0, sc_item)
+            self.portal_table.setItem(prow, 1, QTableWidgetItem(pg.app_id))
+            perm_str = ", ".join(pg.permissions) if pg.permissions else "yes"
+            p_item = QTableWidgetItem(perm_str)
+            p_item.setForeground(qcolor_for_variant("amber" if pg.sensitive else "blue"))
+            self.portal_table.setItem(prow, 2, p_item)
+
+        has_portals = len(app.portal_grants) > 0
+        self.revoke_portal_btn.setEnabled(has_portals)
+        if has_portals:
+            self.portal_table.selectRow(0)
+            self.portal_hint_lbl.setText(
+                f"{len(app.portal_grants)} persisted XDG Portal grant(s) — revoking forces re-prompt on next access."
+            )
+        else:
+            self.portal_hint_lbl.setText("No persisted XDG Desktop Portal permissions recorded for this app.")
+
+    def _revoke_selected_portal(self) -> None:
+        if self._current_app is None:
+            return
+        row = self.portal_table.currentRow()
+        if not (0 <= row < len(self._current_app.portal_grants)):
+            return
+        pg = self._current_app.portal_grants[row]
+        ans = QMessageBox.question(
+            self,
+            "Revoke XDG Portal Permission?",
+            f"Revoke '{pg.table_label}' permission for {pg.app_id}?\n\n"
+            "The app will have to ask for user permission again via the desktop portal.",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        ok, msg = revoke_portal_grant(pg.table, pg.resource_id, pg.app_id)
+        if ok:
+            self.refreshRequested.emit()
+            QMessageBox.information(self, "Portal Permission Revoked", msg)
+        else:
+            QMessageBox.warning(self, "Revoke Failed", msg)
 
     def _refresh_app_problem_banner(self, app: DesktopApp) -> None:
         subjects = {app.app_id, app.binary_name, *app.matched_apparmor}
