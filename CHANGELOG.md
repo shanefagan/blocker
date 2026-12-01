@@ -4,6 +4,21 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-01
+
+### Added
+- **Interactive AppArmor Denial & Complaint Log Tuner**: Parses `journalctl` `apparmor="DENIED"` / `"ALLOWED"` events into deduplicated AppArmor rules (normalized with `@{HOME}`, `@{run}/user/@{uid}`, `@{PROC}/@{pid}`, capabilities, and network sockets) with sensitive-path warnings (`~/.ssh`, `~/.gnupg`, keyrings, KWallet) and one-click **+ Allow Selected Rule in `local/`** directly inside the AppArmor editor, plus a **Has Recent Denials / Complaints** filter.
+- **Login Autostart & `systemd --user` Background Helper Inspector**: Scans `~/.config/autostart/`, `/etc/xdg/autostart/`, and enabled `systemd --user` units, flags background helpers that bypass Bubblewrap `.desktop` launcher overrides, lets you toggle user login autostart directly, and adds a **Has Autostart / Background Helper** filter in Applications.
+- **XDG Desktop Portal Permission Store**: Inspects and revokes persisted Wayland/freedesktop portal permissions (`ScreenCast`, `Camera`, `Microphone`, `Remote Desktop`, `Background`, `Global Shortcuts`, etc.) over session D-Bus in **Privilege, Groups & Portals**.
+- **Headless CLI Ruleset Export & Import**: Added `blocker --export-rules <file-or-dir>` and `blocker --import-rules <file-or-dir>` for backing up or syncing Bubblewrap profiles, `/etc/apparmor/flags.d/99-blocker.conf`, `/etc/apparmor.d/local/*`, custom AppArmor profiles, and UFW rules via Git or cloud folders.
+- **Kernel Security & Rejected Module Audit**: Added a `journalctl -k -b` audit check to **System Security Posture** surfacing Kernel Lockdown denials and unsigned/DKMS module rejections (e.g. `evdi`) with per-kernel `module_blacklist=<mod>` guidance, while gracefully handling `dmesg_restrict=1`.
+
+### Fixed
+- **Complain → Enforce 7-Day Soak & Observed-Run Guard**: `enforce_advisor.py` now requires a Complain-mode profile to have soaked for at least 7 days (file `mtime`) AND to have been observed running within the last 7 days (`~/.local/share/blocker/profile_seen.json`) with 0 `ALLOWED` complaints before recommending promotion to Enforce.
+- **Orphaned & KDE-Hidden `.desktop` Entries**: Skips stale `.desktop` launchers whose `TryExec=`/`Exec=` binary no longer exists on disk and honors KDE Menu Editor (`~/.config/menus/applications-kmenuedit.menu`) `.hidden` exclusions.
+- **Security Hardening Pass**: Closed `ufw --force reset` allowlist bypass in `privileged_apply.py`, protected `/etc/apparmor.d/{abstractions,tunables,abi,cache,.blocker-backups}` from overwrites, added symlink-safe `O_CREAT|O_EXCL|O_NOFOLLOW` atomic writes, `bwrap` `app_id` traversal validation + `0700` dirs, `CustomAppArmorPath` sanitization, shell heredoc delimiter rotation, and KWallet/keyring/PKI `audit deny` rules in Blocker's own AppArmor profile.
+- **AppArmor LSM Detection & Clean Shutdown**: Fixed `AppArmor: Off` false negative under Blocker's own Enforce profile by reading `/sys/module/apparmor/parameters/enabled` and `/sys/kernel/security/lsm` first, and cancelled startup `QTimer` on close to prevent late `_StateRefreshWorker` thread races.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

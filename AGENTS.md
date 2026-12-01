@@ -17,15 +17,19 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 - `blocker/models.py` — Shared dataclasses and enums (`AppArmorProfile`, `BwrapProfile`, `UfwState`, `DesktopApp`, `AppNetworkReport`, `AppPrivilegeReport`, `PrivilegedAction`).
 - `blocker/backends/` — Pure Python system backends (no Qt widget imports):
   - `apparmor.py` — Profile parser, header/license preservation, `audit deny` serializer, `aa-install` `flags.d` writer, unprivileged `apparmor_parser -S -K` validator.
+  - `autostart_intel.py` — `~/.config/autostart/`, `/etc/xdg/autostart/`, and `systemd --user` background helper scanner & toggle.
   - `bwrap.py` — Bubblewrap argv builder, profile persistence, `.desktop` override generator.
-  - `desktop_apps.py` — `.desktop` scanner joining AppArmor, UFW, Bubblewrap, network, and privilege telemetry.
+  - `desktop_apps.py` — `.desktop` scanner joining AppArmor, UFW, Bubblewrap, network, privilege, portal, and autostart telemetry.
   - `ebpf_client.py` — Qt/subprocess client for `blocker/helper/ebpf_monitor.py`.
-  - `enforce_advisor.py` — `journalctl` scanner identifying quiet Complain-mode profiles ready for Enforce.
+  - `enforce_advisor.py` — `journalctl` + 7-day soak + observed-run (`profile_seen.json`) evaluator for Complain → Enforce promotion.
   - `history_db.py` — SQLite WAL ledger, inverse action generator, incident detector, and rollback executor.
+  - `log_tuner.py` — `journalctl` `apparmor="DENIED"/"ALLOWED"` parser generating deduplicated `local/` allow rule suggestions.
   - `net_intel.py` — `/proc/net` socket mapper, ELF `DT_NEEDED` reader, and network exposure classifier.
   - `polkit.py` — `ChangeQueue`, unified diff formatter, shell exporter, and thread-safe `pkexec` runner.
+  - `portal_intel.py` — Session D-Bus XDG Desktop Portal Permission Store inspector & revocation client.
   - `priv_intel.py` — Pure-Python `security.capability` xattr decoder, Polkit XML scanner, and host group classifier.
-  - `system_posture.py` — Unprivileged UEFI Secure Boot, TPM 2.0, Kernel Lockdown, IOMMU, LUKS, LSM, sysctl, and CPU mitigation scanner.
+  - `sync_bundle.py` — Portable JSON/folder ruleset backup & import engine (`--export-rules`, `--import-rules`).
+  - `system_posture.py` — Unprivileged UEFI Secure Boot, TPM 2.0, Kernel Lockdown, IOMMU, LUKS, LSM, sysctl, kernel security audit, and CPU mitigation scanner.
   - `ufw.py` — Unprivileged `/etc/ufw/` parser and `ufw` command builder.
 - `blocker/helper/` — Privileged helpers invoked via `pkexec`:
   - `privileged_apply.py` — Strict allowlisted executor for `/etc/apparmor.d/*`, `/etc/apparmor/flags.d/99-blocker.conf`, `apparmor_parser`, `ufw`, `systemctl`, and `pacman -S apparmor.d`.

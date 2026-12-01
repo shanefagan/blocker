@@ -44,6 +44,7 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
 - **Root vs. User-Level, Group & XDG Portal Permissions Inspector**
   - Classifies every desktop app by execution privilege: **Root-level** (`pkexec`/`sudo`/setuid-root/UID 0), **Elevated** (Linux `security.capability` file capabilities, setgid, or Polkit root helper policies), or **User-level** with its full list of inherited host supplementary groups (`wheel`, `sys`, `storage`, `i2c`, `uucp`, `plugdev`, `rfkill`, `network`, `video`, `render`, etc.).
   - **XDG Desktop Portal Store**: Inspects and revokes persisted Wayland/freedesktop portal permissions (`ScreenCast`, `Camera`, `Microphone`, `Remote Desktop`, `Background`, `Global Shortcuts`, etc.) directly over session D-Bus.
+  - **Login Autostart & `systemd --user` Background Helpers**: Detects `~/.config/autostart/`, `/etc/xdg/autostart/`, and enabled `systemd --user` services that start at login outside `.desktop` launcher overrides, with one-click user autostart toggling.
   - Lets you strip host groups and file capabilities in one click via Bubblewrap `--unshare-user` (**🔒 Harden Access**).
 
 - **Bubblewrap (`bwrap`) Container Workbench (Unprivileged)**
@@ -55,7 +56,8 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
   - Preserves original upstream Copyright & `GPL-2.0-only` license headers verbatim whenever upgrading or modifying profiles.
   - Persists per-profile mode choices in `/etc/apparmor/flags.d/99-blocker.conf` so `apparmor.d-tools`'s `aa-install` pacman hook preserves Enforce/Complain settings across package updates and reboots.
   - Detects missing `apparmor.d` shared abstractions and lets you install `apparmor.d` from the repo, disable orphaned profiles, or explicitly apply a Blocker template.
-  - **Complain → Enforce Promotion & Logged Denials**: Scans `journalctl` for quiet Complain-mode profiles (0 `ALLOWED` complaints in 7 days) and offers one-click promotion to **Enforce (Block + Audit Log)**. Emits `audit deny` by default so blocked attempts are logged to `journalctl` and surfaced in History & Rollback.
+  - **Interactive Denial & Complaint Log Tuner**: Parses recent `journalctl` `apparmor="DENIED"` / `"ALLOWED"` events into ready-to-use `local/` allow rules (normalizing `@{HOME}`, `@{run}/user/@{uid}`, capabilities, and sockets, with warnings on sensitive paths like `~/.ssh` or keyrings) so you can tune profiles in one click.
+  - **Complain → Enforce Promotion & Logged Denials**: Tracks profile soak time and observed runs (`profile_seen.json`) alongside `journalctl` `ALLOWED` events, recommending promotion to **Enforce (Block + Audit Log)** only after a profile has soaked ≥ 7 days and been observed running quietly. Emits `audit deny` by default so blocked attempts are logged to `journalctl` and surfaced in History & Rollback.
   - Pre-validates all staged edits in memory via `apparmor_parser -S -K` before prompting for Polkit authentication.
   - **Self-Confined**: Ships its own AppArmor Enforce profile (`/etc/apparmor.d/blocker`) that blocks IP/raw networking and protects `~/.ssh`, `~/.gnupg`, `~/.aws`, and `~/.kube`.
 
@@ -63,7 +65,7 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
   - Reads `/etc/ufw/ufw.conf`, `/etc/default/ufw`, `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` (decoding hex comments and `%20` app names), and `/etc/ufw/applications.d/` presets directly without root.
 
 - **System Security Posture (UEFI, TPM 2.0, Lockdown & Kernel Hardening)**
-  - Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, Yama `ptrace_scope`, unprivileged eBPF/userns, ASLR, `kptr_restrict`/`dmesg_restrict`, and CPU speculative mitigations — highlighting platform/anti-cheat (`[EAC/Platform]`) prerequisites with Arch/CachyOS guidance and one-click report copying.
+  - Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, Yama `ptrace_scope`, unprivileged eBPF/userns, ASLR, `kptr_restrict`/`dmesg_restrict`, kernel security & rejected unsigned module audit, and CPU speculative mitigations — highlighting platform/anti-cheat (`[EAC/Platform]`) prerequisites with Arch/CachyOS guidance and one-click report copying.
 
 - **SQLite Change History, Issue Detection & One-Click Rollback**
   - Every Bubblewrap, AppArmor, and UFW change is stored over time in `~/.local/share/blocker/history.db` (SQLite WAL, `0600`) together with full pre-change file snapshots and inverse firewall commands.

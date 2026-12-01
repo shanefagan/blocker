@@ -1,3 +1,11 @@
+blocker (0.3.0-1) unstable; urgency=medium
+
+  * Add AppArmor log tuner, autostart/systemd-user inspector, XDG Portal
+    store, CLI ruleset export/import, 7-day Enforce soak advisor, and
+    kernel security audit
+
+ -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 16:57:39 +0000
+
 blocker (0.2.0-1) unstable; urgency=medium
 
   * Add System Security Posture view and native QTabBar filter tabs
