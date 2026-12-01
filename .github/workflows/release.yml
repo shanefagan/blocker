@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+#
+# Runs only on version tag pushes (vX.Y.Z): reuses ci.yml to test and build
+# the .deb, .rpm, and Arch packages, then publishes them as a GitHub Release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install just
+        run: sudo apt-get update && sudo apt-get install -y just
+      - name: Tag matches the version in pyproject.toml
+        run: just check-tag "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force --depth=1 origin "+refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag --list "$GITHUB_REF_NAME" --format='%(contents:subject)%0a%0a%(contents:body)' > notes.md
+          if grep -q -- '-----BEGIN .* SIGNATURE-----' notes.md; then
+            echo "::error::the tag message contains an old signature; re-tag with the notes from a file (git tag -s -f -F notes.md $GITHUB_REF_NAME)"
+            exit 1
+          fi
+          mkdir release
+          find artifacts -type f -exec mv -t release/ {} +
+          (cd release && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Blocker ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag release/*
