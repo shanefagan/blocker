@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-01
+
+### Fixed
+- **Blocker Self-Confinement AppArmor Profile (`/etc/apparmor.d/blocker`)**: Added `ptrace (read),` (strictly read-only `PTRACE_MODE_READ` for `/proc/<pid>/{exe,fd}`), `@{PROC}/[0-9]*/attr/{,apparmor/}current r,`, and replaced `audit deny network raw,` with `audit deny network packet,` + `network netlink raw,` so live `/proc/net` endpoints, running PIDs, and `ss -x` Wayland/XWayland detection work while Blocker itself is confined in Enforce mode.
+
 ## [0.4.1] - 2026-12-01
 
 ### Fixed
