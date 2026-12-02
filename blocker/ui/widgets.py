@@ -48,6 +48,8 @@ class StatusBadge(QLabel):
         super().__init__(text, parent)
         self._variant = variant
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setContentsMargins(8, 2, 8, 2)
+        self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         f = self.font()
         f.setPointSize(max(8, f.pointSize() - 1))
         f.setWeight(QFont.Weight.DemiBold)
@@ -58,11 +60,12 @@ class StatusBadge(QLabel):
         self.setText(text)
         self._variant = variant
         self._apply_style()
+        self.updateGeometry()
 
     def _apply_style(self) -> None:
         dbg, dfg, lbg, lfg = BADGE_COLORS.get(self._variant, BADGE_COLORS["gray"])
         bg, fg = (dbg, dfg) if is_dark_mode() else (lbg, lfg)
-        self.setStyleSheet(f"QLabel {{ background-color: {bg}; color: {fg}; border-radius: 5px; padding: 2px 7px; }}")
+        self.setStyleSheet(f"QLabel {{ background-color: {bg}; color: {fg}; border-radius: 5px; }}")
 
 
 class MetricTile(QFrame):

@@ -4,18 +4,23 @@ Application confinement, network exposure radar, and firewall workbench for Linu
 
 ## Screenshots
 
-### Applications Workbench & Privilege Inspector
-Inspect every native app's privilege tier (`Root`, `File Caps`, `Polkit`, inherited host groups), network exposure, and confinement posture — with sortable columns, Bubblewrap sandboxing, and one-click hardening:
+### Applications Workbench, Portals & Privilege Inspector
+Inspect every native app's privilege tier (`Root`, `File Caps`, `Polkit`, inherited host groups), Wayland vs. XWayland session protocol, login autostart / `systemd --user` helpers, XDG Desktop Portal grants, network exposure, and confinement posture — with sortable columns, Bubblewrap quick-harden presets, and one-click hardening:
 
 ![Blocker Applications Workbench](docs/screenshots/applications-workbench.png)
 
-### Network Radar & Optional Ephemeral eBPF Monitor
-Spot live sockets, listening ports, and network-capable binaries across `/proc/net`, ELF `DT_NEEDED` libraries, desktop metadata, and the opt-in `SYS_bpf` live monitor:
+### Network Radar, Live Endpoints & Optional Ephemeral eBPF Monitor
+Spot live remote `IP:port` endpoints, listening ports, and network-capable binaries across `/proc/net`, ELF `DT_NEEDED` libraries, desktop metadata, and the opt-in `SYS_bpf` live monitor:
 
 ![Blocker Network Radar](docs/screenshots/network-radar.png)
 
-### AppArmor 4.x Policy & Local Overrides
-Manage enforcement modes (`Enforce`, `Complain`, `Unconfined Stub`, `Disabled`) with `apparmor.d` provenance, `aa-install` persistence, `audit deny` logging, and unprivileged `apparmor_parser` pre-validation:
+### Optional Visual Flow Map (`✦ Visual Flow Map`)
+Toggle an interactive, zero-idle-cost `QPainter` topology canvas (`LAN Peers & Listening Ports` ← `HOST` → `External WAN & DNS`) with offline ARP enrichment, animated packet flows, and amber highlights on unconfined WAN connections:
+
+![Blocker Visual Flow Map](docs/screenshots/visual-flow-map.png)
+
+### AppArmor 4.x Policy, Log Tuner & Local Overrides
+Manage enforcement modes (`Enforce`, `Complain`, `Unconfined Stub`, `Disabled`) with `apparmor.d` provenance, `aa-install` persistence, interactive `journalctl` denial/complaint tuning (`+ Allow Selected Rule in local/`), 7-day Complain soak advisor, and unprivileged `apparmor_parser` pre-validation:
 
 ![Blocker AppArmor Policies](docs/screenshots/apparmor-policies.png)
 
@@ -24,8 +29,8 @@ Every change is stored with full before/after unified diffs and inverse actions 
 
 ![Blocker History & Rollback](docs/screenshots/history-rollback.png)
 
-### System Security Posture (Secure Boot, TPM 2.0, Lockdown & Kernel Hardening)
-Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, hardening sysctls, and CPU mitigations:
+### System Security Posture (Secure Boot, TPM 2.0, Lockdown & Kernel Audit)
+Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, hardening sysctls, kernel security / unsigned module audit, and CPU mitigations:
 
 ![Blocker System Posture](docs/screenshots/system-posture.png)
 
@@ -137,7 +142,7 @@ blocker --import-rules ~/blocker-backup.json
 - **Fedora**: `just rpm` -> `target/rpm/RPMS/noarch/blocker-*.rpm`
 - **Bump version across all specs, changelogs & man pages**:
   ```bash
-  just bump 0.2.0 "Summary of changes"
+  just bump 0.5.0 "Summary of changes"
   ```
 
 ## Documentation & Community

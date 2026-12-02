@@ -76,6 +76,10 @@ class NetworkRadarPage(QWidget):
         self.search_edit.textChanged.connect(self._populate)
         top_bar.addWidget(self.search_edit, stretch=1)
 
+        self.flow_spacer = QWidget()
+        self.flow_spacer.setVisible(False)
+        top_bar.addWidget(self.flow_spacer, stretch=1)
+
         self.ebpf_btn = QPushButton("▶ Start eBPF Monitor")
         self.ebpf_btn.setToolTip(
             "Attach ephemeral kernel socket tracepoints (sock_send_length / sock_recv_length) "
@@ -207,6 +211,7 @@ class NetworkRadarPage(QWidget):
     def _on_flow_view_toggled(self, active: bool) -> None:
         self.flow_toggle_btn.setText("☰ Table View" if active else "✦ Visual Flow Map")
         self.search_edit.setVisible(not active)
+        self.flow_spacer.setVisible(active)
         if active:
             self.flow_map.set_data(self._apps, self._profiles_by_file)
             self.view_stack.setCurrentIndex(1)

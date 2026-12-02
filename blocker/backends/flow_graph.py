@@ -118,6 +118,17 @@ def read_arp_cache(arp_path: Path = Path("/proc/net/arp")) -> dict[str, tuple[st
     return out
 
 
+_LAN_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
 def classify_ip_scope(addr: str) -> str:
     """Return 'loopback', 'multicast', 'lan', or 'wan' for an IP string."""
     if not addr or addr == "*":
@@ -128,7 +139,7 @@ def classify_ip_scope(addr: str) -> str:
             return "loopback"
         if ip.is_multicast:
             return "multicast"
-        if ip.is_private or ip.is_link_local:
+        if any(ip in net for net in _LAN_NETS):
             return "lan"
         return "wan"
     return "wan"

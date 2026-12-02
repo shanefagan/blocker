@@ -6,15 +6,15 @@ from pathlib import Path
 
 
 def _read_version() -> str:
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    if pyproject.is_file():
+        m = re.search(r'^version = "([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
+        if m:
+            return m.group(1)
     try:
         return version("blocker")
     except PackageNotFoundError:
-        pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
-        if pyproject.is_file():
-            m = re.search(r'^version = "([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
-            if m:
-                return m.group(1)
-        return "0.1.0"
+        return "0.5.0"
 
 
 __version__ = _read_version()

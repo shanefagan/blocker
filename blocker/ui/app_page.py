@@ -179,18 +179,6 @@ class ApplicationsPage(QWidget):
         self.app_name_lbl.setFont(nf)
         title_row.addWidget(self.app_name_lbl)
 
-        self.priv_badge = StatusBadge("User", "blue")
-        title_row.addWidget(self.priv_badge)
-
-        self.net_badge = StatusBadge("Local", "gray")
-        title_row.addWidget(self.net_badge)
-
-        self.aa_badge = StatusBadge("No AppArmor", "gray")
-        title_row.addWidget(self.aa_badge)
-
-        self.bwrap_badge = StatusBadge("bwrap Off", "gray")
-        title_row.addWidget(self.bwrap_badge)
-
         self.run_badge = StatusBadge("", "green")
         self.run_badge.setVisible(False)
         title_row.addWidget(self.run_badge)
@@ -200,6 +188,22 @@ class ApplicationsPage(QWidget):
         title_row.addWidget(self.display_badge)
         title_row.addStretch(1)
         title_col.addLayout(title_row)
+
+        badge_row = QHBoxLayout()
+        badge_row.setSpacing(6)
+        self.priv_badge = StatusBadge("User", "blue")
+        badge_row.addWidget(self.priv_badge)
+
+        self.net_badge = StatusBadge("Local", "gray")
+        badge_row.addWidget(self.net_badge)
+
+        self.aa_badge = StatusBadge("No AppArmor", "gray")
+        badge_row.addWidget(self.aa_badge)
+
+        self.bwrap_badge = StatusBadge("bwrap Off", "gray")
+        badge_row.addWidget(self.bwrap_badge)
+        badge_row.addStretch(1)
+        title_col.addLayout(badge_row)
 
         self.app_sub_lbl = QLabel("")
         self.app_sub_lbl.setWordWrap(True)
@@ -281,8 +285,8 @@ class ApplicationsPage(QWidget):
         splitter.addWidget(left)
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 6)
-        splitter.setSizes([360, 820])
+        splitter.setStretchFactor(1, 5)
+        splitter.setSizes([410, 790])
 
     # ------------------------------------------------------------------
     # Tab 1: Bubblewrap Container Workbench (2-Column Grid)
@@ -883,7 +887,7 @@ class ApplicationsPage(QWidget):
             # Column 2: Network Exposure Flag
             nr = app.net_report
             net_map = {
-                NetExposure.LIVE: (f"● {nr.badge_text}", "teal"),
+                NetExposure.LIVE: ("● Live", "teal"),
                 NetExposure.KNOWN: ("◉ Net", "blue"),
                 NetExposure.BLOCKED: ("⊘ Cut", "red"),
                 NetExposure.LOCAL: ("○ —", "gray"),
@@ -954,7 +958,12 @@ class ApplicationsPage(QWidget):
         if pr.tier == PrivilegeTier.ROOT:
             self.priv_badge.set_badge("Root Level", "red")
         elif pr.tier == PrivilegeTier.ELEVATED:
-            lbl = f"Caps: {', '.join(pr.file_caps[:2])}" if pr.file_caps else "Polkit Root Helper"
+            if pr.file_caps:
+                first_cap = pr.file_caps[0].removeprefix("cap_")
+                extra_caps = f" +{len(pr.file_caps) - 1}" if len(pr.file_caps) > 1 else ""
+                lbl = f"Caps: {first_cap}{extra_caps}"
+            else:
+                lbl = "Polkit Root Helper"
             self.priv_badge.set_badge(lbl, "amber")
         elif pr.groups_isolated_by_bwrap:
             self.priv_badge.set_badge(f"User: {pr.run_user} (Groups Stripped)", "green")
@@ -1280,7 +1289,7 @@ class ApplicationsPage(QWidget):
         self._current_bwrap = prof
         self._apply_bwrap_model_to_widgets(prof)
         self._update_bwrap_preview()
-        self.tabs.setCurrentIndex(0)
+        self.detail_tabs.setCurrentIndex(0)
         self.refreshRequested.emit()
         QMessageBox.information(
             self,

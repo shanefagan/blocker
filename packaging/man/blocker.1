@@ -48,8 +48,9 @@ Open directly on
 .BR radar ,
 .BR apparmor ,
 .BR ufw ,
+.BR history ,
 or
-.BR history .
+.BR posture .
 .TP
 .B \-\-history
 List recorded changes from the SQLite history database and exit.
@@ -94,6 +95,15 @@ with full rollback snapshots and detected denial/crash incidents.
 .TP
 .I ~/.local/share/blocker/network_observed.json
 Local ledger of executables previously observed holding active network sockets.
+.TP
+.I ~/.local/share/blocker/profile_seen.json
+Local timestamp ledger of AppArmor profiles observed running (used with the 7-day
+Complain soak check before recommending promotion to Enforce).
+.TP
+.I /etc/apparmor/flags.d/99-blocker.conf
+Persistent per-profile AppArmor mode overrides honored by
+.BR aa\-install (8)
+across package upgrades.
 .TP
 .I /etc/apparmor.d/local/
 Local AppArmor override fragments validated with
