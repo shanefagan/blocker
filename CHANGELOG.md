@@ -4,6 +4,17 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-03
+
+### Added
+- **Similar-App Confinement Recommender & Profile Cloner**:
+  - Automatically scores and suggests healthy confined AppArmor profiles from similar apps (e.g. suggesting `konsole` for `ghostty`/`alacritty`, `signal-desktop.apparmor.d` for `discord`, `mpv` for `obs`) using `.desktop` `Categories=`, MIME/URI handlers, Electron runtime detection, and built-in profile archetypes while filtering out `flags=(unconfined)` stubs.
+  - Adapts `@{name}`, `@{exec_path}`, `@{att}`, `@{lib_dirs}`, `@{config_dirs}`, `@{cache_dirs}`, attachment globs, target `~/.config`/`~/.cache`/`~/.local/share` rules, and `<local/...>` in safe **Complain** mode while preserving upstream copyright/`GPL-2.0-only` headers verbatim, with a live editable preview and `apparmor_parser -S -K` validation before staging.
+  - Added **`⇄ Clone / Adapt from Similar App…`** on matched profiles (so existing stubs or generic templates can be upgraded too) and **`★ Copy from <App>`** entries in Bubblewrap's Quick-Harden Preset dropdown.
+
+### Changed
+- Refreshed documentation screenshots with strictly IANA RFC 5737 / RFC 7042 sanitized addresses and refined two-row application header badge sizing.
+
 ## [0.5.0] - 2026-12-01
 
 ### Added

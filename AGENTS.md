@@ -30,6 +30,7 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
   - `polkit.py` — `ChangeQueue`, unified diff formatter, shell exporter, and thread-safe `pkexec` runner.
   - `portal_intel.py` — Session D-Bus XDG Desktop Portal Permission Store inspector & revocation client.
   - `priv_intel.py` — Pure-Python `security.capability` xattr decoder, Polkit XML scanner, and host group classifier.
+  - `profile_cloner.py` — `.desktop` category/MIME/runtime similarity recommender and header-preserving AppArmor/Bubblewrap profile cloner.
   - `sync_bundle.py` — Portable JSON/folder ruleset backup & import engine (`--export-rules`, `--import-rules`).
   - `system_posture.py` — Unprivileged UEFI Secure Boot, TPM 2.0, Kernel Lockdown, IOMMU, LUKS, LSM, sysctl, kernel security audit, and CPU mitigation scanner.
   - `ufw.py` — Unprivileged `/etc/ufw/` parser and `ufw` command builder.

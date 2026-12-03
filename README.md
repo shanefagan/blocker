@@ -61,7 +61,8 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
 
 - **AppArmor 4.x Policy, `apparmor.d` Provenance & Complain → Enforce Flow**
   - Reads `/etc/apparmor.d/`, `/etc/apparmor.d/disable/`, and `/etc/apparmor.d/local/<profile>` without root, identifying profile origin (`apparmor` core, `apparmor.d` community suite, Blocker template, or local/custom).
-  - Preserves original upstream Copyright & `GPL-2.0-only` license headers verbatim whenever upgrading or modifying profiles.
+  - **Similar-App Confinement Recommender & Cloner**: For apps without a profile (or with only an `unconfined` stub / fallback template), suggests confined peer profiles based on `.desktop` categories, MIME types, and runtime (e.g. adapting `konsole` for `ghostty`/`alacritty`) alongside the standalone Blocker baseline template, with an editable preview before staging in **Complain** mode.
+  - Preserves original upstream Copyright & `GPL-2.0-only` license headers verbatim whenever cloning, upgrading, or modifying profiles.
   - Persists per-profile mode choices in `/etc/apparmor/flags.d/99-blocker.conf` so `apparmor.d-tools`'s `aa-install` pacman hook preserves Enforce/Complain settings across package updates and reboots.
   - Detects missing `apparmor.d` shared abstractions and lets you install `apparmor.d` from the repo, disable orphaned profiles, or explicitly apply a Blocker template.
   - **Interactive Denial & Complaint Log Tuner**: Parses recent `journalctl` `apparmor="DENIED"` / `"ALLOWED"` events into ready-to-use `local/` allow rules (normalizing `@{HOME}`, `@{run}/user/@{uid}`, capabilities, and sockets, with warnings on sensitive paths like `~/.ssh` or keyrings) so you can tune profiles in one click.
@@ -142,7 +143,7 @@ blocker --import-rules ~/blocker-backup.json
 - **Fedora**: `just rpm` -> `target/rpm/RPMS/noarch/blocker-*.rpm`
 - **Bump version across all specs, changelogs & man pages**:
   ```bash
-  just bump 0.5.0 "Summary of changes"
+  just bump 0.6.0 "Summary of changes"
   ```
 
 ## Documentation & Community
