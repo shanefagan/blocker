@@ -1223,3 +1223,108 @@ def test_flow_graph_builder_and_offscreen_canvas_toggle() -> None:
     radar.grab()  # Exercises full QPainter paintEvent offscreen
     radar.flow_toggle_btn.setChecked(False)
     assert radar.view_stack.currentIndex() == 0
+
+
+def test_similar_app_recommender_and_profile_cloner() -> None:
+    from blocker.backends.profile_cloner import (
+        adapt_profile_for_app,
+        clone_bwrap_profile_for_app,
+        suggest_similar_bwrap_apps,
+        suggest_similar_profiles,
+    )
+    from blocker.models import ProfileOrigin
+
+    konsole_raw = (
+        "# apparmor.d - Full set of apparmor profiles\n"
+        "# Copyright (C) 2024 Jeroen Rijken\n"
+        "# SPDX-License-Identifier: GPL-2.0-only\n\n"
+        "abi <abi/4.0>,\n"
+        "include <tunables/global>\n\n"
+        "@{exec_path} = @{bin}/konsole\n"
+        "@{att} = /att/konsole/\n"
+        "profile konsole /{,usr/}bin/konsole flags=(attach_disconnected,attach_disconnected.path=@{att}) {\n"
+        "  include <abstractions/base>\n"
+        "  @{exec_path} mr,\n"
+        "  include if exists <local/konsole>\n"
+        "}\n"
+    )
+    konsole_prof = AppArmorProfile(
+        filename="konsole",
+        file_path="/etc/apparmor.d/konsole",
+        profile_name="konsole",
+        attachment="/{,usr/}bin/konsole",
+        flags=["attach_disconnected"],
+        origin=ProfileOrigin.APPARMOR_D,
+        abstractions=["base"],
+        raw_content=konsole_raw,
+    )
+    stub_prof = AppArmorProfile(
+        filename="xterm",
+        file_path="/etc/apparmor.d/xterm",
+        profile_name="xterm",
+        attachment="/usr/bin/xterm",
+        flags=["unconfined"],
+        origin=ProfileOrigin.CORE_REPO,
+        raw_content="profile xterm /usr/bin/xterm flags=(unconfined) {\n  userns,\n}\n",
+    )
+    mpv_prof = AppArmorProfile(
+        filename="mpv",
+        file_path="/etc/apparmor.d/mpv",
+        profile_name="mpv",
+        attachment="/{,usr/}bin/mpv",
+        flags=[],
+        origin=ProfileOrigin.APPARMOR_D,
+        abstractions=["base"],
+        raw_content="profile mpv /{,usr/}bin/mpv {\n  include <abstractions/base>\n}\n",
+    )
+
+    ghostty_app = DesktopApp(
+        app_id="com.mitchellh.ghostty",
+        desktop_filename="com.mitchellh.ghostty.desktop",
+        desktop_path="/usr/share/applications/com.mitchellh.ghostty.desktop",
+        name="Ghostty",
+        binary_path="/usr/bin/ghostty",
+        binary_name="ghostty",
+        categories=["System", "TerminalEmulator"],
+    )
+    konsole_app = DesktopApp(
+        app_id="org.kde.konsole",
+        desktop_filename="org.kde.konsole.desktop",
+        desktop_path="/usr/share/applications/org.kde.konsole.desktop",
+        name="Konsole",
+        binary_path="/usr/bin/konsole",
+        binary_name="konsole",
+        categories=["Qt", "KDE", "System", "TerminalEmulator"],
+        matched_apparmor=["konsole"],
+        has_saved_bwrap=True,
+    )
+
+    sugs = suggest_similar_profiles(ghostty_app, [konsole_prof, stub_prof, mpv_prof], [ghostty_app, konsole_app])
+    assert len(sugs) >= 1
+    assert sugs[0].profile.filename == "konsole"
+    assert "TerminalEmulator" in sugs[0].reasons
+    # Unconfined stub must never be suggested as a confinement donor
+    assert all(s.profile.filename != "xterm" for s in sugs)
+
+    adapted = adapt_profile_for_app(konsole_prof, ghostty_app, new_profile_name="ghostty")
+    assert "# Copyright (C) 2024 Jeroen Rijken" in adapted
+    assert "# SPDX-License-Identifier: GPL-2.0-only" in adapted
+    assert "# Adapted by Blocker for Ghostty (/usr/bin/ghostty)" in adapted
+    assert "@{exec_path} = /usr/bin/ghostty" in adapted
+    assert "@{att} = /att/ghostty/" in adapted
+    expected_decl = (
+        "profile ghostty /{,usr/}bin/ghostty flags=(attach_disconnected,attach_disconnected.path=@{att},complain) {"
+    )
+    assert expected_decl in adapted
+    assert "owner @{HOME}/.config/ghostty/{,**} rwk," in adapted
+    assert "include if exists <local/ghostty>" in adapted
+
+    bw_sugs = suggest_similar_bwrap_apps(ghostty_app, [ghostty_app, konsole_app])
+    assert len(bw_sugs) == 1
+    assert bw_sugs[0][0].app_id == "org.kde.konsole"
+
+    donor_bw = BwrapProfile(app_id="org.kde.konsole", app_name="Konsole", exec_cmd="/usr/bin/konsole", share_net=False)
+    cloned_bw = clone_bwrap_profile_for_app(donor_bw, ghostty_app)
+    assert cloned_bw.app_id == "com.mitchellh.ghostty"
+    assert cloned_bw.exec_cmd == ""
+    assert cloned_bw.share_net is False

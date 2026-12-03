@@ -31,8 +31,11 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.apparmor import (
+    AA_INSTALL_FLAGS_FILE,
     APPARMOR_DIR,
     build_confined_desktop_profile,
+    has_aa_install,
+    update_blocker_flags_conf_text,
     validate_profile_text,
 )
 from blocker.backends.autostart_intel import BackgroundUnitInfo, set_user_autostart_enabled
@@ -44,6 +47,7 @@ from blocker.backends.bwrap import (
     install_desktop_override,
     launch_in_bwrap,
     load_bwrap_profile,
+    load_bwrap_profile_by_id,
     remove_desktop_override,
     save_bwrap_profile,
 )
@@ -51,6 +55,13 @@ from blocker.backends.history_db import ChangeRecord, HistoryDB
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.portal_intel import revoke_portal_grant
+from blocker.backends.profile_cloner import (
+    adapt_profile_for_app,
+    clone_bwrap_profile_for_app,
+    is_usable_donor_profile,
+    suggest_similar_bwrap_apps,
+    suggest_similar_profiles,
+)
 from blocker.backends.ufw import build_ufw_add_argv
 from blocker.models import (
     AppArmorMode,
@@ -533,10 +544,19 @@ class ApplicationsPage(QWidget):
         self.aa_selector_bar = QWidget()
         sb_l = QHBoxLayout(self.aa_selector_bar)
         sb_l.setContentsMargins(4, 0, 4, 0)
+        sb_l.setSpacing(8)
         sb_l.addWidget(QLabel("<b>Matched Profile:</b>"))
         self.aa_profile_cb = QComboBox()
         self.aa_profile_cb.currentIndexChanged.connect(self._on_aa_profile_combo_changed)
         sb_l.addWidget(self.aa_profile_cb, stretch=1)
+
+        self.aa_open_cloner_btn = QPushButton("⇄ Clone / Adapt from Similar App…")
+        self.aa_open_cloner_btn.setToolTip(
+            "Generate or replace this app's AppArmor profile by adapting a similar confined app's profile "
+            "or using the Blocker baseline template"
+        )
+        self.aa_open_cloner_btn.clicked.connect(self._show_aa_generator_view)
+        sb_l.addWidget(self.aa_open_cloner_btn)
         vbox.addWidget(self.aa_selector_bar)
 
         self.aa_stack = QStackedWidget()
@@ -544,22 +564,53 @@ class ApplicationsPage(QWidget):
 
         empty_page = QWidget()
         ep_l = QVBoxLayout(empty_page)
-        ep_l.setContentsMargins(20, 24, 20, 24)
-        ep_l.setSpacing(12)
-        ep_l.addWidget(
-            BannerBox(
-                "No existing AppArmor profile in <code>/etc/apparmor.d/</code> matched this binary.<br><br>"
-                "• To use community profiles across hundreds of apps, install <b>apparmor.d</b> from your repo.<br>"
-                "• Or click below to create a custom baseline desktop profile written by Blocker (starts safely in "
-                "<b>Complain</b> audit mode and opens the diff preview before applying).",
-                variant="blue",
-            )
+        ep_l.setContentsMargins(8, 6, 8, 8)
+        ep_l.setSpacing(8)
+
+        self.aa_gen_banner = BannerBox("", variant="blue")
+        ep_l.addWidget(self.aa_gen_banner)
+
+        gen_panel = PanelBox(
+            "Generate or Clone AppArmor Confinement",
+            "Pick a suggested similar app profile to adapt (preserving license headers) or use the Blocker template",
         )
-        gen_btn = QPushButton("+ Create Custom Blocker Baseline Profile…")
-        gen_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 8px 16px; }")
+        src_row = QHBoxLayout()
+        src_row.setSpacing(8)
+        src_row.addWidget(QLabel("<b>Starting Policy:</b>"))
+        self.aa_gen_source_cb = QComboBox()
+        self.aa_gen_source_cb.currentIndexChanged.connect(self._refresh_aa_gen_preview)
+        src_row.addWidget(self.aa_gen_source_cb, stretch=1)
+        gen_panel.body_layout.addLayout(src_row)
+
+        self.aa_gen_preview = QPlainTextEdit()
+        mono = QFont("JetBrains Mono")
+        mono.setStyleHint(QFont.StyleHint.Monospace)
+        mono.setPointSize(9)
+        self.aa_gen_preview.setFont(mono)
+        self.aa_gen_preview.setMinimumHeight(250)
+        gen_panel.body_layout.addWidget(self.aa_gen_preview, stretch=1)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        self.aa_back_to_editor_btn = QPushButton("← Back to Active Profile")
+        self.aa_back_to_editor_btn.clicked.connect(lambda: self.aa_stack.setCurrentIndex(1))
+        self.aa_back_to_editor_btn.setVisible(False)
+        btn_row.addWidget(self.aa_back_to_editor_btn)
+
+        self.aa_gen_hint_lbl = QLabel(
+            "Starts safely in <b>Complain</b> mode (7-day soak). You can edit rules above before staging."
+        )
+        self.aa_gen_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
+        self.aa_gen_hint_lbl.setWordWrap(True)
+        btn_row.addWidget(self.aa_gen_hint_lbl, stretch=1)
+
+        gen_btn = QPushButton("Validate && Stage in Complain Mode…")
+        gen_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 6px 14px; }")
         gen_btn.clicked.connect(self._generate_apparmor_profile_for_current_app)
-        ep_l.addWidget(gen_btn, alignment=Qt.AlignmentFlag.AlignLeft)
-        ep_l.addStretch(1)
+        btn_row.addWidget(gen_btn)
+        gen_panel.body_layout.addLayout(btn_row)
+
+        ep_l.addWidget(gen_panel, stretch=1)
         self.aa_stack.addWidget(empty_page)
 
         self.aa_editor = AppArmorProfileEditor(queue=self.queue, parent=self.aa_stack)
@@ -1052,11 +1103,12 @@ class ApplicationsPage(QWidget):
         self.aa_profile_cb.blockSignals(False)
 
         if app.matched_apparmor:
-            self.aa_selector_bar.setVisible(len(app.matched_apparmor) > 1)
+            self.aa_selector_bar.setVisible(True)
             self.aa_stack.setCurrentIndex(1)
             self.aa_editor.load_profile(self._profiles_by_file.get(app.matched_apparmor[0]))
         else:
             self.aa_selector_bar.setVisible(False)
+            self._populate_aa_generator_for_app(app)
             self.aa_stack.setCurrentIndex(0)
             self.aa_editor.load_profile(None)
 
@@ -1259,8 +1311,30 @@ class ApplicationsPage(QWidget):
     # ------------------------------------------------------------------
     # Bubblewrap Handlers
     # ------------------------------------------------------------------
+    def _refresh_bwrap_preset_choices(self, app: DesktopApp) -> None:
+        self.bw_preset_cb.blockSignals(True)
+        self.bw_preset_cb.clear()
+        for pid, plabel, pdesc in BWRAP_PRESETS:
+            self.bw_preset_cb.addItem(plabel, pid)
+            self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)
+
+        similar_bw = suggest_similar_bwrap_apps(app, self._apps)
+        for peer_app, reason in similar_bw[:6]:
+            key = f"clone_app:{peer_app.app_id}"
+            lbl = f"★ Copy from {peer_app.name} ({reason})"
+            tip = f"Clone saved Bubblewrap sandbox flags & folder rules from {peer_app.name}"
+            self.bw_preset_cb.addItem(lbl, key)
+            self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+        self.bw_preset_cb.blockSignals(False)
+        self._update_preset_hint()
+
     def _update_preset_hint(self) -> None:
-        pid = self.bw_preset_cb.currentData()
+        idx = self.bw_preset_cb.currentIndex()
+        pid = str(self.bw_preset_cb.currentData() or "")
+        if pid.startswith("clone_app:"):
+            tip = str(self.bw_preset_cb.itemData(idx, Qt.ItemDataRole.ToolTipRole) or "")
+            self.bw_preset_hint.setText(tip)
+            return
         desc = next((d for k, _, d in BWRAP_PRESETS if k == pid), "")
         self.bw_preset_hint.setText(desc)
 
@@ -1270,7 +1344,14 @@ class ApplicationsPage(QWidget):
         pid = str(self.bw_preset_cb.currentData() or "")
         if not pid:
             return
-        self._current_bwrap = apply_bwrap_preset(self._current_bwrap, pid)
+        if pid.startswith("clone_app:"):
+            donor_id = pid.removeprefix("clone_app:")
+            donor_bw = load_bwrap_profile_by_id(donor_id)
+            if donor_bw is None:
+                return
+            self._current_bwrap = clone_bwrap_profile_for_app(donor_bw, self._current_app)
+        else:
+            self._current_bwrap = apply_bwrap_preset(self._current_bwrap, pid)
         self._apply_bwrap_model_to_widgets(self._current_bwrap)
         self._update_bwrap_preview()
 
@@ -1300,6 +1381,7 @@ class ApplicationsPage(QWidget):
 
     def _load_bwrap_into_ui(self, app: DesktopApp) -> None:
         self._updating_bwrap = True
+        self._refresh_bwrap_preset_choices(app)
         bw = load_bwrap_profile(app)
         self._current_bwrap = bw
 
@@ -1596,7 +1678,114 @@ class ApplicationsPage(QWidget):
     def _on_aa_profile_combo_changed(self) -> None:
         fname = self.aa_profile_cb.currentData()
         if fname and fname in self._profiles_by_file:
+            self.aa_stack.setCurrentIndex(1)
             self.aa_editor.load_profile(self._profiles_by_file[fname])
+
+    def _target_aa_profile_name_for_app(self, app: DesktopApp) -> tuple[str, Path]:
+        if app.matched_apparmor:
+            cur_fn = str(self.aa_profile_cb.currentData() or app.matched_apparmor[0])
+            p = self._profiles_by_file.get(cur_fn)
+            pname = p.profile_name if p else cur_fn.removesuffix(".apparmor.d")
+            return pname, APPARMOR_DIR / cur_fn
+        prof_name = (app.binary_name or app.app_id).replace("/", "_")
+        target_file = APPARMOR_DIR / prof_name
+        if target_file.exists():
+            prof_name = f"blocker.{prof_name}"
+            target_file = APPARMOR_DIR / prof_name
+        return prof_name, target_file
+
+    def _show_aa_generator_view(self) -> None:
+        if self._current_app is None:
+            return
+        self._populate_aa_generator_for_app(self._current_app)
+        self.aa_stack.setCurrentIndex(0)
+
+    def _populate_aa_generator_for_app(self, app: DesktopApp) -> None:
+        cats_str = ", ".join(app.categories[:5]) if app.categories else "Desktop Application"
+        _prof_name, target_file = self._target_aa_profile_name_for_app(app)
+        all_profs = list(self._profiles_by_file.values())
+        suggestions = suggest_similar_profiles(app, all_profs, self._apps, limit=6)
+
+        if app.matched_apparmor:
+            self.aa_gen_banner.set_text(
+                f"<b>Replace / Adapt Profile for {app.name}:</b> Detected categories: <code>{cats_str}</code> · "
+                f"Target file: <code>{target_file}</code> (previous file is backed up &amp; reversible in History)."
+            )
+            self.aa_back_to_editor_btn.setVisible(True)
+        else:
+            rec_note = (
+                f"Found <b>{len(suggestions)}</b> similar confined profile(s) on this machine."
+                if suggestions
+                else "No close category peer found — using Blocker's standalone desktop baseline template."
+            )
+            self.aa_gen_banner.set_text(
+                f"<b>No AppArmor profile matched <code>{app.binary_path or app.exec_line}</code></b> "
+                f"(Categories: <code>{cats_str}</code>). {rec_note}"
+            )
+            self.aa_back_to_editor_btn.setVisible(False)
+
+        self.aa_gen_source_cb.blockSignals(True)
+        self.aa_gen_source_cb.clear()
+        suggested_files: set[str] = set()
+        for sug in suggestions:
+            suggested_files.add(sug.profile.filename)
+            self.aa_gen_source_cb.addItem(sug.label, f"clone:{sug.profile.filename}")
+
+        self.aa_gen_source_cb.addItem(
+            "Blocker Desktop Baseline Template (Standalone / Core Abstractions)",
+            "blocker_baseline",
+        )
+
+        exclude = set(app.matched_apparmor) | suggested_files
+        other_donors = [p for p in all_profs if is_usable_donor_profile(p, exclude)]
+        other_donors.sort(key=lambda p: p.filename.lower())
+        for p in other_donors:
+            self.aa_gen_source_cb.addItem(
+                f"Clone from: {p.filename} [{p.origin.value} · {p.mode.value}]",
+                f"clone:{p.filename}",
+            )
+
+        self.aa_gen_source_cb.setCurrentIndex(0)
+        self.aa_gen_source_cb.blockSignals(False)
+        self._refresh_aa_gen_preview()
+
+    def _refresh_aa_gen_preview(self) -> None:
+        if self._current_app is None:
+            self.aa_gen_preview.clear()
+            return
+        app = self._current_app
+        bin_path = app.binary_path
+        if not bin_path or not bin_path.startswith("/"):
+            self.aa_gen_preview.setPlainText(f"# Cannot resolve absolute executable path from: {app.exec_line}")
+            return
+
+        prof_name, target_file = self._target_aa_profile_name_for_app(app)
+        preserve_hdr = ""
+        if target_file.exists():
+            preserve_hdr = target_file.read_text(encoding="utf-8", errors="replace")
+
+        src = str(self.aa_gen_source_cb.currentData() or "blocker_baseline")
+        if src.startswith("clone:"):
+            donor_fn = src.removeprefix("clone:")
+            donor = self._profiles_by_file.get(donor_fn)
+            if donor is not None:
+                text = adapt_profile_for_app(
+                    donor,
+                    app,
+                    new_profile_name=prof_name,
+                    mode=AppArmorMode.COMPLAIN,
+                )
+                self.aa_gen_preview.setPlainText(text)
+                return
+
+        text = build_confined_desktop_profile(
+            profile_name=prof_name,
+            attachment=bin_path,
+            mode=AppArmorMode.COMPLAIN,
+            local_include=f"local/{target_file.name}",
+            preserve_header_from=preserve_hdr,
+        )
+        self.aa_gen_preview.setPlainText(text)
 
     def _generate_apparmor_profile_for_current_app(self) -> None:
         if self._current_app is None:
@@ -1611,32 +1800,61 @@ class ApplicationsPage(QWidget):
             )
             return
 
-        prof_name = (app.binary_name or app.app_id).replace("/", "_")
-        target_file = APPARMOR_DIR / prof_name
-        if target_file.exists():
-            prof_name = f"blocker.{prof_name}"
-            target_file = APPARMOR_DIR / prof_name
+        prof_name, target_file = self._target_aa_profile_name_for_app(app)
+        content = self.aa_gen_preview.toPlainText()
+        if not content.strip():
+            self._refresh_aa_gen_preview()
+            content = self.aa_gen_preview.toPlainText()
 
-        content = build_confined_desktop_profile(
-            profile_name=prof_name,
-            attachment=bin_path,
-            mode=AppArmorMode.COMPLAIN,
-            local_include=f"local/{prof_name}",
-        )
         valid, err = validate_profile_text(content)
         if not valid:
             QMessageBox.critical(self, "Validation Error", f"Generated profile failed validation:\n{err}")
             return
 
+        old_disk = target_file.read_text(encoding="utf-8", errors="replace") if target_file.exists() else ""
+        src = str(self.aa_gen_source_cb.currentData() or "blocker_baseline")
+        if src.startswith("clone:"):
+            donor_fn = src.removeprefix("clone:")
+            desc = f"Create/adapt AppArmor profile {target_file.name} for {app.name} from {donor_fn} (Complain)"
+        else:
+            desc = f"Create custom Blocker baseline profile {target_file.name} for {app.name} (Complain)"
+
         self.queue.stage(
             PrivilegedAction(
                 kind="write_file",
-                description=f"Create custom Blocker baseline profile {prof_name} for {app.name} (Complain)",
+                description=desc,
                 target_path=str(target_file),
-                old_content="",
+                old_content=old_disk,
                 new_content=content,
             )
         )
+        if has_aa_install():
+            flags_path_str = str(AA_INSTALL_FLAGS_FILE)
+            disk_flags_raw = (
+                AA_INSTALL_FLAGS_FILE.read_text(encoding="utf-8", errors="replace")
+                if AA_INSTALL_FLAGS_FILE.exists()
+                else ""
+            )
+            queued_flags = next(
+                (
+                    a.new_content
+                    for a in self.queue.actions
+                    if a.kind == "write_file" and a.target_path == flags_path_str
+                ),
+                None,
+            )
+            base_flags_raw = disk_flags_raw if queued_flags is None else queued_flags
+            new_flags_raw = update_blocker_flags_conf_text(base_flags_raw, target_file.name, AppArmorMode.COMPLAIN)
+            if new_flags_raw != disk_flags_raw:
+                self.queue.stage(
+                    PrivilegedAction(
+                        kind="write_file",
+                        description=f"Persist {target_file.name} (complain) in aa-install flags.d/99-blocker.conf",
+                        target_path=flags_path_str,
+                        old_content=disk_flags_raw,
+                        new_content=new_flags_raw,
+                    )
+                )
         self.queue.stage(
             PrivilegedAction(
                 kind="reload_apparmor",
