@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -311,3 +312,18 @@ def run_off_gui_thread(fn: Callable[..., Any], *args: Any) -> Any:
     if thread.error is not None:
         raise thread.error
     return thread.result
+
+
+def failure_details(results: list[dict]) -> str:
+    """Raw output of the failed helper steps, for a message box's "Show Details..." section."""
+    return "\n\n".join(
+        f"{r.get('description', 'Step')}:\n{str(r.get('message', '')).strip()}" for r in results if not r.get("ok")
+    )
+
+
+def warn_with_details(parent: QWidget | None, title: str, text: str, details: str = "") -> None:
+    """A warning whose headline stays readable; tool output goes behind "Show Details..."."""
+    box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.Ok, parent)
+    if details.strip():
+        box.setDetailedText(details.strip())
+    box.exec()

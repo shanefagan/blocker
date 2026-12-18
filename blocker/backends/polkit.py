@@ -193,14 +193,7 @@ class ChangeQueue:
         has_pkg_install = any(a.kind == "pacman_install" for a in batch)
         res = run_helper(payload, timeout=600 if has_pkg_install else 180)
         if not res.ok:
-            if res.rolled_back:
-                return (
-                    False,
-                    f"{res.message}\n\nNothing was changed: the helper rolled the batch back.",
-                    res.results,
-                    [],
-                )
-            return False, res.message, res.results, []
+            return False, res.message, res.results, []  # run_helper already says whether it rolled back
         for _act, meta in paired:
             meta["txid"] = res.txid
         return True, res.message, res.results, paired

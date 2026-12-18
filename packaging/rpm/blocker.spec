@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.7.0
+Version:        0.7.1
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -85,6 +85,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Fri Dec 18 2026 Shane Fagan <mail@shanefagan.com> - 0.7.1-1
+- AppArmor changes are saved, with a clear note, when the running kernel has AppArmor off; helper errors are one plain sentence with the raw output behind Show Details.
+
 * Fri Dec 18 2026 Shane Fagan <mail@shanefagan.com> - 0.7.0-1
 - Sandbox hardening (filtered D-Bus, seccomp, Landlock), transactional root helper with rollback by transaction ID, escape probe, Qt-free blockerctl, and opt-in review-only AI suggestions over MCP
 

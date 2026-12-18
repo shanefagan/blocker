@@ -4,6 +4,12 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-18
+
+### Fixed
+- **Booted without AppArmor** (a kernel whose `lsm=` leaves it out, or one built without it): AppArmor changes are now saved instead of failing on the load step, and Blocker says plainly that they take effect the next time you boot with AppArmor enabled. The AI suggestion review warns about this before you accept. Previously the load failed, the change was rolled back, and the rollback's own load failed too.
+- **Readable helper errors**: a failed privileged change is reported as one sentence (for example "Reload AppArmor profile libreoffice failed. AppArmor isn't running in this kernel, so the profile could not be loaded."), followed by whether anything changed. The raw `apparmor_parser`/`ufw` output moved behind **Show Details…**, and transactions record it as `failure` in their manifest.
+
 ## [0.7.0] - 2026-12-18
 
 ### Security

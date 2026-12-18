@@ -36,6 +36,8 @@ APPARMOR_ROOT = Path("/etc/apparmor.d")
 AA_INSTALL_FLAGS_FILE = Path("/etc/apparmor/flags.d/99-blocker.conf")
 XDG_TUNABLE_FILE = APPARMOR_ROOT / "tunables" / "xdg-user-dirs.d" / "blocker"
 DISABLE_DIR = APPARMOR_ROOT / "disable"
+AA_ENABLED_PARAM = Path("/sys/module/apparmor/parameters/enabled")
+AA_KINDS = {"write_file", "delete_file", "set_disable_symlink", "reload_apparmor", "unload_apparmor"}
 STAGING_DIRNAME = ".blocker-staging"
 PROTECTED_APPARMOR_SUBDIRS = {"abstractions", "tunables", "abi", "cache", ".blocker-backups", STAGING_DIRNAME}
 STATE_DIR = Path("/var/lib/blocker")
@@ -342,9 +344,21 @@ class Transaction:
         return errors
 
 
+def apparmor_running() -> bool:
+    """Policy can only be loaded when the running kernel has AppArmor enabled.
+
+    Booted without it (lsm= missing apparmor, or a kernel built without it), the files are
+    still the policy of record: apparmor.service loads them at the next boot that has AppArmor.
+    """
+    try:
+        return AA_ENABLED_PARAM.read_text(encoding="utf-8").strip().upper() == "Y"
+    except OSError:
+        return False
+
+
 def _reload_profiles(paths: list[str]) -> list[str]:
     errors: list[str] = []
-    if not paths or not shutil.which("apparmor_parser", path=SAFE_PATH):
+    if not paths or not shutil.which("apparmor_parser", path=SAFE_PATH) or not apparmor_running():
         return errors
     parser = _tool("apparmor_parser")
     for raw in paths:
@@ -389,21 +403,29 @@ def execute_action(act: dict) -> tuple[bool, str]:
         if bool(act.get("enabled", False)):
             if not link_path.exists() and not link_path.is_symlink():
                 link_path.symlink_to(f"../{prof_path.name}")
+            if not apparmor_running():
+                return True, f"Disabled {prof_path.name}"
             ok, msg = _run_checked([parser, "-R", str(prof_path)])
             if not ok and not any(m in msg for m in NOT_LOADED_MARKERS):
                 return False, msg
             return True, f"Disabled {prof_path.name}"
         if link_path.is_symlink() or link_path.exists():
             link_path.unlink()
+        if not apparmor_running():
+            return True, f"Enabled {prof_path.name}; it loads at the next boot with AppArmor"
         ok, msg = _run_checked([parser, "-r", str(prof_path)])
         return ok, msg or f"Enabled and loaded {prof_path.name}"
 
     if kind == "reload_apparmor":
         prof_path = _assert_inside_apparmor(act["target_path"])
+        if not apparmor_running():
+            return True, f"Saved {prof_path.name}; AppArmor is off in this kernel, so it loads at the next boot with it"
         return _run_checked([_tool("apparmor_parser"), "-r", str(prof_path)])
 
     if kind == "unload_apparmor":
         prof_path = _assert_inside_apparmor(act["target_path"])
+        if not apparmor_running():
+            return True, f"AppArmor is off in this kernel; {prof_path.name} is not loaded"
         ok, msg = _run_checked([_tool("apparmor_parser"), "-R", str(prof_path)])
         if not ok and not any(m in msg for m in NOT_LOADED_MARKERS):
             return False, msg
@@ -477,6 +499,7 @@ def apply_plan(actions: list[dict], uid: str, tx_root: Path | None = None) -> di
             restore_errors = tx.restore()
             tx.manifest["status"] = "rolled_back" if not restore_errors else "partial"
             tx.manifest["restore_errors"] = restore_errors
+            tx.manifest["failure"] = {"action": desc, "output": msg[-4000:]}
             tx.save()
             journal_log(
                 f"Blocker transaction {tx.txid} failed and was rolled back: {desc}: {msg}",
@@ -489,7 +512,10 @@ def apply_plan(actions: list[dict], uid: str, tx_root: Path | None = None) -> di
                 "results": results,
                 "txid": tx.txid,
                 "rolled_back": not restore_errors,
-                "error": f"{desc}: {msg}" + (f" (restore errors: {restore_errors})" if restore_errors else ""),
+                "error": f"{desc}: {msg}",
+                "failed_action": desc,
+                "tool_output": msg,
+                "restore_errors": restore_errors,
             }
 
     tx.record_post_state()
@@ -502,7 +528,8 @@ def apply_plan(actions: list[dict], uid: str, tx_root: Path | None = None) -> di
         uid=uid,
     )
     prune_transactions(tx.dir.parent)
-    return {"ok": True, "results": results, "txid": tx.txid}
+    touched_aa = any(a.get("kind") in AA_KINDS for a in actions)
+    return {"ok": True, "results": results, "txid": tx.txid, "apparmor_inactive": touched_aa and not apparmor_running()}
 
 
 def rollback_transaction(txid: str, uid: str, *, force: bool = False, tx_root: Path | None = None) -> dict:

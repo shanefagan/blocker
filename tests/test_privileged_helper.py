@@ -125,3 +125,68 @@ def test_dev_helper_needs_explicit_opt_in(monkeypatch, tmp_path) -> None:
     assert cmd[-1].endswith("privileged_apply.py") and "-I" in cmd
     assert privileged_client.read_transaction("../x") is None
     assert Path(privileged_client.LOCAL_HELPER_SCRIPT).is_file()
+
+
+GARBAGE = (
+    "Cache read/write disabled: interface file missing. (Kernel needs AppArmor 2.4 compatibility patch.)\n"
+    "Warning: unable to find a suitable fs in /proc/mounts, is it mounted?\nUse --subdomainfs to override."
+)
+
+
+def test_apparmor_off_saves_policy_without_loading(fake_root, monkeypatch) -> None:
+    """Booted without AppArmor: nothing to load into, so save the files and say so instead of failing."""
+    aa, txroot, _ = fake_root
+    (aa / "libreoffice").write_text("profile libreoffice {}\n")
+    monkeypatch.setattr(pa, "apparmor_running", lambda: False)
+    monkeypatch.setattr(pa, "_run_checked", lambda argv: pytest.fail(f"loaded policy while AppArmor is off: {argv}"))
+    actions = [
+        _write(str(aa / "local" / "libreoffice"), "deny network inet,\n"),
+        {"kind": "reload_apparmor", "description": "Reload libreoffice", "target_path": str(aa / "libreoffice")},
+    ]
+    out = pa.apply_plan(actions, uid="1000", tx_root=txroot)
+    assert out["ok"] is True and out["apparmor_inactive"] is True
+    assert "next boot" in out["results"][1]["message"]
+    assert (aa / "local" / "libreoffice").read_text() == "deny network inet,\n"
+
+
+def test_failures_are_structured_not_glued_into_one_string(fake_root, monkeypatch) -> None:
+    aa, txroot, _ = fake_root
+    monkeypatch.setattr(pa, "execute_action", lambda act: (False, GARBAGE))
+    out = pa.apply_plan([_write(str(aa / "local" / "x"), "y\n")], uid="1000", tx_root=txroot)
+    assert out["failed_action"] == f"write {aa / 'local' / 'x'}" and out["tool_output"] == GARBAGE
+    assert out["restore_errors"] == [] and "restore errors" not in out["error"]
+    manifest = json.loads((txroot / out["txid"] / "manifest.json").read_text())
+    assert manifest["failure"]["output"] == GARBAGE
+
+
+def test_client_turns_tool_output_into_one_plain_sentence(monkeypatch) -> None:
+    import subprocess
+
+    explain = privileged_client.explain_tool_output
+    assert explain(GARBAGE) == privileged_client.APPARMOR_OFF_SENTENCE
+    parser_err = "AppArmor parser error for /etc/apparmor.d/libreoffice in profile /etc/apparmor.d/libreoffice at line 12: syntax error, unexpected TOK_ID"
+    assert explain(parser_err) == "libreoffice, line 12: syntax error, unexpected TOK_ID."
+    assert explain("ERROR: Could not find a profile matching 'x'") == "Could not find a profile matching 'x'"
+
+    reply = {
+        "ok": False,
+        "txid": "20261218T134711-abcdef01",
+        "rolled_back": True,
+        "results": [
+            {"description": "Reload AppArmor profile libreoffice (AI suggestion 1)", "ok": False, "message": GARBAGE}
+        ],
+        "error": "glued",
+        "failed_action": "Reload AppArmor profile libreoffice (AI suggestion 20261218T134711-eb2b0f)",
+        "tool_output": GARBAGE,
+        "restore_errors": [],
+    }
+    monkeypatch.setattr(privileged_client, "helper_command", lambda: ["true"])
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=json.dumps(reply), stderr="")
+    )
+    res = privileged_client.run_helper({"actions": []})
+    assert res.message.splitlines()[0] == (
+        "Reload AppArmor profile libreoffice failed. " + privileged_client.APPARMOR_OFF_SENTENCE
+    )
+    assert "Nothing was changed" in res.message
+    assert "/proc/mounts" not in res.message and "/proc/mounts" in res.details

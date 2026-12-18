@@ -82,8 +82,10 @@ from blocker.ui.widgets import (
     CheckItem,
     PanelBox,
     StatusBadge,
+    failure_details,
     qcolor_for_variant,
     run_off_gui_thread,
+    warn_with_details,
 )
 
 
@@ -1398,6 +1400,23 @@ class ApplicationsPage(QWidget):
         head.setReadOnly(True)
         head.setMaximumHeight(170)
         lay.addWidget(head)
+        aa_running = True
+        if plan.apparmor_actions:
+            import platform
+
+            from blocker.backends.apparmor import is_apparmor_lsm_enabled
+
+            aa_running = is_apparmor_lsm_enabled()
+            if not aa_running:
+                off = QLabel(
+                    f"<b>AppArmor is off in the kernel you booted ({platform.release()}).</b> Accepting saves "
+                    f"these rules for your next boot with AppArmor enabled; until then they don't protect "
+                    f"{app.name}.",
+                    dlg,
+                )
+                off.setWordWrap(True)
+                off.setTextFormat(Qt.TextFormat.RichText)
+                lay.addWidget(off)
         lay.addWidget(QLabel("Exactly what accepting this suggestion changes:", dlg))
         diff_view = QPlainTextEdit(plan_diff(plan), dlg)
         diff_view.setReadOnly(True)
@@ -1428,22 +1447,28 @@ class ApplicationsPage(QWidget):
         elif choice == 1:
             done: list[str] = []
             failed = ""
+            details = ""
             if plan.bwrap_after is not None:
                 save_bwrap_profile(plan.bwrap_after, title=f"Accepted AI suggestion for {app.name}")
                 app.has_saved_bwrap = True
                 done.append("Bubblewrap profile saved.")
             if plan.apparmor_actions:
-                ok, msg, _results, paired = run_off_gui_thread(self.queue.execute_pkexec_actions, plan.apparmor_actions)
+                ok, msg, results, paired = run_off_gui_thread(self.queue.execute_pkexec_actions, plan.apparmor_actions)
                 if ok:
                     self.queue.db.record_privileged_batch(paired)  # keep the user's other staged changes
-                    done.append("AppArmor changes applied.")
+                    done.append(
+                        "AppArmor rules applied and loaded."
+                        if aa_running
+                        else "AppArmor rules saved. They take effect the next time you boot with AppArmor enabled."
+                    )
                 else:
-                    failed = msg
+                    failed, details = msg, failure_details(results)
             if failed:
-                QMessageBox.warning(
+                warn_with_details(
                     self,
                     "AppArmor Part Not Applied",
-                    "\n".join([*done, "", f"AppArmor: {failed}", "", "The suggestion stays pending."]),
+                    "\n\n".join([*done, failed, "The suggestion stays pending, so you can try again."]),
+                    details,
                 )
             else:
                 set_status(sug.id, "applied")

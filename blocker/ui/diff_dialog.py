@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from blocker.backends.polkit import ChangeQueue, collect_batch_warnings
 from blocker.models import PrivilegedAction
-from blocker.ui.widgets import is_dark_mode
+from blocker.ui.widgets import failure_details, is_dark_mode, warn_with_details
 
 
 class PkexecApplyWorker(QThread):
@@ -315,5 +315,5 @@ class ReviewChangesDialog(QDialog):
             self.accept()
         else:
             self._set_busy(False)
-            QMessageBox.warning(self, "Apply Failed or Cancelled", msg)
+            warn_with_details(self, "Apply Failed or Cancelled", msg, failure_details(results))
             self._refresh()
