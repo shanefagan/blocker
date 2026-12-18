@@ -1,0 +1,182 @@
+"""Turn one reviewed AI suggestion into concrete changes and a unified diff (Qt-free).
+
+Each suggestion is accepted on its own, after the user has seen exactly this diff. Bubblewrap
+changes are saved as a normal, revertable profile change; AppArmor changes become privileged
+actions that go through the transactional root helper (one Polkit prompt).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import difflib
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from blocker.backends.apparmor import (
+    AA_INSTALL_FLAGS_FILE,
+    APPARMOR_DIR,
+    has_aa_install,
+    serialize_local_override,
+    update_blocker_flags_conf_text,
+    update_profile_mode_in_text,
+    validate_profile_text,
+)
+from blocker.backends.bwrap import format_bwrap_command_preview
+from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, PrivilegedAction
+from blocker.suggestions import Suggestion
+
+
+@dataclass
+class SuggestionPlan:
+    bwrap_before: BwrapProfile | None = None
+    bwrap_after: BwrapProfile | None = None
+    apparmor_actions: list[PrivilegedAction] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def empty(self) -> bool:
+        return self.bwrap_after is None and not self.apparmor_actions
+
+
+def _udiff(before: str, after: str, name: str) -> str:
+    lines = difflib.unified_diff(
+        before.splitlines(keepends=True), after.splitlines(keepends=True), f"{name} (current)", f"{name} (suggested)"
+    )
+    return "".join(lines)
+
+
+def proposed_bwrap(sug: Suggestion, current: BwrapProfile) -> BwrapProfile | None:
+    if not sug.bwrap:
+        return None
+    changes = dict(sug.bwrap)
+    if "xdg_folders" in changes:
+        changes["xdg_folders"] = {**current.xdg_folders, **changes["xdg_folders"]}
+    after = dataclasses.replace(current, **changes)
+    return None if after == current else after
+
+
+def target_profile(profiles: list[AppArmorProfile]) -> AppArmorProfile | None:
+    """The profile a suggestion edits: the one actually confining the app.
+
+    Apps often match several profiles (a disabled vendor one next to an apparmor.d one); editing
+    the first match could change a profile that is not even loaded. Enforce wins, then complain.
+    """
+    rank = {AppArmorMode.ENFORCE: 0, AppArmorMode.COMPLAIN: 1}
+    return min(profiles, key=lambda p: rank.get(p.mode, 2), default=None)
+
+
+def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list[PrivilegedAction]:
+    """Privileged actions for the AppArmor part, mirroring what the editor would stage."""
+    if not sug.apparmor:
+        return []
+    actions: list[PrivilegedAction] = []
+    ov = dataclasses.replace(profile.managed_overrides, xdg_access=dict(profile.managed_overrides.xdg_access))
+    for key, val in sug.apparmor.items():
+        if key == "xdg_access":
+            ov.xdg_access.update(val)
+        elif key != "mode":
+            setattr(ov, key, val)
+
+    local_rel = profile.local_include or f"local/{profile.filename}"
+    local_abs = Path(profile.local_file_path or str(APPARMOR_DIR / local_rel))
+    old_local = local_abs.read_text(encoding="utf-8", errors="replace") if local_abs.exists() else ""
+    new_local = serialize_local_override(profile.local_unmanaged_content, ov)
+
+    mode = AppArmorMode(sug.apparmor["mode"]) if "mode" in sug.apparmor else profile.mode
+    new_base = update_profile_mode_in_text(profile, mode) if mode != profile.mode else profile.raw_content
+
+    ok, err = validate_profile_text(new_base, staged_rel_files={local_rel: new_local})
+    if not ok:
+        raise ValueError(f"The suggested AppArmor policy does not compile: {err.splitlines()[0] if err else ''}")
+
+    tag = f"(AI suggestion {sug.id})"
+    if new_base != profile.raw_content:
+        actions.append(
+            PrivilegedAction(
+                kind="write_file",
+                description=f"Set AppArmor profile {profile.filename} to {mode.value} {tag}",
+                target_path=profile.file_path,
+                old_content=profile.raw_content,
+                new_content=new_base,
+            )
+        )
+        if has_aa_install():
+            flags_old = AA_INSTALL_FLAGS_FILE.read_text(encoding="utf-8") if AA_INSTALL_FLAGS_FILE.exists() else ""
+            flags_new = update_blocker_flags_conf_text(flags_old, profile.filename, mode)
+            if flags_new != flags_old:
+                actions.append(
+                    PrivilegedAction(
+                        kind="write_file",
+                        description=f"Persist {profile.filename} ({mode.value}) in flags.d {tag}",
+                        target_path=str(AA_INSTALL_FLAGS_FILE),
+                        old_content=flags_old,
+                        new_content=flags_new,
+                    )
+                )
+    if new_local != old_local:
+        actions.append(
+            PrivilegedAction(
+                kind="write_file",
+                description=f"Update local AppArmor overrides for {profile.profile_name} {tag}",
+                target_path=str(local_abs),
+                old_content=old_local,
+                new_content=new_local,
+            )
+        )
+    if actions:
+        actions.append(
+            PrivilegedAction(
+                kind="reload_apparmor",
+                description=f"Reload AppArmor profile {profile.filename} {tag}",
+                target_path=profile.file_path,
+            )
+        )
+    return actions
+
+
+def build_plan(
+    sug: Suggestion, bwrap_current: BwrapProfile | None, aa_profile: AppArmorProfile | None
+) -> SuggestionPlan:
+    plan = SuggestionPlan()
+    if sug.bwrap:
+        if bwrap_current is None:
+            plan.notes.append("Bubblewrap part skipped: no profile could be loaded for this app.")
+        else:
+            plan.bwrap_before = bwrap_current
+            plan.bwrap_after = proposed_bwrap(sug, bwrap_current)
+            if plan.bwrap_after is None:
+                plan.notes.append("Bubblewrap part already matches the current profile.")
+    if sug.apparmor:
+        if aa_profile is None:
+            plan.notes.append("AppArmor part skipped: this app has no AppArmor profile yet.")
+        else:
+            plan.apparmor_actions = proposed_apparmor_actions(sug, aa_profile)
+            if not plan.apparmor_actions:
+                plan.notes.append("AppArmor part already matches the current policy.")
+    return plan
+
+
+def plan_diff(plan: SuggestionPlan) -> str:
+    """Unified diff of everything accepting this suggestion would change."""
+    blocks: list[str] = []
+    if plan.bwrap_before is not None and plan.bwrap_after is not None:
+        before = json.dumps(dataclasses.asdict(plan.bwrap_before), indent=2, sort_keys=True) + "\n"
+        after = json.dumps(dataclasses.asdict(plan.bwrap_after), indent=2, sort_keys=True) + "\n"
+        blocks.append("=== Bubblewrap profile ===\n" + _udiff(before, after, f"{plan.bwrap_after.app_id}.json"))
+        blocks.append(
+            "=== Resulting bwrap command ===\n"
+            + _udiff(
+                format_bwrap_command_preview(plan.bwrap_before) + "\n",
+                format_bwrap_command_preview(plan.bwrap_after) + "\n",
+                "bwrap",
+            )
+        )
+    for act in plan.apparmor_actions:
+        if act.kind == "write_file":
+            blocks.append(f"=== {act.description} ===\n" + _udiff(act.old_content, act.new_content, act.target_path))
+        else:
+            blocks.append(f"=== {act.description} ===\napparmor_parser -r {act.target_path}\n")
+    if plan.notes:
+        blocks.append("".join(f"# {n}\n" for n in plan.notes))
+    return "\n".join(blocks).rstrip() + "\n"

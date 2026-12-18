@@ -18,7 +18,12 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 - `blocker/backends/` — Pure Python system backends (no Qt widget imports):
   - `apparmor.py` — Profile parser, header/license preservation, `audit deny` serializer, `aa-install` `flags.d` writer, unprivileged `apparmor_parser -S -K` validator.
   - `autostart_intel.py` — `~/.config/autostart/`, `/etc/xdg/autostart/`, and `systemd --user` background helper scanner & toggle.
-  - `bwrap.py` — Bubblewrap argv builder, quick-harden presets, profile persistence, `.desktop` override generator.
+  - `bwrap.py` — Pure Bubblewrap argv builder, quick-harden presets, profile loader/linter, `.desktop` override generator, systemd-scope launcher.
+  - `sandbox_launch.py` — Live launch plumbing: `xdg-dbus-proxy`, seccomp memfd, Landlock pre-exec, optional `pasta`.
+  - `seccomp_filter.py` — Dependency-free classic-BPF seccomp blocklist (x86_64/i386/aarch64).
+  - `landlock.py` — Landlock ABI detection and abstract-socket/signal scoping via `ctypes`.
+  - `privileged_client.py` — The only client of the root helper (pkexec invocation, result parsing, transaction manifests).
+  - `firewall.py` — Firewall backend detection (`ufw`, `firewalld`, `nftables`) and backend protocol.
   - `desktop_apps.py` — `.desktop` scanner joining AppArmor, UFW, Bubblewrap, network, privilege, portal, autostart, and display-session telemetry.
   - `display_intel.py` — Unprivileged `ss -x -H` + `/proc/<pid>/fd` Wayland vs. XWayland display protocol detector.
   - `ebpf_client.py` — Qt/subprocess client for `blocker/helper/ebpf_monitor.py`.
@@ -37,18 +42,25 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 - `blocker/helper/` — Privileged helpers invoked via `pkexec`:
   - `privileged_apply.py` — Strict allowlisted executor for `/etc/apparmor.d/*`, `/etc/apparmor/flags.d/99-blocker.conf`, `apparmor_parser`, `ufw`, `systemctl`, and `pacman -S apparmor.d`.
   - `ebpf_monitor.py` — Standalone `SYS_bpf` tracepoint monitor (`raw_tp/sock_send_length`, `raw_tp/sock_recv_length`).
+- `blocker/cli.py` — Qt-free argparse CLI (`blockerctl`, and `blocker --<option>`).
+- `blocker/suggestions.py` / `blocker/suggestion_apply.py` / `blocker/mcp_server.py` — Opt-in AI suggestion inbox, per-suggestion diff/accept logic, and the `blocker-mcp` server.
+- `blocker/backends/sandbox_probe.py` — In-sandbox escape probe (`blockerctl --probe`, **✓ Verify Sandbox**).
+- `blocker/xdg_dirs.py` — Localized XDG user directories.
 - `blocker/ui/` — PySide6/Qt6 workbench UI (`main_window.py`, `app_page.py`, `radar_page.py`, `flow_canvas.py`, `apparmor_page.py`, `apparmor_editor.py`, `ufw_page.py`, `history_page.py`, `posture_page.py`, `diff_dialog.py`, `widgets.py`).
 - `packaging/` — Arch `PKGBUILD`, Debian `debian/`, Fedora `blocker.spec`, AppArmor profile `packaging/apparmor/blocker`, Polkit policy, `.desktop` file, man pages, and `bump-version.sh`.
 - `tests/` — `pytest` suite (`test_blocker.py`, `test_versions.py`).
 
 ## Critical Invariants (Do Not Break)
 
-1. **Never block the Qt GUI thread**: All `pkexec`, `pacman`, `apparmor_parser` batch operations, `journalctl` scans, and full system refreshes must run in `QThread` workers (`PkexecApplyWorker`, `_RevertWorker`, `_StateRefreshWorker`). Wait cleanly for workers in `closeEvent` / `_shutdown_workers()`.
+1. **Never block the Qt GUI thread**: All `pkexec`, `pacman`, `apparmor_parser` batch operations, `journalctl` scans, and full system refreshes must run in `QThread` workers (`PkexecApplyWorker`, `_RevertWorker`, `_StateRefreshWorker`, `_NetTickWorker`), or `run_off_gui_thread()` for one-off calls. Wait cleanly for workers in `closeEvent` / `_shutdown_workers()`.
 2. **Preserve upstream AppArmor copyright & GPLv2 headers**: Whenever upgrading or rewriting an existing AppArmor profile, preserve its leading copyright / author / `SPDX-License-Identifier` header verbatim via `extract_header_comments()`. Never label a Blocker-generated fallback template as an upstream repo profile.
 3. **Maintain `aa-install` mode persistence**: On Arch/CachyOS systems with `apparmor.d-tools`, `/usr/share/libalpm/hooks/apparmor.hook` runs `aa-install --install` on every `pacman` transaction. Always persist mode changes to `/etc/apparmor/flags.d/99-blocker.conf` so updates do not revert user choices.
-4. **Strict Polkit helper allowlists**: `blocker/helper/privileged_apply.py` must reject path traversal outside `/etc/apparmor.d/` (except exact `/etc/apparmor/flags.d/99-blocker.conf`), arbitrary `pacman` packages, and arbitrary shell commands.
+4. **Strict, transactional Polkit helper**: `blocker/helper/privileged_apply.py` must reject path traversal outside `/etc/apparmor.d/` (except the exact flags.d and xdg tunable files), arbitrary `pacman` packages, and arbitrary shell commands; validate and compile a whole plan before changing anything; snapshot pre-images into `/var/lib/blocker/transactions/`; and roll back on failure. Rollback is only ever requested by transaction ID — never send restore content from the user's history DB to root.
 5. **Ephemeral eBPF only**: Never install persistent eBPF daemons or couple to external tools; the eBPF monitor must detach automatically when stopped or when Blocker closes.
 6. **Qt widget ergonomics**: Escape `&` as `&&` in `QPushButton` / `QCheckBox` labels; never mutate Qt widgets from worker threads.
+
+7. **Sandbox side channels stay closed**: never bind the raw session bus (only the `xdg-dbus-proxy` socket unless `dbus_unfiltered` is set), never bind `pipewire-0-manager`, keep the seccomp filter, Landlock scope and secret scrubbing on by default, and keep `build_bwrap_argv()` pure (live fds come from `sandbox_launch.prepare_launch`).
+8. **AI suggestions are data, not actions**: `blocker-mcp` must refuse every tool while the GUI opt-in is off, and may only queue suggestions in the vocabulary validated by `blocker/suggestions.py`. Never add an MCP tool that applies changes or toggles the opt-in, never add bulk accept: each suggestion is accepted individually from its diff (`blocker/suggestion_apply.py`). Render assistant text as plain text.
 
 ## Standard Verification Commands
 

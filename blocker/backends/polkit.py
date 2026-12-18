@@ -4,19 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
-import json
 import shlex
-import shutil
-import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from blocker.backends.history_db import HistoryDB, build_inverse_privileged_actions
+from blocker.backends.privileged_client import run_helper
 from blocker.models import PrivilegedAction
-
-SYSTEM_HELPER_BIN = Path("/usr/lib/blocker/blocker-apply")
-LOCAL_HELPER_SCRIPT = Path(__file__).resolve().parents[1] / "helper" / "privileged_apply.py"
 
 
 def collect_batch_warnings(actions: list[PrivilegedAction]) -> list[str]:
@@ -192,60 +186,24 @@ class ChangeQueue:
         if not batch:
             return True, "Nothing to apply.", [], []
 
-        pkexec_bin = shutil.which("pkexec")
-        if not pkexec_bin:
-            return False, "pkexec not found on this system (install polkit).", [], []
-
         paired = build_inverse_privileged_actions(batch)
         payload = {"actions": [dataclasses.asdict(a) for a in batch]}
-        raw_input = json.dumps(payload)
-
-        if SYSTEM_HELPER_BIN.is_file():
-            cmd = [pkexec_bin, str(SYSTEM_HELPER_BIN)]
-        else:
-            cmd = [pkexec_bin, sys.executable, str(LOCAL_HELPER_SCRIPT)]
 
         # Package installs (e.g. apparmor.d + post-install profile compilation) need a generous timeout
         has_pkg_install = any(a.kind == "pacman_install" for a in batch)
-        timeout_sec = 600 if has_pkg_install else 180
-
-        try:
-            res = subprocess.run(
-                cmd,
-                input=raw_input,
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return False, "Timed out waiting for Polkit authentication or command completion.", [], []
-        except OSError as exc:
-            return False, str(exc), [], []
-
-        if res.returncode in (126, 127):
-            err = res.stderr.strip() or "Authentication dismissed or not authorized."
-            return False, err, [], []
-
-        stdout = res.stdout.strip()
-        if stdout:
-            try:
-                parsed = json.loads(stdout.splitlines()[-1])
-                ok = bool(parsed.get("ok", False))
-                results = parsed.get("results", [])
-                if ok:
-                    return True, "All security changes applied and recorded in history.", results, paired
-                err_msg = parsed.get("error", "")
-                if not err_msg and results:
-                    failed = [r for r in results if not r.get("ok")]
-                    if failed:
-                        err_msg = f"{failed[0].get('description')}: {failed[0].get('message')}"
-                return False, err_msg or "Failed to apply one or more actions.", results, []
-            except json.JSONDecodeError:
-                pass
-
-        combined = "\n".join(x for x in (stdout, res.stderr.strip()) if x)
-        return False, combined or f"Helper exited with status {res.returncode}", [], []
+        res = run_helper(payload, timeout=600 if has_pkg_install else 180)
+        if not res.ok:
+            if res.rolled_back:
+                return (
+                    False,
+                    f"{res.message}\n\nNothing was changed: the helper rolled the batch back.",
+                    res.results,
+                    [],
+                )
+            return False, res.message, res.results, []
+        for _act, meta in paired:
+            meta["txid"] = res.txid
+        return True, res.message, res.results, paired
 
     def commit_applied_batch(
         self,

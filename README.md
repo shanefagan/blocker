@@ -77,12 +77,25 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
   - Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, Yama `ptrace_scope`, unprivileged eBPF/userns, ASLR, `kptr_restrict`/`dmesg_restrict`, kernel security & rejected unsigned module audit, and CPU speculative mitigations — highlighting platform/anti-cheat (`[EAC/Platform]`) prerequisites with Arch/CachyOS guidance and one-click report copying.
 
 - **SQLite Change History, Issue Detection & One-Click Rollback**
-  - Every Bubblewrap, AppArmor, and UFW change is stored over time in `~/.local/share/blocker/history.db` (SQLite WAL, `0600`) together with full pre-change file snapshots and inverse firewall commands.
-  - **Problematic Change Detection**: Automatically flags changes as `⚠ Problematic` when a sandboxed launch crashes within 2 seconds, when `journalctl` logs `apparmor="DENIED"` events for a modified profile after a change, or when a profile fails `apparmor_parser` validation.
+  - Every Bubblewrap, AppArmor, and UFW change is stored over time in `~/.local/share/blocker/history.db` (SQLite WAL, `0600`) as an index of changes; root-owned pre-images live in the helper's transaction log under `/var/lib/blocker/transactions/`.
+  - **Problematic Change Detection**: Automatically flags changes as `⚠ Problematic` when a sandboxed launch crashes within 2 seconds, when `journalctl` logs `apparmor="DENIED"` events for a modified profile after a change, or when a profile fails `apparmor_parser` validation. Denials caused by your own Blocker deny rules are recorded as *blocked as intended*, not as problems.
   - Revert any individual change (or batch-revert all problematic changes) from the **History & Rollback** page, the per-app alert banner, or the CLI (`blocker --history`, `blocker --revert-last`, `blocker --revert-problematic`, `blocker --revert <ID>`).
 
-- **Atomic Polkit (`pkexec`) Queue & Diff Review**
-  - Queues AppArmor and UFW changes, displays syntax-highlighted unified diffs and CLI commands (or exports a standalone `.sh` script), backs up modified files to `/etc/apparmor.d/.blocker-backups/`, and applies everything in a single `pkexec` transaction.
+- **Transactional Polkit (`pkexec`) Queue & Diff Review**
+  - Queues AppArmor and UFW changes, displays syntax-highlighted unified diffs and CLI commands (or exports a standalone `.sh` script), and applies everything in a single `pkexec` call.
+  - The root helper validates and compiles the whole plan first, stores pre-images in root-owned `/var/lib/blocker/transactions/<txid>/`, rolls everything back if any step fails, and logs each transaction to the journal. Rollback is requested by transaction ID, so restore data never comes from the user-writable history database.
+
+- **Sandbox Hardening (Bubblewrap)**
+  - Session D-Bus goes through `xdg-dbus-proxy` (portals, notifications, tray and screensaver only); the PipeWire manager socket is never exposed; a seccomp filter blocks `TIOCSTI`, nested user namespaces, keyrings, `bpf` and friends; Landlock (Linux 6.12+) scopes abstract Unix sockets and signals so Xwayland's abstract socket is unreachable; secrets are scrubbed from the environment; DNS works on systemd-resolved hosts; optional per-app private networking through `pasta`.
+  - Apps started from Blocker run in their own `app-blocker-<id>-<rand>.scope`, with logs in `~/.local/state/blocker/logs/`.
+
+- **Optional AI Confinement Suggestions (MCP, off by default)**
+  - Turn on **AI suggestions (MCP)** in the left rail to let an MCP client (for example Claude Desktop or Claude Code) use `blocker-mcp`. Until then every MCP tool refuses and nothing is shared.
+  - Each suggestion shows up as **✦ AI suggestion** in the Applications list (and under the *✦ AI Suggestions to Review* filter). Open it to read the assistant's rationale and the exact diff (Bubblewrap profile, resulting `bwrap` command, AppArmor files), then **Accept This Suggestion** or **Dismiss** it. Suggestions are accepted one at a time, never in bulk; accepted ones are recorded in History & Rollback like any other change.
+  - The vocabulary is restricted: no raw AppArmor rules, custom `bwrap` arguments, extra binds, or weaker hardening. Install with `pip install 'blocker[mcp]'` (or your distro's `python-mcp`).
+
+- **Sandbox Escape Probe**
+  - **✓ Verify Sandbox** (Bubblewrap tab) or `blockerctl --probe APP_ID` runs a small probe inside the app's sandbox and checks every restriction the profile promises: session bus reachability of `systemd --user`, the Xwayland abstract socket, the PipeWire manager socket, `TIOCSTI`, nested user namespaces, `keyctl`, `~/.ssh`, network and leaked secrets.
 
 ## Development & Checks
 
@@ -103,16 +116,21 @@ just check        # ruff lint + format check, bandit security scan, pytest, --ch
 
 ## CLI Reference
 
+`blockerctl` is the same CLI without the GUI (no Qt import), for SSH sessions and timers; `blocker <option>` also works.
+
 ```bash
-blocker                             # launch the Qt6 workbench GUI
-blocker --history                   # list recent SQLite-recorded security changes
-blocker --revert-last               # revert the most recent active change
-blocker --revert-problematic        # revert all changes flagged as problematic
-blocker --revert <ID>               # revert a specific change by ID
-blocker --export-rules <dir|.json>  # export personal bwrap, AppArmor & UFW ruleset
-blocker --import-rules <dir|.json>  # restore/sync a personal ruleset onto this machine
-blocker --check-install             # verify imports and offscreen Qt6 initialization
-blocker --version                   # print installed version
+blocker                                   # launch the Qt6 workbench GUI
+blockerctl --history                      # list recent recorded security changes (with transaction IDs)
+blockerctl --revert-last [--force]        # revert the most recent active change
+blockerctl --revert-problematic           # revert all changes flagged as problematic
+blockerctl --revert <ID> [--force]        # revert a change (--force overwrites files changed since)
+blockerctl --export-rules <dir|.json> [--sign-key ~/.ssh/id_ed25519]
+blockerctl --import-rules <dir|.json>     # dry run: show diffs and lint findings
+blockerctl --import-rules <src> --yes [--allowed-signers FILE] [--allow-dangerous]
+blockerctl --lint-bwrap <APP_ID>          # flag settings that weaken a saved sandbox
+blockerctl --check-install                # verify imports and offscreen Qt6 initialization
+blockerctl --version                      # print installed version
+blocker-mcp                               # optional MCP suggestion server (stdio; see above)
 ```
 
 ## Backing Up & Syncing Your Personal Ruleset

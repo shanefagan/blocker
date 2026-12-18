@@ -6,6 +6,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import secrets
 import shlex
 import shutil
 import stat
@@ -15,6 +16,7 @@ from pathlib import Path
 
 from blocker.backends.desktop_apps import strip_desktop_field_codes
 from blocker.models import BwrapExtraBind, BwrapProfile, DesktopApp
+from blocker.xdg_dirs import user_dir
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = Path.home() / ".config" / "blocker" / "bwrap"
@@ -169,61 +171,14 @@ def profile_path_for(app_id: str) -> Path:
     return CONFIG_DIR / f"{safe}.json"
 
 
-def load_bwrap_profile(app: DesktopApp) -> BwrapProfile:
-    """Load saved BwrapProfile for an app, or return sensible KDE/Wayland defaults."""
-    p = profile_path_for(app.app_id)
-    if p.exists():
-        with contextlib.suppress(OSError, json.JSONDecodeError, TypeError, ValueError):
-            data = json.loads(p.read_text(encoding="utf-8"))
-            extra = [
-                BwrapExtraBind(
-                    host_path=eb.get("host_path", ""),
-                    sandbox_path=eb.get("sandbox_path", ""),
-                    mode=eb.get("mode", "ro"),
-                )
-                for eb in data.get("extra_binds", [])
-                if eb.get("host_path")
-            ]
-            default_xdg = {
-                "Downloads": "rw",
-                "Documents": "none",
-                "Pictures": "none",
-                "Music": "none",
-                "Videos": "none",
-                "Desktop": "none",
-            }
-            default_xdg.update(data.get("xdg_folders", {}))
+_LITERALS: dict[str, tuple[str, ...]] = {
+    "home_mode": ("sandbox", "tmpfs", "real_ro", "real_rw"),
+    "network_isolation": ("host", "pasta"),
+}
 
-            return BwrapProfile(
-                app_id=data.get("app_id", app.app_id),
-                app_name=data.get("app_name", app.name),
-                exec_cmd=data.get("exec_cmd", app.exec_line),
-                desktop_filename=data.get("desktop_filename", app.desktop_filename),
-                share_net=bool(data.get("share_net", True)),
-                unshare_user=bool(data.get("unshare_user", False)),
-                unshare_ipc=bool(data.get("unshare_ipc", True)),
-                unshare_pid=bool(data.get("unshare_pid", True)),
-                unshare_uts=bool(data.get("unshare_uts", True)),
-                die_with_parent=bool(data.get("die_with_parent", True)),
-                new_session=bool(data.get("new_session", False)),
-                wayland=bool(data.get("wayland", True)),
-                x11=bool(data.get("x11", os.environ.get("XDG_SESSION_TYPE", "").lower() != "wayland")),
-                audio_pipewire=bool(data.get("audio_pipewire", True)),
-                dbus_session=bool(data.get("dbus_session", True)),
-                dbus_system=bool(data.get("dbus_system", False)),
-                gpu_dri=bool(data.get("gpu_dri", True)),
-                camera=bool(data.get("camera", False)),
-                usb_devices=bool(data.get("usb_devices", False)),
-                home_mode=data.get("home_mode", "sandbox"),
-                mount_opt_ro=bool(data.get("mount_opt_ro", True)),
-                mount_etc_ro=bool(data.get("mount_etc_ro", True)),
-                hide_ssh_gpg=bool(data.get("hide_ssh_gpg", True)),
-                clear_env=bool(data.get("clear_env", False)),
-                xdg_folders=default_xdg,  # type: ignore[arg-type]
-                extra_binds=extra,
-                custom_args=list(data.get("custom_args", [])),
-            )
 
+def default_bwrap_profile(app: DesktopApp) -> BwrapProfile:
+    """Sensible KDE/Wayland defaults for an app with no saved profile."""
     on_wayland = os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
     return BwrapProfile(
         app_id=app.app_id,
@@ -232,7 +187,99 @@ def load_bwrap_profile(app: DesktopApp) -> BwrapProfile:
         desktop_filename=app.desktop_filename,
         wayland=True,
         x11=not on_wayland,
+        new_session=not app.terminal,  # terminal apps need their controlling tty (seccomp blocks TIOCSTI)
     )
+
+
+def bwrap_profile_from_dict(data: dict, base: BwrapProfile) -> BwrapProfile:
+    """Overlay a saved/imported JSON dict onto `base`, coercing types and dropping unknown keys."""
+    kwargs: dict[str, object] = {}
+    for f in dataclasses.fields(BwrapProfile):
+        if f.name not in data:
+            continue
+        val = data[f.name]
+        cur = getattr(base, f.name)
+        if f.name == "extra_binds":
+            val = [
+                BwrapExtraBind(
+                    host_path=str(eb.get("host_path", "")),
+                    sandbox_path=str(eb.get("sandbox_path", "")),
+                    mode=eb.get("mode", "ro") if eb.get("mode") in ("ro", "rw", "tmpfs") else "ro",
+                )
+                for eb in (val if isinstance(val, list) else [])
+                if isinstance(eb, dict) and eb.get("host_path")
+            ]
+        elif f.name == "xdg_folders":
+            merged = dict(cur)
+            if isinstance(val, dict):
+                merged.update({str(k): v for k, v in val.items() if v in ("none", "ro", "rw")})
+            val = merged
+        elif isinstance(cur, bool):
+            val = bool(val)
+        elif isinstance(cur, list):
+            val = [str(x) for x in val] if isinstance(val, list) else list(cur)
+        elif isinstance(cur, str):
+            val = str(val)
+            if f.name in _LITERALS and val not in _LITERALS[f.name]:
+                val = cur
+        kwargs[f.name] = val
+    return dataclasses.replace(base, **kwargs)  # type: ignore[arg-type]
+
+
+def load_bwrap_profile(app: DesktopApp) -> BwrapProfile:
+    """Load saved BwrapProfile for an app, or return sensible KDE/Wayland defaults."""
+    base = default_bwrap_profile(app)
+    p = profile_path_for(app.app_id)
+    if p.exists():
+        with contextlib.suppress(OSError, json.JSONDecodeError, TypeError, ValueError):
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return bwrap_profile_from_dict(data, base)
+    return base
+
+
+_SENSITIVE_BIND_SUFFIXES = (".ssh", ".gnupg", ".aws", ".kube", ".pki", ".password-store", ".config", ".local")
+_DANGEROUS_CUSTOM_FLAGS = (
+    "--cap-add",
+    "--dev-bind",
+    "--bind",
+    "--share-net",
+    "--unsetenv",
+    "--chdir",
+    "--uid",
+    "--gid",
+)
+
+
+def lint_bwrap_profile(profile: BwrapProfile) -> list[tuple[str, str]]:
+    """Return (severity, message) findings for settings that weaken or bypass the sandbox.
+
+    "danger" findings are refused on import unless explicitly allowed; "warn" ones are shown.
+    """
+    home = Path.home()
+    runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    out: list[tuple[str, str]] = []
+    if profile.dbus_unfiltered:
+        out.append(("danger", "Raw session D-Bus: the app can start unsandboxed processes via systemd --user."))
+    if profile.home_mode == "real_rw":
+        out.append(("warn", "Real home is writable: the app can edit shell start-up files and autostart entries."))
+    if not profile.seccomp:
+        out.append(("warn", "Seccomp filter disabled (TIOCSTI, nested user namespaces, keyctl allowed)."))
+    for eb in profile.extra_binds:
+        hp = Path(eb.host_path.strip()).expanduser()
+        sensitive = (
+            hp in (Path("/"), home)
+            or str(hp).startswith((runtime, "/run/user/", "/var/run/docker.sock", "/run/docker.sock", "/run/podman"))
+            or any(hp == home / s or str(hp).startswith(f"{home / s}/") for s in _SENSITIVE_BIND_SUFFIXES)
+        )
+        if sensitive and eb.mode != "tmpfs":
+            sev = "danger" if eb.mode == "rw" or hp in (Path("/"), home) else "warn"
+            out.append((sev, f"Extra {eb.mode} bind of sensitive path {hp}"))
+    if profile.custom_args:
+        flagged = [a for a in profile.custom_args if a.split("=", 1)[0] in _DANGEROUS_CUSTOM_FLAGS]
+        sev = "danger" if flagged else "warn"
+        out.append((sev, f"Custom bwrap arguments: {' '.join(profile.custom_args)}"))
+    return out
 
 
 def load_bwrap_profile_by_id(app_id: str) -> BwrapProfile | None:
@@ -322,162 +369,207 @@ def delete_bwrap_profile(
         )
 
 
-def build_bwrap_argv(
-    profile: BwrapProfile,
-    extra_exec_args: list[str] | None = None,
-    ensure_dirs: bool = False,
-) -> list[str]:
-    """Construct complete bwrap command argv for usrmerge layouts."""
-    uid = os.getuid()
-    home_path = Path.home()
-    home = str(home_path)
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{uid}")
+def _resolv_conf_run_dirs() -> list[str]:
+    """Directories under /run that /etc/resolv.conf (and friends) point into (systemd-resolved, NM)."""
+    out: list[str] = []
+    for name in ("/etc/resolv.conf", "/etc/localtime"):
+        with contextlib.suppress(OSError):
+            real = Path(name).resolve()
+            if str(real).startswith("/run/") and real.exists() and str(real.parent) not in out:
+                out.append(str(real.parent))
+    if Path("/run/systemd/resolve").is_dir() and "/run/systemd/resolve" not in out:
+        out.append("/run/systemd/resolve")  # nss-resolve varlink socket
+    return out
 
-    argv: list[str] = ["bwrap"]
 
-    argv.extend(["--ro-bind", "/usr", "/usr"])
+MINIMAL_ETC = (
+    "/etc/ld.so.cache",
+    "/etc/localtime",
+    "/etc/resolv.conf",
+    "/etc/hosts",
+    "/etc/host.conf",
+    "/etc/gai.conf",
+    "/etc/nsswitch.conf",
+    "/etc/passwd",
+    "/etc/group",
+    "/etc/ssl",
+    "/etc/ca-certificates",
+    "/etc/pki",
+    "/etc/fonts",
+)
+WAYLAND_ONLY_ENV = (
+    ("QT_QPA_PLATFORM", "wayland"),
+    ("GDK_BACKEND", "wayland"),
+    ("ELECTRON_OZONE_PLATFORM_HINT", "wayland"),
+    ("MOZ_ENABLE_WAYLAND", "1"),
+)
+CLEARENV_KEEP = (
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "XDG_RUNTIME_DIR",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+    "QT_QPA_PLATFORM",
+    "QT_QPA_PLATFORMTHEME",
+)
+
+
+def _bind(flag: str, path: str, dest: str | None = None) -> list[str]:
+    return [flag, path, dest or path]
+
+
+def _filesystem_args(profile: BwrapProfile, runtime_dir: str) -> list[str]:
+    """Read-only system tree, private /tmp and /run, /etc (full or minimal) and DNS targets."""
+    argv = _bind("--ro-bind", "/usr")
     for link_str in ("/bin", "/sbin", "/lib", "/lib64"):
         lp = Path(link_str)
         if lp.is_symlink():
-            argv.extend(["--symlink", str(lp.readlink()), link_str])
+            argv += ["--symlink", str(lp.readlink()), link_str]
         elif lp.is_dir():
-            argv.extend(["--ro-bind-try", link_str, link_str])
-
-    argv.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", CONTAINER_TMP])
-    argv.extend(["--tmpfs", "/run", "--perms", "0700", "--dir", runtime_dir])
-    argv.extend(["--ro-bind-try", "/var/cache/fontconfig", "/var/cache/fontconfig"])
-    argv.extend(["--ro-bind-try", "/usr/share", "/usr/share"])
-
+            argv += _bind("--ro-bind-try", link_str)
+    argv += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", CONTAINER_TMP]
+    argv += ["--tmpfs", "/run", "--perms", "0700", "--dir", runtime_dir]
+    argv += _bind("--ro-bind-try", "/var/cache/fontconfig") + _bind("--ro-bind-try", "/usr/share")
     if profile.mount_etc_ro:
-        argv.extend(["--ro-bind-try", "/etc", "/etc"])
+        argv += _bind("--ro-bind-try", "/etc")
     else:
-        for minimal_etc in ("/etc/ld.so.cache", "/etc/localtime", "/etc/resolv.conf", "/etc/ssl", "/etc/fonts"):
-            argv.extend(["--ro-bind-try", minimal_etc, minimal_etc])
-
+        for minimal_etc in MINIMAL_ETC:
+            argv += _bind("--ro-bind-try", minimal_etc)
+    # /etc/resolv.conf is often a symlink into /run (systemd-resolved, NetworkManager): keep DNS working
+    for run_dir in _resolv_conf_run_dirs():
+        argv += _bind("--ro-bind-try", run_dir)
     if profile.mount_opt_ro and Path("/opt").exists():
-        argv.extend(["--ro-bind-try", "/opt", "/opt"])
+        argv += _bind("--ro-bind-try", "/opt")
+    return argv
 
-    argv.append("--share-net" if profile.share_net else "--unshare-net")
+
+def _namespace_args(profile: BwrapProfile) -> list[str]:
+    from blocker.backends.sandbox_launch import supports_disable_userns
+
+    argv = ["--share-net" if profile.share_net else "--unshare-net"]
     if profile.unshare_user:
         argv.append("--unshare-user")
-    if profile.unshare_ipc:
-        argv.append("--unshare-ipc")
-    if profile.unshare_pid:
-        argv.append("--unshare-pid")
-    if profile.unshare_uts:
-        argv.append("--unshare-uts")
-    if profile.die_with_parent:
-        argv.append("--die-with-parent")
-    if profile.new_session:
-        argv.append("--new-session")
+        if supports_disable_userns():
+            argv.append("--disable-userns")  # no nested user namespaces (bwrap >= 0.8)
+    for enabled, flag in (
+        (profile.unshare_ipc, "--unshare-ipc"),
+        (profile.unshare_pid, "--unshare-pid"),
+        (profile.unshare_uts, "--unshare-uts"),
+        (profile.die_with_parent, "--die-with-parent"),
+        (profile.new_session, "--new-session"),
+    ):
+        if enabled:
+            argv.append(flag)
+    return argv
 
+
+def _device_args(profile: BwrapProfile) -> list[str]:
     dev_dir = Path("/dev")
+    argv: list[str] = []
     if profile.gpu_dri:
-        argv.extend(["--dev-bind-try", "/dev/dri", "/dev/dri"])
-        argv.extend(["--ro-bind-try", "/sys/dev/char", "/sys/dev/char"])
-        argv.extend(["--ro-bind-try", "/sys/devices", "/sys/devices"])
+        argv += _bind("--dev-bind-try", "/dev/dri")
+        argv += _bind("--ro-bind-try", "/sys/dev/char") + _bind("--ro-bind-try", "/sys/devices")
         for nv_dev in sorted(dev_dir.glob("nvidia*")):
-            s_nv = str(nv_dev)
-            argv.extend(["--dev-bind-try", s_nv, s_nv])
-
+            argv += _bind("--dev-bind-try", str(nv_dev))
     if profile.camera:
         for vdev in sorted(dev_dir.glob("video*")):
-            s_vd = str(vdev)
-            argv.extend(["--dev-bind-try", s_vd, s_vd])
-        argv.extend(["--ro-bind-try", "/sys/class/video4linux", "/sys/class/video4linux"])
-
+            argv += _bind("--dev-bind-try", str(vdev))
+        argv += _bind("--ro-bind-try", "/sys/class/video4linux")
     if profile.usb_devices:
-        argv.extend(["--dev-bind-try", "/dev/bus/usb", "/dev/bus/usb"])
+        argv += _bind("--dev-bind-try", "/dev/bus/usb")
+    return argv
 
-    wayland_disp = os.environ.get("WAYLAND_DISPLAY", "wayland-0")
+
+def _display_args(profile: BwrapProfile, runtime_dir: str) -> list[str]:
+    argv: list[str] = []
     if profile.wayland:
-        wl_sock = f"{runtime_dir}/{wayland_disp}"
-        argv.extend(["--bind-try", wl_sock, wl_sock])
+        wl_sock = f"{runtime_dir}/{os.environ.get('WAYLAND_DISPLAY', 'wayland-0')}"
+        argv += _bind("--bind-try", wl_sock)
         if Path(f"{wl_sock}.lock").exists():
-            argv.extend(["--bind-try", f"{wl_sock}.lock", f"{wl_sock}.lock"])
+            argv += _bind("--bind-try", f"{wl_sock}.lock")
     else:
-        argv.extend(["--unsetenv", "WAYLAND_DISPLAY"])
-
+        argv += ["--unsetenv", "WAYLAND_DISPLAY"]
     if profile.x11:
-        argv.extend(["--ro-bind-try", X11_SOCK_DIR, X11_SOCK_DIR])
+        argv += _bind("--ro-bind-try", X11_SOCK_DIR)
         xauth = os.environ.get("XAUTHORITY", "")
         if xauth and Path(xauth).exists():
-            argv.extend(["--ro-bind-try", xauth, xauth])
+            argv += _bind("--ro-bind-try", xauth)
     else:
-        argv.extend(["--unsetenv", "DISPLAY", "--unsetenv", "XAUTHORITY"])
+        argv += ["--unsetenv", "DISPLAY", "--unsetenv", "XAUTHORITY"]
         if profile.wayland:
-            argv.extend(
-                [
-                    "--setenv",
-                    "QT_QPA_PLATFORM",
-                    "wayland",
-                    "--setenv",
-                    "GDK_BACKEND",
-                    "wayland",
-                    "--setenv",
-                    "ELECTRON_OZONE_PLATFORM_HINT",
-                    "wayland",
-                    "--setenv",
-                    "MOZ_ENABLE_WAYLAND",
-                    "1",
-                ]
-            )
+            for name, value in WAYLAND_ONLY_ENV:
+                argv += ["--setenv", name, value]
+    return argv
 
+
+def _session_socket_args(profile: BwrapProfile, runtime_dir: str, dbus_proxy_socket: str | None) -> list[str]:
+    """Audio sockets and the session/system bus (filtered proxy unless explicitly unfiltered)."""
+    from blocker.backends.sandbox_launch import session_bus_path
+
+    argv: list[str] = []
     if profile.audio_pipewire:
-        for pw_sock in ("pipewire-0", "pipewire-0-manager", "pulse"):
-            cand = f"{runtime_dir}/{pw_sock}"
-            argv.extend(["--bind-try", cand, cand])
-        argv.extend(["--dev-bind-try", "/dev/snd", "/dev/snd"])
-
-    if profile.dbus_session:
-        bus_sock = f"{runtime_dir}/bus"
-        argv.extend(["--bind-try", bus_sock, bus_sock])
+        # Never pipewire-0-manager: that socket is "unrestricted" (all mics, cameras, screencasts)
+        for pw_sock in ("pipewire-0", "pulse"):
+            argv += _bind("--bind-try", f"{runtime_dir}/{pw_sock}")
+        argv += _bind("--dev-bind-try", "/dev/snd")
+    bus_dst = f"{runtime_dir}/bus"
+    if profile.dbus_session and profile.dbus_unfiltered:
+        argv += _bind("--bind-try", session_bus_path() or bus_dst, bus_dst)
+        argv += ["--setenv", "DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus_dst}"]
+    elif profile.dbus_session and dbus_proxy_socket:
+        argv += _bind("--bind", dbus_proxy_socket, bus_dst)
+        argv += ["--setenv", "DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus_dst}"]
     else:
-        argv.extend(["--unsetenv", "DBUS_SESSION_BUS_ADDRESS"])
-
+        argv += ["--unsetenv", "DBUS_SESSION_BUS_ADDRESS"]
     if profile.dbus_system:
-        argv.extend(["--bind-try", "/run/dbus/system_bus_socket", "/run/dbus/system_bus_socket"])
+        argv += _bind("--bind-try", "/run/dbus/system_bus_socket")
+    return argv
 
-    if profile.home_mode == "sandbox":
-        sbox_home = SANDBOX_HOMES_DIR / _sanitize_app_id(profile.app_id)
-        if ensure_dirs:
-            SANDBOX_HOMES_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-            sbox_home.mkdir(parents=True, exist_ok=True, mode=0o700)
-        argv.extend(["--bind", str(sbox_home), home])
+
+def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
+    """Home isolation, secret masking, XDG folder access and extra binds."""
+    home_path = Path.home()
+    home = str(home_path)
+    argv: list[str] = []
+    if profile.home_mode in ("sandbox", "tmpfs"):
+        if profile.home_mode == "sandbox":
+            sbox_home = SANDBOX_HOMES_DIR / _sanitize_app_id(profile.app_id)
+            if ensure_dirs:
+                SANDBOX_HOMES_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+                sbox_home.mkdir(parents=True, exist_ok=True, mode=0o700)
+            argv += _bind("--bind", str(sbox_home), home)
+        else:
+            argv += ["--tmpfs", home]
         for rel_cfg in THEME_CONFIG_PATHS:
             src_cfg = home_path / rel_cfg
             if src_cfg.exists():
-                s_cfg = str(src_cfg)
-                argv.extend(["--ro-bind-try", s_cfg, s_cfg])
-    elif profile.home_mode == "tmpfs":
-        argv.extend(["--tmpfs", home])
-        for rel_cfg in THEME_CONFIG_PATHS:
-            src_cfg = home_path / rel_cfg
-            if src_cfg.exists():
-                s_cfg = str(src_cfg)
-                argv.extend(["--ro-bind-try", s_cfg, s_cfg])
+                argv += _bind("--ro-bind-try", str(src_cfg))
     elif profile.home_mode == "real_ro":
-        argv.extend(["--ro-bind", home, home])
+        argv += _bind("--ro-bind", home)
     elif profile.home_mode == "real_rw":
-        argv.extend(["--bind", home, home])
+        argv += _bind("--bind", home)
 
-    if profile.hide_ssh_gpg and profile.home_mode in ("real_ro", "real_rw"):
+    real_home = profile.home_mode in ("real_ro", "real_rw")
+    if profile.hide_ssh_gpg and real_home:
         for sec_rel in SENSITIVE_HOME_DIRS:
-            sec_abs = home_path / sec_rel
-            if sec_abs.is_dir():
-                argv.extend(["--tmpfs", str(sec_abs)])
+            if (home_path / sec_rel).is_dir():
+                argv += ["--tmpfs", str(home_path / sec_rel)]
 
     for folder, access in profile.xdg_folders.items():
-        folder_abs = home_path / folder
+        folder_abs = user_dir(folder, home_path)
         if not folder_abs.exists():
             continue
-        s_fld = str(folder_abs)
         if access == "rw":
-            argv.extend(["--bind-try", s_fld, s_fld])
+            argv += _bind("--bind-try", str(folder_abs))
         elif access == "ro":
-            argv.extend(["--ro-bind-try", s_fld, s_fld])
-        elif access == "none" and profile.home_mode in ("real_ro", "real_rw"):
-            argv.extend(["--tmpfs", s_fld])
+            argv += _bind("--ro-bind-try", str(folder_abs))
+        elif access == "none" and real_home:
+            argv += ["--tmpfs", str(folder_abs)]
 
     for eb in profile.extra_binds:
         raw_hp = eb.host_path.strip()
@@ -486,55 +578,72 @@ def build_bwrap_argv(
         hp = str(Path(raw_hp).expanduser())
         sp = str(Path(eb.sandbox_path.strip()).expanduser()) if eb.sandbox_path.strip() else hp
         if eb.mode == "tmpfs":
-            argv.extend(["--tmpfs", sp])
-        elif eb.mode == "rw":
-            argv.extend(["--bind-try", hp, sp])
+            argv += ["--tmpfs", sp]
         else:
-            argv.extend(["--ro-bind-try", hp, sp])
+            argv += _bind("--bind-try" if eb.mode == "rw" else "--ro-bind-try", hp, sp)
+    return argv
 
+
+def _env_args(profile: BwrapProfile, runtime_dir: str, dbus_proxy_socket: str | None) -> list[str]:
+    from blocker.backends.sandbox_launch import secret_env_names
+
+    argv: list[str] = []
     if profile.clear_env:
         argv.append("--clearenv")
-        keep_vars = [
-            "HOME",
-            "USER",
-            "LOGNAME",
-            "PATH",
-            "LANG",
-            "LC_ALL",
-            "TERM",
-            "XDG_RUNTIME_DIR",
-            "XDG_CURRENT_DESKTOP",
-            "XDG_SESSION_TYPE",
-            "QT_QPA_PLATFORM",
-            "QT_QPA_PLATFORMTHEME",
-        ]
+        keep = list(CLEARENV_KEEP)
         if profile.wayland:
-            keep_vars.append("WAYLAND_DISPLAY")
+            keep.append("WAYLAND_DISPLAY")
         if profile.x11:
-            keep_vars.extend(["DISPLAY", "XAUTHORITY"])
-        if profile.dbus_session:
-            keep_vars.append("DBUS_SESSION_BUS_ADDRESS")
-        for kv in keep_vars:
+            keep += ["DISPLAY", "XAUTHORITY"]
+        for kv in keep:
             if kv in os.environ:
-                argv.extend(["--setenv", kv, os.environ[kv]])
-
-    if profile.custom_args:
-        argv.extend(profile.custom_args)
-
-    target_argv = strip_desktop_field_codes(profile.exec_cmd)
-    if not target_argv:
-        target_argv = [profile.app_id]
-    if extra_exec_args:
-        target_argv.extend(extra_exec_args)
-
-    argv.append("--")
-    argv.extend(target_argv)
+                argv += ["--setenv", kv, os.environ[kv]]
+        if profile.dbus_session and (dbus_proxy_socket or profile.dbus_unfiltered):
+            argv += ["--setenv", "DBUS_SESSION_BUS_ADDRESS", f"unix:path={runtime_dir}/bus"]
+    elif profile.scrub_secrets:
+        for name in secret_env_names():
+            argv += ["--unsetenv", name]
     return argv
+
+
+def build_bwrap_argv(
+    profile: BwrapProfile,
+    extra_exec_args: list[str] | None = None,
+    ensure_dirs: bool = False,
+    *,
+    dbus_proxy_socket: str | None = None,
+    seccomp_fd: int | None = None,
+) -> list[str]:
+    """Construct complete bwrap command argv for usrmerge layouts.
+
+    Pure apart from reading the environment and filesystem layout. Live resources (the filtered
+    D-Bus proxy socket and the seccomp memfd) are passed in by `sandbox_launch.prepare_launch`.
+    """
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    argv: list[str] = ["bwrap"]
+    argv += _filesystem_args(profile, runtime_dir)
+    argv += _namespace_args(profile)
+    argv += _device_args(profile)
+    argv += _display_args(profile, runtime_dir)
+    argv += _session_socket_args(profile, runtime_dir, dbus_proxy_socket)
+    argv += _home_args(profile, ensure_dirs)
+    argv += _env_args(profile, runtime_dir, dbus_proxy_socket)
+    if seccomp_fd is not None:
+        argv += ["--seccomp", str(seccomp_fd)]
+    argv += profile.custom_args
+
+    target_argv = strip_desktop_field_codes(profile.exec_cmd) or [profile.app_id]
+    return [*argv, "--", *target_argv, *(extra_exec_args or [])]
 
 
 def format_bwrap_command_preview(profile: BwrapProfile) -> str:
     """Format multi-line human-readable bwrap command preview."""
-    argv = build_bwrap_argv(profile, ensure_dirs=False)
+    from blocker.backends.sandbox_launch import dbus_proxy_available
+
+    proxy_hint = "$XDG_RUNTIME_DIR/blocker/dbus-proxy/<filtered>" if dbus_proxy_available() else None
+    argv = build_bwrap_argv(
+        profile, ensure_dirs=False, dbus_proxy_socket=proxy_hint, seccomp_fd=3 if profile.seccomp else None
+    )
     lines: list[str] = ["bwrap \\"]
     i = 1
     while i < len(argv):
@@ -546,7 +655,7 @@ def format_bwrap_command_preview(profile: BwrapProfile) -> str:
         if tok in ("--ro-bind", "--ro-bind-try", "--bind", "--bind-try", "--dev-bind-try", "--symlink", "--setenv"):
             chunk = argv[i : i + 3]
             i += 3
-        elif tok in ("--tmpfs", "--proc", "--dev", "--dir", "--unsetenv"):
+        elif tok in ("--tmpfs", "--proc", "--dev", "--dir", "--unsetenv", "--seccomp"):
             chunk = argv[i : i + 2]
             i += 2
         elif tok == "--perms":
@@ -560,15 +669,55 @@ def format_bwrap_command_preview(profile: BwrapProfile) -> str:
     return "\n".join(lines)
 
 
-def launch_in_bwrap(profile: BwrapProfile, extra_args: list[str] | None = None) -> subprocess.Popen[bytes]:
-    """Spawn the configured application inside its Bubblewrap sandbox."""
-    argv = build_bwrap_argv(profile, extra_exec_args=extra_args, ensure_dirs=True)
-    return subprocess.Popen(
-        argv,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
+LOG_DIR = Path.home() / ".local" / "state" / "blocker" / "logs"
+
+
+@dataclasses.dataclass
+class SandboxProcess:
+    """A sandboxed app started from the GUI: its runner process, log file and systemd scope."""
+
+    proc: subprocess.Popen[bytes]
+    log_path: Path
+    unit: str
+
+    def log_tail(self, max_lines: int = 12) -> str:
+        with contextlib.suppress(OSError):
+            lines = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            return "\n".join(lines[-max_lines:]).strip()
+        return ""
+
+
+def scope_unit_name(app_id: str) -> str:
+    """systemd scope name following KDE's app-<launcher>-<appid>-<random> convention."""
+    safe = "".join(ch if ch.isalnum() or ch in "_.:" else "_" for ch in app_id)[:80] or "app"
+    return f"app-blocker-{safe}-{secrets.token_hex(4)}.scope"
+
+
+def launch_in_bwrap(profile: BwrapProfile, extra_args: list[str] | None = None) -> SandboxProcess:
+    """Start the app through blocker-bwrap-exec in its own systemd user scope.
+
+    The runner owns the D-Bus proxy, seccomp filter and Landlock domain for the app's lifetime,
+    output goes to a per-app log file (never an undrained pipe), and the app outlives Blocker.
+    """
+    runner = _resolve_bwrap_exec_command()
+    cmd = [runner, "--app-id", profile.app_id, "--", *(extra_args or [])]
+    unit = scope_unit_name(profile.app_id)
+    systemd_run = shutil.which("systemd-run")
+    if systemd_run:
+        cmd = [systemd_run, "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", *cmd]
+    LOG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    log_path = LOG_DIR / f"{_sanitize_app_id(profile.app_id)}.log"
+    env = dict(os.environ, BLOCKER_SCOPE_UNIT=unit if systemd_run else "")
+    with log_path.open("wb") as log_fh:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=env,
+        )
+    return SandboxProcess(proc=proc, log_path=log_path, unit=unit if systemd_run else "")
 
 
 def _resolve_bwrap_exec_command() -> str:

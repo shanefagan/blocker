@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
+import os
 import sys
 import time
 
-from blocker.backends.bwrap import build_bwrap_argv, load_bwrap_profile_by_id
+from blocker.backends.bwrap import load_bwrap_profile_by_id
 from blocker.backends.history_db import HistoryDB
+from blocker.backends.sandbox_launch import run_sandboxed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,20 +37,25 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"blocker-bwrap-exec: no saved bwrap profile for '{app_id}'\n")
         return 1
 
-    bwrap_argv = build_bwrap_argv(profile, extra_exec_args=extra, ensure_dirs=True)
     t0 = time.monotonic()
-    res = subprocess.run(bwrap_argv, check=False)
+    try:
+        returncode = run_sandboxed(profile, extra)
+    except (OSError, RuntimeError, ValueError) as exc:
+        sys.stderr.write(f"blocker-bwrap-exec: could not start sandbox: {exc}\n")
+        returncode = 127
     elapsed = time.monotonic() - t0
 
     # If the sandboxed launch crashed within 2 seconds, flag the app's bwrap change as problematic
-    if res.returncode != 0 and elapsed < 2.0:
+    if returncode != 0 and elapsed < 2.0:
+        unit = os.environ.get("BLOCKER_SCOPE_UNIT", "")
+        where = f"; see journalctl --user -u {unit}" if unit else ""
         HistoryDB().record_incident(
             source="bwrap_exit",
             subject=app_id,
-            detail=f"Sandboxed launch exited in {elapsed:.2f}s with status {res.returncode}",
+            detail=f"Sandboxed launch exited in {elapsed:.2f}s with status {returncode}{where}",
             mark_problematic=True,
         )
-    return res.returncode
+    return returncode
 
 
 if __name__ == "__main__":

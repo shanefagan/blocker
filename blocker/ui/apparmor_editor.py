@@ -33,7 +33,6 @@ from blocker.backends.apparmor import (
     APPARMOR_DIR,
     build_confined_desktop_profile,
     has_aa_install,
-    is_apparmor_d_in_repos,
     serialize_local_override,
     update_blocker_flags_conf_text,
     update_profile_mode_in_text,
@@ -54,7 +53,15 @@ from blocker.models import (
     PrivilegedAction,
     ProfileOrigin,
 )
-from blocker.ui.widgets import BannerBox, CheckItem, PanelBox, StatusBadge, is_dark_mode, qcolor_for_variant
+from blocker.ui.widgets import (
+    BannerBox,
+    CheckItem,
+    PanelBox,
+    StatusBadge,
+    is_dark_mode,
+    qcolor_for_variant,
+    run_off_gui_thread,
+)
 
 
 def badge_for_mode(mode: AppArmorMode) -> tuple[str, str]:
@@ -90,7 +97,7 @@ class AppArmorProfileEditor(QWidget):
         self._updating = False
         self._custom_paths: list[CustomAppArmorPath] = []
         self._selected_mode = AppArmorMode.COMPLAIN
-        self._aa_d_in_repo = is_apparmor_d_in_repos()
+        self._aa_d_in_repo = False  # filled in by the background refresh (pacman -Si is slow)
         self._complain_activity: dict[str, ProfileComplaintStats] = {}
         self._observed_runs: dict[str, float] = {}
         self._log_suggestions: dict[str, list[AppArmorLogSuggestion]] = {}
@@ -456,6 +463,13 @@ class AppArmorProfileEditor(QWidget):
             self._mode_buttons[mode].setChecked(True)
         self._refresh_live_preview()
 
+    def set_apparmor_d_in_repo(self, available: bool) -> None:
+        """Update the install button without reloading the profile (keeps unsaved edits)."""
+        self._aa_d_in_repo = available
+        p = self._profile
+        if p is not None and p.missing_includes and p.needs_apparmor_d_base:
+            self.install_aa_d_btn.setVisible(available)
+
     def set_complain_activity(self, activity: dict[str, ProfileComplaintStats]) -> None:
         self._complain_activity = activity
 
@@ -809,7 +823,7 @@ class AppArmorProfileEditor(QWidget):
         new_base_raw = update_profile_mode_in_text(p, target_mode)
 
         if target_mode != AppArmorMode.DISABLED:
-            valid, err = validate_profile_text(new_base_raw, staged_rel_files={local_rel: new_local})
+            valid, err = run_off_gui_thread(validate_profile_text, new_base_raw, {local_rel: new_local})
             if not valid:
                 QMessageBox.critical(
                     self,
@@ -852,13 +866,42 @@ class AppArmorProfileEditor(QWidget):
                     "desktop or system tools if rules are too strict."
                 )
 
+        is_stub_upgrade = (
+            "unconfined" in p.flags
+            and target_mode in (AppArmorMode.COMPLAIN, AppArmorMode.ENFORCE)
+            and len(p.abstractions) == 0
+            and len(p.file_rules) == 0
+        )
+        base_target = p.file_path
+        if new_base_raw != old_disk_raw and is_stub_upgrade and p.is_repo_owned:
+            # Never overwrite a packaged stub: install a Blocker-owned profile and disable the stub,
+            # so package updates neither clobber the profile nor raise .pacnew/conffile prompts.
+            base_target = str(APPARMOR_DIR / f"blocker.{p.filename}")
+            self.queue.stage(
+                PrivilegedAction(
+                    kind="set_disable_symlink",
+                    description=f"Disable packaged stub {p.filename} (replaced by blocker.{p.filename})",
+                    target_path=p.file_path,
+                    enabled=True,
+                )
+            )
+        elif new_base_raw != old_disk_raw and p.is_repo_owned:
+            action_warnings.append(
+                f"'{p.filename}' is owned by a package: this edits a vendor file. Package updates will keep "
+                "your copy (.pacnew/.rpmnew) or ask on Debian, and you may miss upstream fixes until you merge them."
+            )
         if new_base_raw != old_disk_raw:
+            cur_target_raw = (
+                Path(base_target).read_text(encoding="utf-8", errors="replace")
+                if base_target != p.file_path and Path(base_target).exists()
+                else old_disk_raw
+            )
             self.queue.stage(
                 PrivilegedAction(
                     kind="write_file",
-                    description=f"Update AppArmor profile {p.filename} ({target_mode.value})",
-                    target_path=p.file_path,
-                    old_content=old_disk_raw,
+                    description=f"Update AppArmor profile {Path(base_target).name} ({target_mode.value})",
+                    target_path=base_target,
+                    old_content=cur_target_raw if base_target != p.file_path else old_disk_raw,
                     new_content=new_base_raw,
                     warnings=action_warnings,
                 )
@@ -932,8 +975,8 @@ class AppArmorProfileEditor(QWidget):
             self.queue.stage(
                 PrivilegedAction(
                     kind="reload_apparmor",
-                    description=f"Reload AppArmor profile {p.filename} into kernel",
-                    target_path=p.file_path,
+                    description=f"Reload AppArmor profile {Path(base_target).name} into kernel",
+                    target_path=base_target,
                 )
             )
 

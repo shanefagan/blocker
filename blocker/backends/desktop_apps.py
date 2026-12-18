@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import contextlib
 import json
+import os
 import shlex
 import shutil
 import xml.etree.ElementTree as ET  # nosec B405
@@ -34,10 +35,24 @@ from blocker.models import (
     UfwAppPreset,
 )
 
-SYSTEM_APPS_DIRS = (
-    Path("/usr/share/applications"),
-    Path("/usr/local/share/applications"),
-)
+
+def _xdg_data_dirs() -> list[Path]:
+    """$XDG_DATA_DIRS (spec default /usr/local/share:/usr/share), skipping Flatpak/Snap exports."""
+    raw = os.environ.get("XDG_DATA_DIRS", "").strip() or "/usr/local/share:/usr/share"
+    out: list[Path] = []
+    for part in raw.split(":"):
+        if not part.startswith("/") or "flatpak" in part or "/snapd/" in part:
+            continue  # sandboxed packages have their own permission tooling (Flatseal)
+        d = Path(part) / "applications"
+        if d not in out:
+            out.append(d)
+    for fallback in (Path("/usr/share/applications"), Path("/usr/local/share/applications")):
+        if fallback not in out:
+            out.append(fallback)
+    return out
+
+
+SYSTEM_APPS_DIRS = tuple(_xdg_data_dirs())
 USER_APPS_DIR = Path.home() / ".local" / "share" / "applications"
 BWRAP_CONFIG_DIR = Path.home() / ".config" / "blocker" / "bwrap"
 KMENUEDIT_MENU_FILE = Path.home() / ".config" / "menus" / "applications-kmenuedit.menu"
@@ -182,7 +197,7 @@ def discover_desktop_apps(
     kmenu_hidden = load_kmenuedit_hidden_desktops()
 
     desktop_files: dict[str, Path] = {}
-    for sdir in SYSTEM_APPS_DIRS:
+    for sdir in reversed(SYSTEM_APPS_DIRS):  # earlier XDG_DATA_DIRS entries take precedence
         if sdir.exists():
             for p in sorted(sdir.glob("*.desktop")):
                 desktop_files[p.name] = p

@@ -4,6 +4,47 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-18
+
+### Security
+- **Bubblewrap session bus is filtered** through `xdg-dbus-proxy` (talk to portals, notifications, tray and screensaver; own only the app's own names). The raw bus, which let a sandboxed app start unsandboxed processes through `systemd --user`, is now an explicit, linted opt-in (`dbus_unfiltered`). `xdg-dbus-proxy` is a new package dependency.
+- **Abstract Unix sockets are scoped with Landlock ABI 6** (Linux 6.12+) for every sandboxed launch, so Xwayland's `@/tmp/.X11-unix/X0` and host abstract sockets are unreachable even when the network is shared. AppArmor "Deny X11" now also denies the abstract address.
+- **`pipewire-0-manager` is never bound** into sandboxes (it grants unrestricted PipeWire access, including cameras and screencasts). The audio toggle now says plainly that it includes recording.
+- **Seccomp filter for sandboxes** (dependency-free classic BPF): blocks `TIOCSTI`/`TIOCLINUX`, nested user namespaces, keyring, `perf_event_open`, `bpf`, `userfaultfd`, kexec, module loading, the mount API and `syslog`. `--disable-userns` is added on bwrap ≥ 0.8, `--new-session` is on for non-terminal apps, and secrets (`*TOKEN*`, `SSH_AUTH_SOCK`, cloud credentials…) are scrubbed from the environment.
+- **Root helper is transactional**: plans are validated and compiled with `apparmor_parser -Q -K` before anything changes, pre-images go to root-owned `/var/lib/blocker/transactions/<txid>/`, a failing action restores everything, and each transaction is logged to the journal with the caller's UID. Rollback is requested by transaction ID only, so the user-writable history database can no longer feed content to root.
+- **Polkit `apply` action uses `auth_admin`** instead of `auth_admin_keep`.
+- **The source-tree helper is never run as root** unless `BLOCKER_DEV_HELPER=1` is set.
+- **Log-tuner rules escape AppArmor metacharacters** (`* ? [ ] { } ^ @ # , "`), so a confined app cannot turn its own denial into a wildcard allow. Hex-encoded audit names are decoded.
+- **Imports are a dry run by default** (`--import-rules` shows the diff and lint findings; `--yes` applies), Bubblewrap profiles that weaken the sandbox are skipped unless `--allow-dangerous`, and JSON bundles can be signed and verified with `ssh-keygen -Y` (`--sign-key`, `--allowed-signers`).
+- Blocker's own AppArmor profile now denies writes to shell and login start-up files and documents that it is defence in depth, not a boundary.
+
+### Fixed
+- DNS inside sandboxes on systemd-resolved / NetworkManager hosts (`/etc/resolv.conf` symlinks into `/run` are bound read-only).
+- "Run in bwrap" no longer hangs chatty apps on an undrained stderr pipe or kills them when Blocker closes: apps start in their own `app-blocker-<id>-<rand>.scope` with output in `~/.local/state/blocker/logs/`.
+- A batch that failed midway was left half-applied and missing from history; it is now rolled back by the helper.
+- Blocker's own `audit deny` hits no longer mark the user's change as Problematic; they are recorded as "blocked as intended" evidence.
+- SQLite connections are closed after each use; the database, WAL and SHM files are created `0600`; schema migrations use `PRAGMA user_version`; history is pruned to the newest 2,000 changes; change listing no longer runs two queries per row.
+- Saving from the Bubblewrap tab kept only the fields with widgets, silently dropping custom arguments and other settings.
+- The GUI thread no longer walks `/proc` every second while the eBPF monitor runs, runs `pacman -Si` at start-up, or blocks on `apparmor_parser` and `busctl`.
+- Tests skip (rather than fail) on hosts without AppArmor 4; generated templates use the host's newest policy ABI.
+- `build_bwrap_argv` split into focused helpers (complexity F → A), verified byte-identical across 16,384 profile combinations.
+- Man pages for `blockerctl` and `blocker-mcp`.
+- Sandbox launches with no reachable session bus (CI containers, chroots, SSH or TTY logins) now run without D-Bus and say so, instead of failing while creating the proxy socket under `$XDG_RUNTIME_DIR`. A proxy that fails to start also fails closed.
+- AI suggestions edit the AppArmor profile that actually confines an app (enforce, then complain) rather than the first match, which for Discord, Brave, Signal or Thunderbird is often a disabled vendor profile.
+- Long app names and the **✦ AI suggestion** marker no longer get cut off in the Applications list, and the left-rail toggle is now labelled **AI suggestions (MCP)** so it fits.
+
+### Added
+- **Optional AI confinement suggestions over MCP** (`blocker-mcp`, optional `blocker[mcp]` extra). Off by default: until **AI suggestions (MCP)** is switched on in the GUI, every MCP tool refuses. Suggestions use a restricted vocabulary (no raw rules, custom args or weaker hardening), appear as **✦ AI suggestion** in the Applications list, and are accepted individually after reviewing the exact diff, never in bulk.
+- **Sandbox escape probe**: **✓ Verify Sandbox** and `blockerctl --probe APP_ID` run a probe inside the sandbox and check each promised restriction.
+- Editable list of session D-Bus names a sandboxed app may talk to.
+- `blockerctl`: a Qt-free CLI (argparse) for headless use; `--lint-bwrap APP_ID` reports settings that weaken a sandbox.
+- Optional per-app private network namespace through `pasta` (passt).
+- Localized XDG folders (`~/.config/user-dirs.dirs`) for Bubblewrap; AppArmor rules use the stock `@{XDG_*_DIR}` tunables.
+- eBPF monitor records `comm` and cgroup ID (with automatic fallback on older kernels), so short-lived processes and wrapper-launched apps are attributed to their systemd app scope.
+- Firewall backend detection: the UFW page warns when firewalld or nftables manages the host.
+- Packaged stubs upgraded to a Blocker profile are no longer overwritten: Blocker installs `blocker.<name>` and disables the stub. Editing other vendor-owned profiles shows a warning. Debian/Ubuntu package ownership is detected via `dpkg-query`.
+- Desktop entries are discovered through `$XDG_DATA_DIRS`; the minimal `/etc` sandbox mode includes name-service and CA files; accessible names for navigation, check items and badges.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

@@ -1,6 +1,11 @@
 # Blocker — Application Confinement, Network Radar & Firewall Workbench
 # Copyright (C) 2026 Shane Fagan
 # SPDX-License-Identifier: MIT
+#
+# Defence in depth, not a security boundary: Blocker legitimately talks to the session bus and
+# starts sandboxed apps, and either can be used to run code outside this profile. What it does
+# guarantee is that Blocker itself never opens IP sockets, reads credential stores, or writes
+# shell/login start-up files.
 
 abi <abi/4.0>,
 
@@ -94,6 +99,15 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /sys/block/dm-*/dm/uuid r,
   /sys/devices/**/dm/uuid r,
 
+  # Never write login/shell start-up code: a compromised Blocker must not gain persistence
+  audit deny @{HOME}/.{bashrc,bash_profile,bash_login,profile,zshrc,zprofile,zshenv,xprofile,xinitrc,pam_environment} wl,
+  audit deny @{HOME}/.config/fish/{,**} wl,
+  audit deny @{HOME}/.config/environment.d/{,**} wl,
+  audit deny @{HOME}/.config/plasma-workspace/env/{,**} wl,
+  audit deny @{HOME}/.config/systemd/user/{,**} wl,
+  audit deny @{HOME}/.local/share/systemd/user/{,**} wl,
+  audit deny @{HOME}/.local/bin/{,**} wl,
+
   # Blocker's own user config, SQLite WAL history, desktop overrides, and user-chosen sync/backup folders
   # (Note: sensitive credential & wallet dirs above remain strictly blocked by 'audit deny')
   owner @{HOME}/ r,
@@ -113,12 +127,19 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/journalctl ix,
   /usr/bin/ss ix,
   /var/lib/pacman/{,**} r,
+  /var/lib/blocker/transactions/{,**} r,
   /var/log/journal/{,**} r,
   /run/log/journal/{,**} r,
 
-  # Privilege elevation (Polkit) and launching user apps inside Bubblewrap sandboxes
+  # Privilege elevation (Polkit) and launching user apps inside Bubblewrap sandboxes.
+  # The sandbox runner keeps Blocker's profile; bwrap and pasta leave it because the apps they
+  # start must not inherit Blocker's rules. This profile is defence in depth, not a boundary.
   /usr/bin/pkexec ux,
+  /usr/bin/systemd-run ix,
+  /usr/bin/blocker-bwrap-exec ix,
+  /usr/bin/xdg-dbus-proxy ix,
   /usr/bin/bwrap ux,
+  /usr/bin/pasta ux,
 
   # Site-specific and Blocker local overrides
   include if exists <local/blocker>

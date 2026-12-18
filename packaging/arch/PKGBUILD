@@ -4,7 +4,7 @@
 # ../../install.sh do that for you).
 
 pkgname=blocker
-pkgver=0.6.0
+pkgver=0.7.0
 pkgrel=1
 pkgdesc="Application confinement, network exposure radar, and firewall workbench (AppArmor, UFW, Bubblewrap)"
 arch=('any')
@@ -13,12 +13,15 @@ depends=(
   'python'
   'pyside6'
   'bubblewrap'
+  'xdg-dbus-proxy'
   'polkit'
   'hicolor-icon-theme'
 )
 optdepends=(
+  'python-mcp: optional blocker-mcp server for AI confinement suggestions'
   'apparmor: inspect, validate, and manage /etc/apparmor.d profiles'
   'ufw: inspect and manage host firewall rules and application presets'
+  'passt: optional per-app user-mode networking (pasta) for sandboxes'
 )
 makedepends=('python-build' 'python-installer' 'python-hatchling')
 checkdepends=('python-pytest' 'desktop-file-utils')
@@ -49,6 +52,8 @@ package() {
   install -Dm644 blocker/icons/blocker.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blocker.svg"
   install -Dm644 packaging/man/blocker.1 "$pkgdir/usr/share/man/man1/blocker.1"
   install -Dm644 packaging/man/blocker-bwrap-exec.1 "$pkgdir/usr/share/man/man1/blocker-bwrap-exec.1"
+  install -Dm644 packaging/man/blockerctl.1 "$pkgdir/usr/share/man/man1/blockerctl.1"
+  install -Dm644 packaging/man/blocker-mcp.1 "$pkgdir/usr/share/man/man1/blocker-mcp.1"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

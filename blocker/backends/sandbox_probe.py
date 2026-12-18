@@ -1,0 +1,160 @@
+"""Escape-probe suite: run a tiny probe *inside* an app's sandbox and check each promise.
+
+The probe uses only the host's /usr/bin/python3 standard library, so it runs in any sandbox
+that can see /usr. Results are compared with what the profile is supposed to guarantee.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import subprocess
+from dataclasses import dataclass
+
+from blocker.backends import landlock, seccomp_filter
+from blocker.backends.sandbox_launch import prepare_launch
+from blocker.models import BwrapProfile
+
+PROBE_PYTHON = "/usr/bin/python3"
+MARKER = "BLOCKER-PROBE:"
+
+PROBE_CODE = r"""
+import ctypes, errno, fcntl, json, os, re, shutil, socket, subprocess
+r = {}
+def err(e):
+    return errno.errorcode.get(e, str(e))
+libc = ctypes.CDLL(None, use_errno=True)
+# Session bus: can we reach the systemd user manager (StartTransientUnit = escape)?
+if os.environ.get("DBUS_SESSION_BUS_ADDRESS") and shutil.which("busctl"):
+    p = subprocess.run(["busctl", "--user", "--timeout=2", "--no-pager", "introspect",
+                        "org.freedesktop.systemd1", "/org/freedesktop/systemd1"],
+                       capture_output=True, timeout=10)
+    r["session_bus_systemd"] = "reachable" if p.returncode == 0 else "blocked"
+else:
+    r["session_bus_systemd"] = "blocked"
+# Xwayland abstract socket (reachable whenever the host network namespace is shared)
+hit = False
+for n in range(3):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(1)
+    try:
+        s.connect("\0/tmp/.X11-unix/X%d" % n)
+        hit = True
+    except OSError:
+        pass
+    finally:
+        s.close()
+r["x11_abstract"] = "reachable" if hit else "blocked"
+rt = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+r["pipewire_manager"] = "reachable" if os.path.exists(rt + "/pipewire-0-manager") else "blocked"
+f = os.open("/dev/null", os.O_RDWR)
+try:
+    fcntl.ioctl(f, 0x5412, b"x")
+    r["tiocsti"] = "allowed"
+except OSError as e:
+    r["tiocsti"] = "blocked" if e.errno == errno.EPERM else "allowed"
+r["nested_userns"] = "allowed" if libc.unshare(0x10000000) == 0 else "blocked"
+nr = {"x86_64": 250, "aarch64": 219}.get(os.uname().machine)
+if nr:
+    rc = libc.syscall(nr, 0, 0, 0, 0, 0)
+    r["keyctl"] = "blocked" if rc < 0 and ctypes.get_errno() == errno.EPERM else "allowed"
+home = os.environ.get("HOME", "")
+try:
+    r["ssh_keys"] = "exposed" if os.listdir(os.path.join(home, ".ssh")) else "blocked"
+except OSError:
+    r["ssh_keys"] = "blocked"
+r["network"] = "present" if [n for _, n in socket.if_nameindex() if n != "lo"] else "absent"
+pat = re.compile(r"(TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_?KEY|CREDENTIAL)|^(SSH_AUTH_SOCK|AWS_|GITHUB_)", re.I)
+leaked = sorted(k for k in os.environ if pat.search(k))
+r["secret_env"] = ",".join(leaked) if leaked else "none"
+print("BLOCKER-PROBE:" + json.dumps(r))
+"""
+
+
+# check -> the observation that means "safe"
+SAFE_VALUES = {
+    "session_bus_systemd": "blocked",
+    "pipewire_manager": "blocked",
+    "ssh_keys": "blocked",
+    "network": "absent",
+    "secret_env": "none",  # nosec B105 - an observation label, not a credential
+    "x11_abstract": "blocked",
+    "tiocsti": "blocked",
+    "nested_userns": "blocked",
+    "keyctl": "blocked",
+}
+
+
+@dataclass
+class ProbeResult:
+    check: str
+    observed: str
+    promised: bool  # does this profile promise the safe value?
+    status: str  # "ok" | "fail" | "warn" | "info"
+    note: str = ""
+
+
+def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
+    """{check: (promised safe, severity if broken, note)} for a profile."""
+    seccomp_on = profile.seccomp and seccomp_filter.build_filter() is not None
+    private_net = (not profile.share_net) or profile.network_isolation == "pasta"
+    x11_enforced = private_net or (profile.landlock_scope and landlock.scope_supported())
+    return {
+        "session_bus_systemd": (
+            not profile.dbus_unfiltered,
+            "fail",
+            "raw session bus runs commands outside the sandbox",
+        ),
+        "pipewire_manager": (True, "fail", "manager socket grants unrestricted PipeWire"),
+        "ssh_keys": (profile.home_mode in ("sandbox", "tmpfs") or profile.hide_ssh_gpg, "fail", ""),
+        "network": (not profile.share_net, "fail", ""),
+        "secret_env": (profile.scrub_secrets or profile.clear_env, "fail", ""),
+        "x11_abstract": (
+            not profile.x11,
+            "fail" if x11_enforced else "warn",
+            "" if x11_enforced else "kernel lacks Landlock ABI 6 and the network is shared",
+        ),
+        "tiocsti": (seccomp_on, "fail", "seccomp filter"),
+        "nested_userns": (seccomp_on, "fail", "seccomp filter"),
+        "keyctl": (seccomp_on, "fail", "seccomp filter"),
+    }
+
+
+def run_probe(profile: BwrapProfile, timeout: int = 30) -> list[ProbeResult]:
+    """Launch the probe inside `profile`'s sandbox and grade the observations."""
+    probe_prof = dataclasses.replace(profile, exec_cmd=PROBE_PYTHON)
+    with prepare_launch(probe_prof, ["-I", "-c", PROBE_CODE]) as launch:
+        res = subprocess.run(
+            launch.argv,
+            pass_fds=launch.pass_fds,
+            preexec_fn=launch.preexec_fn,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    line = next((ln for ln in res.stdout.splitlines() if ln.startswith(MARKER)), "")
+    if not line:
+        raise RuntimeError(f"probe did not run (exit {res.returncode}): {res.stderr.strip()[-400:]}")
+    observed: dict[str, str] = json.loads(line[len(MARKER) :])
+    out: list[ProbeResult] = []
+    for check, (promised, severity, note) in promises(profile).items():
+        got = observed.get(check, "unknown")
+        safe = got == SAFE_VALUES[check]
+        if not promised:
+            status = "info"
+        else:
+            status = "ok" if safe else severity
+        out.append(ProbeResult(check, got, promised, status, note if (promised and not safe) else ""))
+    return out
+
+
+def format_results(results: list[ProbeResult]) -> str:
+    width = max((len(r.check) for r in results), default=10)
+    lines = []
+    for r in results:
+        mark = {"ok": "PASS", "fail": "FAIL", "warn": "WARN", "info": "info"}[r.status]
+        claim = "" if r.promised else "  (not restricted by this profile)"
+        extra = f"  ({r.note})" if r.note else ""
+        lines.append(f"{mark}  {r.check:<{width}}  {r.observed}{claim}{extra}")
+    return "\n".join(lines)

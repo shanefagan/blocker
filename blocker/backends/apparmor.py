@@ -16,6 +16,7 @@ from blocker.models import (
     CustomAppArmorPath,
     ProfileOrigin,
 )
+from blocker.xdg_dirs import apparmor_dir_expr
 
 APPARMOR_DIR = Path("/etc/apparmor.d")
 DISABLE_DIR = APPARMOR_DIR / "disable"
@@ -39,13 +40,10 @@ BEGIN_MARKER = "# BEGIN BLOCKER MANAGED"
 END_MARKER = "# END BLOCKER MANAGED"
 META_PREFIX = "# @blocker:"
 
+# Stock tunables/xdg-user-dirs variables, so localized folders (Téléchargements, Dokumente...) match
 XDG_APPARMOR_GLOBS: dict[str, tuple[str, str]] = {
-    "Downloads": ("@{HOME}/Downloads/", "@{HOME}/Downloads/**"),
-    "Documents": ("@{HOME}/Documents/", "@{HOME}/Documents/**"),
-    "Pictures": ("@{HOME}/Pictures/", "@{HOME}/Pictures/**"),
-    "Music": ("@{HOME}/Music/", "@{HOME}/Music/**"),
-    "Videos": ("@{HOME}/Videos/", "@{HOME}/Videos/**"),
-    "Desktop": ("@{HOME}/Desktop/", "@{HOME}/Desktop/**"),
+    folder: (f"{apparmor_dir_expr(folder)}/", f"{apparmor_dir_expr(folder)}/**")
+    for folder in ("Downloads", "Documents", "Pictures", "Music", "Videos", "Desktop")
 }
 
 _VAR_RE = re.compile(r"^\s*@\{([A-Za-z0-9_]+)\}\s*\+?=\s*(.+?)\s*$")
@@ -63,12 +61,41 @@ _NET_RE = re.compile(r"^\s*(?:deny\s+)?network\b[^,]*,", re.MULTILINE)
 _DENY_RE = re.compile(r"^\s*deny\s+[^,]+,", re.MULTILINE)
 
 
+def host_abi(apparmor_dir: Path = APPARMOR_DIR) -> str:
+    """Newest policy ABI shipped on this host (4.0 on AppArmor 4, 3.0 on older releases)."""
+    for ver in ("4.0", "3.0"):
+        if (apparmor_dir / "abi" / ver).exists():
+            return ver
+    return "4.0"
+
+
+def _dpkg_owned_profiles() -> set[str]:
+    """Top-level /etc/apparmor.d files shipped by Debian/Ubuntu packages (empty elsewhere)."""
+    owned: set[str] = set()
+    if not shutil.which("dpkg-query"):
+        return owned
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        res = subprocess.run(
+            ["dpkg-query", "-S", str(APPARMOR_DIR)], capture_output=True, text=True, timeout=5, check=False
+        )
+        pkgs = {p.strip() for line in res.stdout.splitlines() for p in line.split(":", 1)[0].split(",")}
+        for pkg in sorted(x for x in pkgs if x):
+            listing = subprocess.run(
+                ["dpkg-query", "-L", pkg], capture_output=True, text=True, timeout=5, check=False
+            ).stdout
+            for line in listing.splitlines():
+                path = Path(line.strip())
+                if path.parent == APPARMOR_DIR and path.is_file():
+                    owned.add(path.name)
+    return owned
+
+
 def get_repo_owned_profiles() -> tuple[set[str], set[str]]:
     """Return (core_apparmor_files, apparmor_d_files) in /etc/apparmor.d owned by pacman."""
     core_owned: set[str] = set()
     aa_d_owned: set[str] = set()
     if not shutil.which("pacman"):
-        return core_owned, aa_d_owned
+        return _dpkg_owned_profiles(), aa_d_owned
 
     for pkg_list, target_set in (
         (["apparmor"], core_owned),
@@ -311,6 +338,8 @@ def serialize_local_override(unmanaged: str, overrides: AppArmorManagedOverrides
         lines.append("  include <abstractions/X>")
     if overrides.deny_x11:
         lines.append(f"  {deny_kw} /tmp/.X11-unix/* rw,")
+        # Xwayland also listens on the abstract address, reachable from any process sharing the netns
+        lines.append(f'  {deny_kw} unix (connect, send) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),')
         lines.append(f"  {deny_kw} @{{HOME}}/.Xauthority r,")
 
     if overrides.allow_dbus_session:
@@ -359,8 +388,8 @@ def serialize_local_override(unmanaged: str, overrides: AppArmorManagedOverrides
             for g in globs:
                 lines.append(f"  owner {g} r,")
         elif state == "allow_rw":
-            lines.append(f"  owner @{{HOME}}/{folder}/ r,")
-            lines.append(f"  owner @{{HOME}}/{folder}/** rwk,")
+            lines.append(f"  owner {apparmor_dir_expr(folder)}/ r,")
+            lines.append(f"  owner {apparmor_dir_expr(folder)}/** rwk,")
 
     for cp in overrides.custom_paths:
         clean = cp.path.replace("\n", "").replace("\r", "").replace(",", "").replace(";", "").strip()
@@ -382,6 +411,83 @@ def serialize_local_override(unmanaged: str, overrides: AppArmorManagedOverrides
     lines.append(END_MARKER)
     parts.append("\n".join(lines))
     return "\n\n".join(parts) + "\n"
+
+
+def _expand_aa_vars(text: str, home: str) -> str:
+    from blocker.xdg_dirs import XDG_KEYS, user_dir
+
+    out = text.replace("@{HOME}", home).replace("@{run}", "/run").replace("@{PROC}", "/proc")
+    out = re.sub(r"@\{uid\}", r"[0-9]*", out)
+    for folder, key in XDG_KEYS.items():
+        try:
+            rel = str(user_dir(folder, Path(home)).relative_to(home))
+        except ValueError:
+            rel = folder
+        out = out.replace(f"@{{XDG_{key}_DIR}}", rel)
+    return out
+
+
+def aa_glob_to_regex(glob: str) -> re.Pattern[str]:
+    """Translate an AppArmor path glob (`**`, `*`, `?`, `[..]`, `{a,b}`) into a regex."""
+    i, out, depth = 0, [], 0
+    while i < len(glob):
+        ch = glob[i]
+        if ch == "\\" and i + 1 < len(glob):
+            out.append(re.escape(glob[i + 1]))
+            i += 2
+            continue
+        if glob.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        if ch == "*":
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        elif ch == "[":
+            j = glob.find("]", i)
+            out.append(glob[i : j + 1] if j > i else re.escape(ch))
+            i = j if j > i else i
+        elif ch == "{":
+            depth += 1
+            out.append("(?:")
+        elif ch == "}" and depth:
+            depth -= 1
+            out.append(")")
+        elif ch == "," and depth:
+            out.append("|")
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    return re.compile("^" + "".join(out) + "$")
+
+
+def managed_deny_matches(overrides: AppArmorManagedOverrides, event: dict[str, str], home: str | None = None) -> bool:
+    """True if a logged denial is explained by an explicit deny rule Blocker wrote (blocked as intended)."""
+    home = home or str(Path.home())
+    family = event.get("family", "")
+    sock_type = event.get("sock_type", "")
+    if family == "inet" and overrides.deny_network_ipv4:
+        return True
+    if family == "inet6" and overrides.deny_network_ipv6:
+        return True
+    if overrides.deny_network_raw and (sock_type == "raw" or family == "packet"):
+        return True
+    peer = event.get("peer_addr", "") or event.get("addr", "")
+    if overrides.deny_x11 and "/tmp/.X11-unix" in (peer + event.get("name", "")):  # noqa: S108  # nosec B108
+        return True
+    name = event.get("name", "")
+    if not name.startswith("/"):
+        return False
+    rendered = serialize_local_override("", overrides)
+    for line in rendered.splitlines():
+        m = re.match(r"^\s*(?:audit\s+)?deny\s+(\"[^\"]+\"|[/@]\S+)\s+[a-z]+,\s*$", line)
+        if not m:
+            continue
+        glob = _expand_aa_vars(m.group(1).strip('"'), home)
+        if aa_glob_to_regex(glob).match(name):
+            return True
+    return False
 
 
 def parse_profile_file(
@@ -581,7 +687,7 @@ def build_confined_desktop_profile(
     elif mode == AppArmorMode.UNCONFINED:
         return (
             f"{header_block}\n"
-            "abi <abi/4.0>,\n"
+            f"abi <abi/{host_abi()}>,\n"
             "include <tunables/global>\n\n"
             f"profile {profile_name} {attachment} flags=(unconfined) {{\n"
             "  userns,\n\n"
@@ -595,7 +701,7 @@ def build_confined_desktop_profile(
 
     return (
         f"{header_block}\n"
-        "abi <abi/4.0>,\n"
+        f"abi <abi/{host_abi()}>,\n"
         "include <tunables/global>\n\n"
         f"profile {profile_name}{att_part}{flags_str} {{\n"
         "  include <abstractions/base>\n"

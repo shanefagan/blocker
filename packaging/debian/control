@@ -23,6 +23,7 @@ Architecture: all
 Depends: ${misc:Depends},
          ${python3:Depends},
          bubblewrap,
+         xdg-dbus-proxy,
          hicolor-icon-theme,
          polkitd | policykit-1,
          pkexec,
@@ -32,6 +33,7 @@ Depends: ${misc:Depends},
          python3-pyside6.qtwidgets
 Recommends: apparmor,
             ufw
+Suggests: passt
 Description: application confinement, network radar, and firewall workbench
  Blocker is a native Qt6 desktop workbench for inspecting application network
  exposure and managing sandboxing and firewall policies on Linux across three

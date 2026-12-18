@@ -19,6 +19,7 @@ def check_install() -> int:
     try:
         from PySide6.QtWidgets import QApplication
 
+        from blocker import cli, suggestion_apply, suggestions, xdg_dirs
         from blocker.backends import (
             apparmor,
             autostart_intel,
@@ -27,14 +28,20 @@ def check_install() -> int:
             display_intel,
             ebpf_client,
             enforce_advisor,
+            firewall,
             flow_graph,
             history_db,
+            landlock,
             log_tuner,
             net_intel,
             polkit,
             portal_intel,
             priv_intel,
+            privileged_client,
             profile_cloner,
+            sandbox_launch,
+            sandbox_probe,
+            seccomp_filter,
             sync_bundle,
             system_posture,
             ufw,
@@ -43,6 +50,16 @@ def check_install() -> int:
         from blocker.ui.main_window import MainWindow
 
         _ = (
+            cli,
+            suggestion_apply,
+            suggestions,
+            sandbox_probe,
+            xdg_dirs,
+            firewall,
+            landlock,
+            privileged_client,
+            sandbox_launch,
+            seccomp_filter,
             apparmor,
             autostart_intel,
             bwrap,

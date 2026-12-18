@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from collections.abc import Callable
+from typing import Any
+
+from PySide6.QtCore import QEventLoop, Qt, QThread
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -58,6 +61,8 @@ class StatusBadge(QLabel):
 
     def set_badge(self, text: str, variant: str = "gray") -> None:
         self.setText(text)
+        # Badges often start with a glyph (●, ◆, ⚠): give assistive tech the words only
+        self.setAccessibleName(text.lstrip("●○◆▲◐⚠✓✗↺⊘ ").strip() or text)
         self._variant = variant
         self._apply_style()
         self.updateGeometry()
@@ -203,6 +208,10 @@ class CheckItem(QWidget):
 
         self.checkbox = QCheckBox(title.replace("&", "&&"), self)
         self.checkbox.setChecked(checked)
+        # Screen readers announce the plain title and the hint line as the description
+        self.checkbox.setAccessibleName(title)
+        if hint:
+            self.checkbox.setAccessibleDescription(hint)
         cf = self.checkbox.font()
         cf.setWeight(QFont.Weight.DemiBold)
         self.checkbox.setFont(cf)
@@ -264,3 +273,41 @@ class BannerBox(QFrame):
             f"QFrame#BlockerBanner {{ background-color: {bg}; border: 1px solid {fg}; border-radius: 6px; }}"
         )
         self.label.setStyleSheet(f"color: {fg}; background: transparent;")
+
+
+class _CallThread(QThread):
+    def __init__(self, fn: Callable[..., Any], args: tuple[Any, ...]) -> None:
+        super().__init__()
+        self._fn = fn
+        self._args = args
+        self.result: Any = None
+        self.error: BaseException | None = None
+
+    def run(self) -> None:
+        try:
+            self.result = self._fn(*self._args)
+        except Exception as exc:  # noqa: BLE001 - re-raised on the GUI thread
+            self.error = exc
+
+
+def run_off_gui_thread(fn: Callable[..., Any], *args: Any) -> Any:
+    """Run a blocking call (subprocess, D-Bus) in a worker while the GUI keeps painting.
+
+    Spins a local event loop until the worker finishes and returns its result (or re-raises).
+    Callers should disable the triggering control, since the loop processes input events.
+    """
+    from PySide6.QtWidgets import QApplication
+
+    thread = _CallThread(fn, args)
+    loop = QEventLoop()
+    thread.finished.connect(loop.quit)
+    QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+    try:
+        thread.start()
+        loop.exec()
+        thread.wait()
+    finally:
+        QApplication.restoreOverrideCursor()
+    if thread.error is not None:
+        raise thread.error
+    return thread.result

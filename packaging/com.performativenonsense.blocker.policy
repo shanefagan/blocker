@@ -9,11 +9,13 @@
 
   <action id="com.performativenonsense.blocker.apply">
     <description>Apply AppArmor confinement profiles and UFW firewall rules</description>
-    <message>Authentication is required to apply AppArmor and UFW security policy changes.</message>
+    <message>Authentication is required to apply or roll back AppArmor and UFW security policy changes.</message>
+    <!-- No auth_admin_keep: a cached grant would let any process of this user rewrite MAC policy
+         silently. Changes are batched, so one prompt per apply costs little. -->
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin_keep</allow_active>
+      <allow_active>auth_admin</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/blocker/blocker-apply</annotate>
     <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>

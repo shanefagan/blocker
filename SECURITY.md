@@ -5,14 +5,16 @@
 Blocker is designed around least privilege and auditability:
 
 - **Unprivileged by default**: Reading `/etc/apparmor.d/`, `/etc/ufw/`, `/proc/net`, ELF headers, file capabilities, and running Bubblewrap containers requires no root privileges.
-- **Self-confined**: Blocker ships its own AppArmor 4.x Enforce profile (`/etc/apparmor.d/blocker`) that blocks and audits all IP/raw networking (`audit deny network inet/inet6/raw`) and denies access to `~/.ssh`, `~/.gnupg`, `~/.aws`, and `~/.kube`.
-- **Minimal Polkit surface**: Privileged writes go through `/usr/lib/blocker/blocker-apply` via `pkexec` with strict allowlists (only `/etc/apparmor.d/*`, `/etc/apparmor/flags.d/99-blocker.conf`, `apparmor_parser`, `ufw`, `systemctl` for `apparmor`/`ufw`, and `pacman -S` for `apparmor.d`/`apparmor.d-git`).
+- **Sandboxes are layered**: Bubblewrap namespaces, a filtered session bus (`xdg-dbus-proxy`), a seccomp filter, Landlock scoping of abstract Unix sockets and signals (Linux 6.12+), and secret scrubbing of the environment. Bubblewrap only applies to launches through Blocker's `.desktop` override; AppArmor is the layer the kernel enforces on every `exec`.
+- **Minimal, transactional Polkit surface**: privileged writes go through `/usr/lib/blocker/blocker-apply` via `pkexec` (`auth_admin`, no cached grant) with strict allowlists (`/etc/apparmor.d/*` outside shared abstractions/tunables, `/etc/apparmor/flags.d/99-blocker.conf`, `apparmor_parser`, `ufw`, `systemctl` for `apparmor`/`ufw`, and `pacman -S` for `apparmor.d`). Every plan is validated and compiled before it changes anything, applied as one transaction with root-owned pre-images in `/var/lib/blocker/transactions/`, rolled back automatically on failure, and logged to the journal with the caller's UID.
+- **Rollback by transaction ID**: the helper restores its own pre-images; the user's `~/.local/share/blocker/history.db` (`0600`) is only an index and cannot supply content to root.
+- **Self-confined, honestly**: Blocker's AppArmor profile blocks its IP/raw networking, credential stores (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, keyrings) and writes to shell/login start-up files. Because Blocker talks to the session bus and starts sandboxed apps, the profile is defence in depth rather than a security boundary.
 - **Ephemeral eBPF monitor**: Opt-in only, runs solely while Blocker is open, and detaches kernel tracepoints on stop or exit.
-- **Reversible history**: Pre-change snapshots and inverse actions are stored locally in `~/.local/share/blocker/history.db` (`0600`) alongside `/etc/apparmor.d/.blocker-backups/`.
+- **AI suggestions are review-only and off by default**: the optional `blocker-mcp` server refuses every request until the user enables it in the GUI, and no tool can change that setting. It can read app confinement and queue suggestions in a restricted vocabulary; it cannot apply changes or propose raw rules, custom arguments or weaker hardening. Each suggestion is accepted individually after its diff is shown, never in bulk. Once enabled, data returned by its read tools (app names, confinement settings, recent denials with home paths normalised to `@{HOME}`) goes to whichever AI provider your MCP client uses.
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability (especially in `blocker/helper/privileged_apply.py`, `blocker/helper/ebpf_monitor.py`, the Polkit policy, or Bubblewrap command generation):
+If you discover a security vulnerability (especially in `blocker/helper/privileged_apply.py`, `blocker/helper/ebpf_monitor.py`, the Polkit policy, Bubblewrap command generation, the seccomp/Landlock/D-Bus proxy layers, or `blocker/mcp_server.py`):
 
 1. **Do not** open a public GitHub issue with exploit details.
 2. Report it privately via GitHub Security Advisories or email `mail@shanefagan.com` with:

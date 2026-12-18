@@ -114,6 +114,7 @@ class EbpfMonitorClient(QObject):
                         rx_pkts=int(d.get("rx_pkts", 0)),
                         tx_rate_bps=float(d.get("tx_rate", 0.0)),
                         rx_rate_bps=float(d.get("rx_rate", 0.0)),
+                        unit=str(d.get("unit", "")),
                     )
                     if (tx_b + rx_b) > 0 and exe not in self._newly_seen_exes:
                         self._newly_seen_exes.add(exe)

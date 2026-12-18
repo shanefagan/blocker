@@ -459,8 +459,8 @@ def test_system_posture_parsers_and_report() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("/etc/apparmor.d/tunables/global").exists() or not shutil.which("apparmor_parser"),
-    reason="AppArmor base tunables or apparmor_parser not installed in this container",
+    not Path("/etc/apparmor.d/abi/4.0").exists() or not shutil.which("apparmor_parser"),
+    reason="AppArmor 4 (abi/4.0) or apparmor_parser not installed on this host",
 )
 def test_apparmor_stub_upgrade_compiles_cleanly_with_apparmor_parser() -> None:
     stub = AppArmorProfile(
@@ -487,8 +487,8 @@ def test_apparmor_stub_upgrade_compiles_cleanly_with_apparmor_parser() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("/etc/apparmor.d/tunables/global").exists() or not shutil.which("apparmor_parser"),
-    reason="AppArmor base tunables or apparmor_parser not installed in this container",
+    not Path("/etc/apparmor.d/abi/4.0").exists() or not shutil.which("apparmor_parser"),
+    reason="AppArmor 4 (abi/4.0) or apparmor_parser not installed on this host",
 )
 def test_blocker_own_apparmor_profile_compiles_cleanly() -> None:
     prof_path = Path(__file__).resolve().parents[1] / "packaging" / "apparmor" / "blocker"

@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blocker"
-version = "0.6.0"
+version = "0.7.0"
 description = "Application confinement, network exposure radar, and firewall workbench for Linux (AppArmor, UFW, Bubblewrap)"
 readme = "README.md"
 license = "MIT"
@@ -24,11 +24,17 @@ classifiers = [
 # so Qt platform/theme plugins match the host KDE Plasma session.
 dependencies = []
 
+[project.optional-dependencies]
+# Opt-in AI confinement suggestions over MCP (blocker-mcp). Never needed by the GUI or CLI.
+mcp = ["mcp>=1.2"]
+
 [project.gui-scripts]
 blocker = "blocker.app:main"
 
 [project.scripts]
 blocker-bwrap-exec = "blocker.bwrap_runner:main"
+blockerctl = "blocker.cli:main"
+blocker-mcp = "blocker.mcp_server:main"
 
 [dependency-groups]
 dev = ["pytest>=9.2.0", "ruff>=0.17.6", "bandit>=1.9.4"]

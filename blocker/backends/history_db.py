@@ -12,16 +12,16 @@ import shlex
 import shutil
 import sqlite3
 import subprocess
-import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from blocker.models import PrivilegedAction
 
 DEFAULT_DB_PATH = Path.home() / ".local" / "share" / "blocker" / "history.db"
-SYSTEM_HELPER_BIN = Path("/usr/lib/blocker/blocker-apply")
-LOCAL_HELPER_SCRIPT = Path(__file__).resolve().parents[1] / "helper" / "privileged_apply.py"
+SCHEMA_VERSION = 2
+MAX_CHANGES_KEPT = 2000
 
 _AA_DENIED_RE = re.compile(
     r"^(\d+(?:\.\d+)?)\s+.*apparmor=\"DENIED\""
@@ -71,6 +71,7 @@ class ChangeRecord:
     reverted_at: float | None = None
     reverted_by_id: int | None = None
     is_revert_of: int | None = None
+    txid: str | None = None  # root-owned helper transaction (rollback source of truth)
     ops: list[ChangeOpRecord] = field(default_factory=list)
     incidents: list[IncidentRecord] = field(default_factory=list)
 
@@ -288,18 +289,50 @@ class HistoryDB:
     def __init__(self, db_path: Path | None = None) -> None:
         self.path = resolve_db_path(db_path)
         self._init_db()
+        self.prune()
 
-    def _connect(self) -> sqlite3.Connection:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        is_new = not self.path.exists()
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection, commit or roll back, and always close it.
+
+        (`with sqlite3.connect()` alone only manages the transaction; it never closes.)
+        """
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not self.path.exists():
+            # Create the file 0600 first: SQLite gives -wal/-shm files the database file's mode
+            with contextlib.suppress(FileExistsError):
+                os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         conn = sqlite3.connect(str(self.path), timeout=10.0)
-        conn.row_factory = sqlite3.Row
-        if is_new:
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA journal_mode = WAL;")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if version < 2:
+            cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(changes)")}
+            if "txid" not in cols:
+                conn.execute("ALTER TABLE changes ADD COLUMN txid TEXT")
+        if version < SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        # Older releases created the database (and WAL/SHM) with the umask's permissions
+        for suffix in ("", "-wal", "-shm"):
             with contextlib.suppress(OSError):
-                self.path.chmod(0o600)
-        conn.execute("PRAGMA foreign_keys = ON;")
-        conn.execute("PRAGMA journal_mode = WAL;")
-        return conn
+                Path(f"{self.path}{suffix}").chmod(0o600)
+
+    def prune(self, keep: int = MAX_CHANGES_KEPT) -> int:
+        """Drop the oldest changes (and their snapshots) beyond `keep`; returns rows removed."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT id FROM changes ORDER BY id DESC LIMIT 1 OFFSET ?", (keep,)).fetchone()
+            if row is None:
+                return 0
+            cur = conn.execute("DELETE FROM changes WHERE id <= ?", (int(row["id"]),))
+            return int(cur.rowcount or 0)
 
     def _init_db(self) -> None:
         with self._connect() as conn:
@@ -344,8 +377,10 @@ class HistoryDB:
                 CREATE INDEX IF NOT EXISTS idx_changes_subject ON changes(subject);
                 CREATE INDEX IF NOT EXISTS idx_changes_status ON changes(status);
                 CREATE INDEX IF NOT EXISTS idx_incidents_change ON incidents(change_id);
+                CREATE INDEX IF NOT EXISTS idx_ops_change ON change_ops(change_id);
                 """
             )
+            self._migrate(conn)
 
     def record_privileged_batch(
         self,
@@ -379,14 +414,15 @@ class HistoryDB:
         else:
             title = f"{descriptions[0]} (+{len(descriptions) - 1} more)"
 
+        txid = next((str(m["txid"]) for _, m in paired_actions if m.get("txid")), None)
         now = time.time()
         with self._connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO changes (created_at, layer, subject, title, status, is_revert_of)
-                VALUES (?, ?, ?, ?, 'applied', ?)
+                INSERT INTO changes (created_at, layer, subject, title, status, is_revert_of, txid)
+                VALUES (?, ?, ?, ?, 'applied', ?, ?)
                 """,
-                (now, layer, subject, title, is_revert_of),
+                (now, layer, subject, title, is_revert_of, txid),
             )
             change_id = int(cur.lastrowid or 0)
 
@@ -588,62 +624,71 @@ class HistoryDB:
 
         with self._connect() as conn:
             rows = conn.execute(query, params).fetchall()
-            records: list[ChangeRecord] = []
-            for r in rows:
-                cid = int(r["id"])
-                op_rows = conn.execute(
-                    "SELECT * FROM change_ops WHERE change_id = ? ORDER BY seq ASC",
-                    (cid,),
-                ).fetchall()
-                inc_rows = conn.execute(
-                    "SELECT * FROM incidents WHERE change_id = ? ORDER BY detected_at DESC",
-                    (cid,),
-                ).fetchall()
-                ops = [
-                    ChangeOpRecord(
-                        id=int(o["id"]),
-                        change_id=cid,
-                        seq=int(o["seq"]),
-                        op_kind=str(o["op_kind"]),
-                        target=str(o["target"]),
-                        existed_before=bool(o["existed_before"]),
-                        before_text=str(o["before_text"]),
-                        after_text=str(o["after_text"]),
-                        forward_data=json.loads(o["forward_json"] or "{}"),
-                        inverse_data={"items": json.loads(o["inverse_json"] or "[]")}
-                        if (o["inverse_json"] or "").startswith("[")
-                        else json.loads(o["inverse_json"] or "{}"),
-                    )
-                    for o in op_rows
-                ]
-                incs = [
-                    IncidentRecord(
-                        id=int(ir["id"]),
-                        detected_at=float(ir["detected_at"]),
-                        change_id=cid,
-                        source=str(ir["source"]),
-                        subject=str(ir["subject"]),
-                        detail=str(ir["detail"]),
-                        resolved=bool(ir["resolved"]),
-                    )
-                    for ir in inc_rows
-                ]
-                records.append(
-                    ChangeRecord(
-                        id=cid,
-                        created_at=float(r["created_at"]),
-                        layer=str(r["layer"]),
-                        subject=str(r["subject"]),
-                        title=str(r["title"]),
-                        status=str(r["status"]),
-                        problem_reason=str(r["problem_reason"] or ""),
-                        reverted_at=float(r["reverted_at"]) if r["reverted_at"] is not None else None,
-                        reverted_by_id=int(r["reverted_by_id"]) if r["reverted_by_id"] is not None else None,
-                        is_revert_of=int(r["is_revert_of"]) if r["is_revert_of"] is not None else None,
-                        ops=ops,
-                        incidents=incs,
-                    )
+            ids = [int(r["id"]) for r in rows]
+            ops_by: dict[int, list[sqlite3.Row]] = {i: [] for i in ids}
+            incs_by: dict[int, list[sqlite3.Row]] = {i: [] for i in ids}
+            if ids:
+                marks = ",".join("?" * len(ids))
+                for o in conn.execute(
+                    f"SELECT * FROM change_ops WHERE change_id IN ({marks}) ORDER BY change_id, seq",  # noqa: S608  # nosec B608 - only "?" placeholders
+                    ids,
+                ):
+                    ops_by[int(o["change_id"])].append(o)
+                for ir in conn.execute(
+                    f"SELECT * FROM incidents WHERE change_id IN ({marks}) ORDER BY detected_at DESC",  # noqa: S608  # nosec B608 - only "?" placeholders
+                    ids,
+                ):
+                    incs_by[int(ir["change_id"])].append(ir)
+
+        records: list[ChangeRecord] = []
+        for r in rows:
+            cid = int(r["id"])
+            ops = [
+                ChangeOpRecord(
+                    id=int(o["id"]),
+                    change_id=cid,
+                    seq=int(o["seq"]),
+                    op_kind=str(o["op_kind"]),
+                    target=str(o["target"]),
+                    existed_before=bool(o["existed_before"]),
+                    before_text=str(o["before_text"]),
+                    after_text=str(o["after_text"]),
+                    forward_data=json.loads(o["forward_json"] or "{}"),
+                    inverse_data={"items": json.loads(o["inverse_json"] or "[]")}
+                    if (o["inverse_json"] or "").startswith("[")
+                    else json.loads(o["inverse_json"] or "{}"),
                 )
+                for o in ops_by[cid]
+            ]
+            incs = [
+                IncidentRecord(
+                    id=int(ir["id"]),
+                    detected_at=float(ir["detected_at"]),
+                    change_id=cid,
+                    source=str(ir["source"]),
+                    subject=str(ir["subject"]),
+                    detail=str(ir["detail"]),
+                    resolved=bool(ir["resolved"]),
+                )
+                for ir in incs_by[cid]
+            ]
+            records.append(
+                ChangeRecord(
+                    id=cid,
+                    created_at=float(r["created_at"]),
+                    layer=str(r["layer"]),
+                    subject=str(r["subject"]),
+                    title=str(r["title"]),
+                    status=str(r["status"]),
+                    problem_reason=str(r["problem_reason"] or ""),
+                    reverted_at=float(r["reverted_at"]) if r["reverted_at"] is not None else None,
+                    reverted_by_id=int(r["reverted_by_id"]) if r["reverted_by_id"] is not None else None,
+                    is_revert_of=int(r["is_revert_of"]) if r["is_revert_of"] is not None else None,
+                    txid=str(r["txid"]) if r["txid"] else None,
+                    ops=ops,
+                    incidents=incs,
+                )
+            )
         return records
 
     def get_change(self, change_id: int) -> ChangeRecord | None:
@@ -719,7 +764,7 @@ class HistoryDB:
             )
         return out
 
-    def revert_change(self, change_id: int) -> tuple[bool, str]:
+    def revert_change(self, change_id: int, *, force: bool = False) -> tuple[bool, str]:
         """Revert a recorded change (unprivileged for bwrap; via pkexec for AppArmor/UFW)."""
         rec = self.get_change(change_id)
         if rec is None:
@@ -730,47 +775,47 @@ class HistoryDB:
         if rec.layer == "bwrap":
             return self._revert_bwrap_change(rec)
 
+        from blocker.backends.privileged_client import run_helper
+
+        if rec.txid:
+            # Root-owned pre-images: the only thing sent to the helper is the transaction id
+            res = run_helper(
+                {"actions": [{"kind": "rollback_transaction", "txid": rec.txid, "force": force}]}, timeout=120
+            )
+            if not res.ok:
+                if res.drifted:
+                    return False, (
+                        f"{res.message}\n\nRoll back the later changes first, or revert with force to overwrite them."
+                    )
+                return False, res.message or "Helper failed to revert change."
+            undo_pairs = [
+                (
+                    PrivilegedAction(kind="write_file", description=f"Roll back transaction {rec.txid}"),
+                    {
+                        "existed_before": True,
+                        "before_text": "",
+                        "after_text": "",
+                        "inverse_actions": [],
+                        "txid": res.txid,
+                    },
+                )
+            ]
+            self.record_privileged_batch(undo_pairs, is_revert_of=rec.id)
+            return True, f"Reverted change #{rec.id}: {rec.title}"
+
+        # Legacy (pre-0.7) records carry client-side inverse actions; re-read current files first.
         inv_actions = self.build_rollback_privileged_actions(rec)
         if not inv_actions:
             return False, f"No reversible system operations recorded for change #{change_id}."
 
-        pkexec_bin = shutil.which("pkexec")
-        if not pkexec_bin:
-            return False, "pkexec not found on this system (install polkit)."
-
         paired = build_inverse_privileged_actions(inv_actions)
-        payload = {"actions": [dataclasses.asdict(a) for a in inv_actions]}
-        cmd = (
-            [pkexec_bin, str(SYSTEM_HELPER_BIN)]
-            if SYSTEM_HELPER_BIN.is_file()
-            else [pkexec_bin, sys.executable, str(LOCAL_HELPER_SCRIPT)]
-        )
-
-        try:
-            res = subprocess.run(
-                cmd,
-                input=json.dumps(payload),
-                capture_output=True,
-                text=True,
-                timeout=120,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            return False, str(exc)
-
-        if res.returncode in (126, 127):
-            return False, res.stderr.strip() or "Polkit authentication cancelled."
-
-        stdout = res.stdout.strip()
-        if stdout:
-            with contextlib.suppress(json.JSONDecodeError):
-                parsed = json.loads(stdout.splitlines()[-1])
-                if parsed.get("ok"):
-                    self.record_privileged_batch(paired, is_revert_of=rec.id)
-                    return True, f"Reverted change #{rec.id}: {rec.title}"
-                return False, str(parsed.get("error") or "Helper failed to revert change.")
-
-        return False, res.stderr.strip() or f"Rollback helper exited with code {res.returncode}"
+        res = run_helper({"actions": [dataclasses.asdict(a) for a in inv_actions]}, timeout=120)
+        if not res.ok:
+            return False, res.message or "Helper failed to revert change."
+        for _act, meta in paired:
+            meta["txid"] = res.txid
+        self.record_privileged_batch(paired, is_revert_of=rec.id)
+        return True, f"Reverted change #{rec.id}: {rec.title}"
 
     def _revert_bwrap_change(self, rec: ChangeRecord) -> tuple[bool, str]:
         from blocker.backends.bwrap import _refresh_desktop_db
@@ -862,6 +907,10 @@ class HistoryDB:
                     timeout=4,
                     check=False,
                 )
+                from blocker.backends.apparmor import LOCAL_DIR, managed_deny_matches, parse_local_override_file
+                from blocker.backends.log_tuner import parse_audit_kv
+
+                overrides_cache: dict[str, object] = {}
                 for line in res.stdout.splitlines():
                     m = _AA_DENIED_RE.match(line.strip())
                     if not m:
@@ -872,10 +921,27 @@ class HistoryDB:
                     ts = float(ts_str)
                     base_prof = prof.split("//", 1)[0]
                     matched_chg = aa_by_subject.get(base_prof)
-                    if matched_chg and ts >= matched_chg.created_at:
-                        msg = f"AppArmor DENIED {op or 'access'} on {target or 'resource'} for profile '{base_prof}'"
-                        self.record_incident("apparmor_denied", base_prof, msg, change_id=matched_chg.id)
-                        findings.append(msg)
+                    if not matched_chg or ts < matched_chg.created_at:
+                        continue
+                    if base_prof not in overrides_cache:
+                        local_txt = ""
+                        with contextlib.suppress(OSError):
+                            local_txt = (LOCAL_DIR / base_prof).read_text(encoding="utf-8", errors="replace")
+                        overrides_cache[base_prof] = parse_local_override_file(local_txt)[1]
+                    event = parse_audit_kv(line)
+                    if managed_deny_matches(overrides_cache[base_prof], event):  # type: ignore[arg-type]
+                        # The user's own deny rule fired: evidence it works, not breakage
+                        self.record_incident(
+                            "apparmor_blocked_as_intended",
+                            base_prof,
+                            f"Blocked as intended: {op or 'access'} on {target or 'resource'}",
+                            change_id=matched_chg.id,
+                            mark_problematic=False,
+                        )
+                        continue
+                    msg = f"AppArmor DENIED {op or 'access'} on {target or 'resource'} for profile '{base_prof}'"
+                    self.record_incident("apparmor_denied", base_prof, msg, change_id=matched_chg.id)
+                    findings.append(msg)
 
         return findings
 

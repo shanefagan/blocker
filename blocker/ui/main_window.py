@@ -10,6 +10,7 @@ from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from blocker import APP_NAME, __version__
 from blocker.backends.apparmor import (
+    is_apparmor_d_in_repos,
     is_apparmor_lsm_enabled,
     is_apparmor_service_active,
     load_all_profiles,
@@ -36,6 +38,7 @@ from blocker.backends.enforce_advisor import (
     scan_complain_activity,
     update_observed_profile_runs,
 )
+from blocker.backends.firewall import detect_firewall_backend
 from blocker.backends.history_db import ChangeRecord, HistoryDB, read_recent_ufw_blocks
 from blocker.backends.log_tuner import AppArmorLogSuggestion, scan_apparmor_log_suggestions
 from blocker.backends.net_intel import (
@@ -72,6 +75,8 @@ class _SystemStateSnapshot:
     ufw_blocks: list[str]
     changes: list[ChangeRecord]
     posture: SystemPostureReport
+    aa_d_in_repo: bool
+    firewall_backend: str
 
 
 class _StateRefreshWorker(QThread):
@@ -111,6 +116,8 @@ class _StateRefreshWorker(QThread):
         ufw_blocks = read_recent_ufw_blocks(limit=25)
         changes = worker_db.list_changes(limit=300)
         posture = collect_system_posture()
+        aa_d_in_repo = is_apparmor_d_in_repos()
+        firewall_backend = detect_firewall_backend()
 
         self.snapshotReady.emit(
             _SystemStateSnapshot(
@@ -127,8 +134,39 @@ class _StateRefreshWorker(QThread):
                 ufw_blocks=ufw_blocks,
                 changes=changes,
                 posture=posture,
+                aa_d_in_repo=aa_d_in_repo,
+                firewall_backend=firewall_backend,
             )
         )
+
+
+class _NetTickWorker(QThread):
+    """Recomputes per-app network exposure from /proc and eBPF counters off the GUI thread."""
+
+    reportsReady = Signal(object)
+
+    def __init__(self, apps, profiles_by_file, ebpf_map, elf_cache, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._apps = list(apps)
+        self._profiles_by_file = profiles_by_file
+        self._ebpf_map = dict(ebpf_map)
+        self._elf_cache = elf_cache
+
+    def run(self) -> None:
+        live_sockets = scan_live_sockets_by_exe()
+        observed = load_observed_history()
+        reports = {
+            app.app_id: analyze_app_network(
+                app=app,
+                profiles_by_file=self._profiles_by_file,
+                live_sockets=live_sockets,
+                observed_history=observed,
+                elf_cache=self._elf_cache,
+                ebpf_traffic=self._ebpf_map,
+            )
+            for app in self._apps
+        }
+        self.reportsReady.emit(reports)
 
 
 class MainWindow(QMainWindow):
@@ -159,6 +197,7 @@ class MainWindow(QMainWindow):
         self._cached_ufw = UfwState()
         self._cached_apps: list[DesktopApp] = []
         self._elf_cache: dict[str, tuple[list[str], bool]] = {}
+        self._net_worker: _NetTickWorker | None = None
         self._refresh_worker: _StateRefreshWorker | None = None
         self._refresh_queued = False
         self._closing = False
@@ -234,6 +273,7 @@ class MainWindow(QMainWindow):
                 btn.setIcon(ic)
                 btn.setIconSize(QSize(18, 18))
             btn.setCheckable(True)
+            btn.setAccessibleName(label)
             if idx == 0:
                 btn.setChecked(True)
             btn.setStyleSheet(nav_btn_style)
@@ -276,11 +316,25 @@ class MainWindow(QMainWindow):
         rl.addWidget(telem_frame)
 
         self.rail_ebpf_btn = QPushButton("▶ Start eBPF Monitor")
+        self.rail_ebpf_btn.setAccessibleName("Start or stop the live eBPF network monitor")
         self.rail_ebpf_btn.setToolTip("Optional live per-process network monitor (runs only while Blocker is open)")
         self.rail_ebpf_btn.clicked.connect(self.toggle_ebpf_monitor)
         rl.addWidget(self.rail_ebpf_btn)
 
+        from blocker.suggestions import mcp_enabled
+
+        self.rail_ai_cb = QCheckBox("AI suggestions (MCP)")
+        self.rail_ai_cb.setToolTip(
+            "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
+            'Its suggestions show up as "✦ AI suggestion" in the Applications list. You review each\n'
+            "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
+        )
+        self.rail_ai_cb.setChecked(mcp_enabled())
+        self.rail_ai_cb.toggled.connect(self._on_ai_toggled)
+        rl.addWidget(self.rail_ai_cb)
+
         self.refresh_btn = QPushButton("↻ Refresh State (F5)")
+        self.refresh_btn.setAccessibleName("Refresh system state")
         self.refresh_btn.clicked.connect(self.reload_system_state)
         rl.addWidget(self.refresh_btn)
 
@@ -362,10 +416,24 @@ class MainWindow(QMainWindow):
         self.ebpf.stop()
         if self._refresh_worker is not None and self._refresh_worker.isRunning():
             self._refresh_worker.wait(5000)
+        if self._net_worker is not None and self._net_worker.isRunning():
+            self._net_worker.wait(5000)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._shutdown_workers()
         super().closeEvent(event)
+
+    def _on_ai_toggled(self, enabled: bool) -> None:
+        from blocker.suggestions import set_mcp_enabled
+
+        set_mcp_enabled(enabled)
+        self.statusBar().showMessage(
+            "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
+            if enabled
+            else "MCP suggestions off: blocker-mcp refuses all requests",
+            6000,
+        )
+        self.app_page._apply_filter()
 
     def toggle_ebpf_monitor(self) -> None:
         if self.ebpf.is_running:
@@ -390,23 +458,25 @@ class MainWindow(QMainWindow):
         self.rail_ebpf_lbl.setText(f"● Live Monitor: ↑{format_bytes(tx_r)}/s ↓{format_bytes(rx_r)}/s")
         self.radar_page.set_ebpf_state(True, "Active", tx_r, rx_r)
 
-        if not self._cached_apps:
+        if not self._cached_apps or self._closing:
             return
+        if self._net_worker is not None and self._net_worker.isRunning():
+            return  # previous tick still scanning /proc: skip rather than queue up
         prof_map = {p.filename: p for p in self._cached_profiles}
-        live_sockets = scan_live_sockets_by_exe()
-        observed = load_observed_history()
-        ebpf_map = self.ebpf.traffic_by_exe
+        worker = _NetTickWorker(self._cached_apps, prof_map, self.ebpf.traffic_by_exe, self._elf_cache, parent=self)
+        worker.reportsReady.connect(self._apply_net_reports)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(self._on_net_worker_finished)
+        self._net_worker = worker
+        worker.start()
 
+    def _on_net_worker_finished(self) -> None:
+        self._net_worker = None
+
+    def _apply_net_reports(self, reports: dict) -> None:
         for app in self._cached_apps:
-            app.net_report = analyze_app_network(
-                app=app,
-                profiles_by_file=prof_map,
-                live_sockets=live_sockets,
-                observed_history=observed,
-                elf_cache=self._elf_cache,
-                ebpf_traffic=ebpf_map,
-            )
-
+            if app.app_id in reports:
+                app.net_report = reports[app.app_id]
         self.radar_page.set_data(self._cached_apps, self._cached_profiles)
         if self.stack.currentIndex() == 0:
             self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
@@ -459,6 +529,8 @@ class MainWindow(QMainWindow):
         self._cached_profiles = profiles
         self._cached_ufw = ufw_state
         self._cached_apps = apps
+        self.apparmor_page.editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
+        self.app_page.aa_editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
 
         repo_n = sum(1 for p in profiles if p.is_repo_owned)
         self.rail_lsm_lbl.setText(f"● AppArmor: {'On' if snap.lsm_ok else 'Off'} ({repo_n} repo)")
@@ -495,6 +567,7 @@ class MainWindow(QMainWindow):
             log_suggestions=snap.log_suggestions,
         )
         self.ufw_page.set_ufw_state(ufw_state)
+        self.ufw_page.set_firewall_backend(snap.firewall_backend)
         self.posture_page.set_report(snap.posture)
 
         net_n = sum(1 for a in apps if a.net_report.uses_network)

@@ -1,2 +1,4 @@
 packaging/man/blocker.1
 packaging/man/blocker-bwrap-exec.1
+packaging/man/blockerctl.1
+packaging/man/blocker-mcp.1

@@ -1,0 +1,57 @@
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.7.0"
+.SH NAME
+blockerctl \- command-line interface to Blocker without the GUI
+.SH SYNOPSIS
+.B blockerctl
+.RI [ OPTION ]
+.SH DESCRIPTION
+.B blockerctl
+offers the same actions as the options of
+.BR blocker (1)
+without importing Qt, so it works over SSH, from timers and on machines without a display.
+Changes to AppArmor and UFW go through the transactional root helper and ask for
+authentication with Polkit.
+.SH OPTIONS
+.TP
+.B \-\-history
+List recent recorded changes with their helper transaction IDs.
+.TP
+.BR \-\-revert\-last ", " \-\-revert\-problematic ", " \-\-revert " ID"
+Roll back changes. Add
+.B \-\-force
+to overwrite files that changed after the transaction.
+.TP
+.BI \-\-export\-rules " DIR|FILE.json"
+Export personal Bubblewrap, AppArmor and UFW rules. With a
+.I .json
+target,
+.BI \-\-sign\-key " KEY"
+writes an
+.BR ssh-keygen (1)
+signature next to it.
+.TP
+.BI \-\-import\-rules " DIR|FILE.json"
+Show what importing would change (a dry run). Add
+.B \-\-yes
+to apply,
+.BI \-\-allowed\-signers " FILE"
+to require a valid signature, and
+.B \-\-allow\-dangerous
+to accept sandbox profiles that weaken isolation.
+.TP
+.BI \-\-lint\-bwrap " APP_ID"
+Report settings in a saved Bubblewrap profile that weaken the sandbox.
+.TP
+.BI \-\-probe " APP_ID"
+Run the escape probe inside the app's saved sandbox and check every restriction it promises.
+Exits non-zero when a promise is broken.
+.TP
+.B \-\-check\-install
+Verify that every module imports and the GUI can be built offscreen.
+.TP
+.B \-\-version
+Print the installed version.
+.SH SEE ALSO
+.BR blocker (1),
+.BR blocker-bwrap-exec (1),
+.BR blocker-mcp (1)

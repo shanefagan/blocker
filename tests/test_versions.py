@@ -23,5 +23,5 @@ def test_versions_agree() -> None:
     assert _find(PACKAGING / "rpm/blocker.spec", r"^Version:\s+(\S+)") == version
     assert _find(PACKAGING / "rpm/blocker.spec", r"^\* .* - (\S+)-\d+$") == version
     assert _find(PACKAGING / "debian/changelog", r"^blocker \(([^-)]+)-") == version
-    for page in ("blocker.1", "blocker-bwrap-exec.1"):
-        assert _find(PACKAGING / "man" / page, r'^\.TH .* "blocker ([^"]+)"') == version
+    for page in sorted((PACKAGING / "man").glob("*.1")):
+        assert _find(page, r'^\.TH .* "blocker ([^"]+)"') == version, page.name

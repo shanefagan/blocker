@@ -1,4 +1,4 @@
-.TH BLOCKER 1 "2026-12" "blocker 0.6.0"
+.TH BLOCKER 1 "2026-12" "blocker 0.7.0"
 .SH NAME
 blocker \- application confinement, network radar, and firewall workbench
 .SH SYNOPSIS
@@ -71,9 +71,14 @@ and UFW rules to a directory (for Git/cloud sync) or a single
 bundle file.
 .TP
 .BI \-\-import\-rules " PATH"
-Import a previously exported personal ruleset directory or
-.I .json
-bundle file.
+Show what importing a ruleset folder or JSON bundle would change (a dry run). Add
+.B \-\-yes
+to apply it; see
+.BR blockerctl (1)
+for signatures, sandbox linting
+.RB ( \-\-lint\-bwrap )
+and the in-sandbox escape probe
+.RB ( \-\-probe ).
 .TP
 .B \-\-version
 Print the version and exit.
@@ -110,7 +115,9 @@ Local AppArmor override fragments validated with
 .BR apparmor_parser (8)
 and applied via Polkit.
 .SH SEE ALSO
+.BR blockerctl (1),
 .BR blocker-bwrap-exec (1),
+.BR blocker-mcp (1),
 .BR bwrap (1),
 .BR apparmor_parser (8),
 .BR ufw (8)

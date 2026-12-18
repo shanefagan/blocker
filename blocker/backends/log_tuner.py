@@ -15,6 +15,7 @@ _AA_EVENT_RE = re.compile(
     r"(.*)$"
 )
 _KV_RE = re.compile(r'(\b[a-z_]+)=(?:"([^"]*)"|([^\s]+))')
+_HEX_RE = re.compile(r"(?:[0-9A-F]{2}){2,}")
 
 SENSITIVE_PATH_FRAGMENTS = (
     "/.ssh",
@@ -44,29 +45,52 @@ class AppArmorLogSuggestion:
     sensitive_warning: str = ""
 
 
+# Characters with meaning in AppArmor path rules (globs, alternations, variables, comments, quoting)
+_AA_SPECIAL_CHARS = frozenset('*?[]{}^@#,"\\')
+
+
+def escape_apparmor_literal(text: str) -> str:
+    """Backslash-escape AppArmor metacharacters so a logged filename can never act as a glob.
+
+    A confined app controls the names of files it touches; without escaping, a file literally
+    named `*` or `{,**}` would turn a one-file allow rule into a wildcard.
+    """
+    return "".join(f"\\{ch}" if ch in _AA_SPECIAL_CHARS else ch for ch in text)
+
+
+def parse_audit_kv(tail: str) -> dict[str, str]:
+    """Parse audit key=value pairs, decoding hex-encoded values (used for names with spaces etc.)."""
+    kv: dict[str, str] = {}
+    for k, quoted, bare in _KV_RE.findall(tail):
+        val = quoted if quoted != "" else bare
+        if not quoted and k in ("name", "comm", "profile", "peer", "target") and _HEX_RE.fullmatch(bare or ""):
+            with contextlib.suppress(ValueError, UnicodeDecodeError):
+                val = bytes.fromhex(bare).decode("utf-8")
+        kv[k] = val
+    return kv
+
+
 def _normalize_apparmor_path(raw_path: str, fsuid: str = "", ouid: str = "") -> tuple[str, bool]:
-    """Normalize concrete runtime/home/proc paths to clean AppArmor variables and detect owner match."""
-    p = raw_path.strip()
+    """Normalize concrete runtime/home/proc paths to AppArmor variables, escaping the literal rest."""
+    p = raw_path.strip().replace("\n", "").replace("\r", "")
     if not p.startswith("/"):
         return "", False
 
     uid = str(os.getuid())
     home = str(Path.home()).rstrip("/")
     is_owner = bool(fsuid and ouid and fsuid == ouid)
+    prefix, rest = "", p
 
     if home and home != "/" and (p == home or p.startswith(f"{home}/")):
-        rel = p[len(home) :]
-        p = f"@{{HOME}}{rel}" if rel else "@{HOME}/"
+        prefix, rest = "@{HOME}", p[len(home) :] or "/"
         is_owner = True
     elif p.startswith(f"/run/user/{uid}/"):
-        p = "@{run}/user/@{uid}/" + p[len(f"/run/user/{uid}/") :]
+        prefix, rest = "@{run}/user/@{uid}/", p[len(f"/run/user/{uid}/") :]
         is_owner = True
-    elif re.match(r"^/proc/\d+/", p):
-        p = re.sub(r"^/proc/\d+/", "@{PROC}/@{pid}/", p)
+    elif m := re.match(r"^/proc/\d+/", p):
+        prefix, rest = "@{PROC}/@{pid}/", p[m.end() :]
 
-    # Collapse volatile numeric or hash leaf suffixes under /sys/devices or @{PROC} sparingly
-    p = p.replace("\n", "").replace("\r", "").replace(",", "").replace(";", "")
-    return p, is_owner
+    return prefix + escape_apparmor_literal(rest), is_owner
 
 
 def _map_file_mask(raw_mask: str, path: str) -> str:
@@ -109,7 +133,8 @@ def suggest_rule_from_kv(kv: dict[str, str]) -> tuple[str, str, str]:
     sock_type = kv.get("sock_type", "").strip()
     if (cls == "net" or op in ("create", "connect", "bind", "sendmsg", "recvmsg")) and family:
         if family == "unix":
-            return "network:unix", "network unix stream,", ""
+            st = sock_type if sock_type in ("stream", "dgram", "seqpacket") else "stream"
+            return f"network:unix {st}", f"network unix {st},", ""
         if re.fullmatch(r"[a-z0-9_]+", family):
             st_part = f" {sock_type}" if sock_type and re.fullmatch(r"[a-z0-9_]+", sock_type) else ""
             return f"network:{family}{st_part}", f"network {family}{st_part},", ""
@@ -145,7 +170,7 @@ def parse_apparmor_log_suggestions(lines: list[str]) -> dict[str, list[AppArmorL
         if not m:
             continue
         ts_s, ev_type, tail = m.groups()
-        kv = {k: (v1 if v1 != "" else v2) for k, v1, v2 in _KV_RE.findall(tail)}
+        kv = parse_audit_kv(tail)
         raw_prof = kv.get("profile", "").strip()
         if not raw_prof:
             continue

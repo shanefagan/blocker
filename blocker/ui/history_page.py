@@ -39,14 +39,17 @@ class _RevertWorker(QThread):
 
     finishedRevert = Signal(bool, str, list)
 
-    def __init__(self, db: HistoryDB, change_ids: list[int], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, db: HistoryDB, change_ids: list[int], parent: QWidget | None = None, *, force: bool = False
+    ) -> None:
         super().__init__(parent)
         self._db = db
         self._change_ids = change_ids
+        self._force = force
 
     def run(self) -> None:
         if len(self._change_ids) == 1:
-            ok, msg = self._db.revert_change(self._change_ids[0])
+            ok, msg = self._db.revert_change(self._change_ids[0], force=self._force)
             self.finishedRevert.emit(ok, msg, [] if ok else [msg])
             return
         errors: list[str] = []
@@ -366,22 +369,24 @@ class HistoryPage(QWidget):
             f"Queued {len(inv_actions)} rollback operation(s) for change #{rec.id}.",
         )
 
-    def _start_revert_worker(self, change_ids: list[int], is_bulk: bool) -> None:
+    def _start_revert_worker(self, change_ids: list[int], is_bulk: bool, *, force: bool = False) -> None:
         if self._revert_worker is not None and self._revert_worker.isRunning():
             return
         self.revert_now_btn.setEnabled(False)
         self.revert_prob_btn.setEnabled(False)
         self.revert_now_btn.setText("Reverting via Polkit…")
 
-        worker = _RevertWorker(self.db, change_ids, parent=self)
+        worker = _RevertWorker(self.db, change_ids, parent=self, force=force)
         worker.finishedRevert.connect(
-            lambda ok, msg, errors: self._on_revert_finished(ok, msg, errors, is_bulk=is_bulk)
+            lambda ok, msg, errors: self._on_revert_finished(ok, msg, errors, is_bulk=is_bulk, change_ids=change_ids)
         )
         worker.finished.connect(worker.deleteLater)
         self._revert_worker = worker
         worker.start()
 
-    def _on_revert_finished(self, ok: bool, msg: str, errors: list[str], *, is_bulk: bool) -> None:
+    def _on_revert_finished(
+        self, ok: bool, msg: str, errors: list[str], *, is_bulk: bool, change_ids: list[int] | None = None
+    ) -> None:
         self._revert_worker = None
         self.revert_now_btn.setText("↺ Revert This Change Now")
         self.reload_history()
@@ -395,6 +400,16 @@ class HistoryPage(QWidget):
                 QMessageBox.information(self, "All Problematic Changes Reverted", msg)
         elif ok:
             QMessageBox.information(self, "Reverted", msg)
+        elif "changed since this transaction" in msg and change_ids:
+            ans = QMessageBox.warning(
+                self,
+                "Files Changed Since",
+                f"{msg}\n\nRevert anyway and overwrite those later changes?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ans == QMessageBox.StandardButton.Yes:
+                self._start_revert_worker(change_ids, is_bulk=False, force=True)
         else:
             QMessageBox.warning(self, "Rollback Failed", msg)
 

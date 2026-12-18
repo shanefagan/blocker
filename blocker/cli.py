@@ -1,0 +1,289 @@
+"""Qt-free command line for Blocker (`blockerctl`, and `blocker --<option>`).
+
+Nothing here imports PySide6, so it works on headless machines, over SSH and from timers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from blocker import selfcheck
+from blocker.backends.history_db import HistoryDB
+
+SIGNATURE_NAMESPACE = "blocker-rules"
+
+
+def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog=prog, description="Blocker: application confinement workbench")
+    act = p.add_mutually_exclusive_group()
+    act.add_argument("--version", action="store_true", help="print the installed version")
+    act.add_argument("--check-install", action="store_true", help="verify imports and offscreen Qt initialization")
+    act.add_argument("--history", action="store_true", help="list recent recorded security changes")
+    act.add_argument("--revert-last", action="store_true", help="revert the most recent active change")
+    act.add_argument("--revert-problematic", action="store_true", help="revert all changes flagged as problematic")
+    act.add_argument("--revert", metavar="ID", help="revert a specific change by ID")
+    act.add_argument("--export-rules", metavar="DIR_OR_JSON", help="export personal bwrap, AppArmor & UFW rules")
+    act.add_argument("--import-rules", metavar="DIR_OR_JSON", help="show (and with --yes apply) a ruleset")
+    act.add_argument("--lint-bwrap", metavar="APP_ID", help="check a saved Bubblewrap profile for weak settings")
+    act.add_argument("--probe", metavar="APP_ID", help="run the escape probe inside an app's saved sandbox")
+    p.add_argument("--yes", action="store_true", help="with --import-rules: apply instead of a dry run")
+    p.add_argument("--force", action="store_true", help="with --revert*: overwrite files changed since")
+    p.add_argument(
+        "--allow-dangerous", action="store_true", help="with --import-rules: accept profiles that weaken sandboxes"
+    )
+    p.add_argument("--sign-key", metavar="SSH_KEY", help="with --export-rules (.json): write an ssh signature")
+    p.add_argument(
+        "--allowed-signers", metavar="FILE", help="with --import-rules (.json): require a valid ssh signature"
+    )
+    p.add_argument("--signer", default="blocker", help="signer identity for --allowed-signers (default: blocker)")
+    p.add_argument("--page", choices=["apps", "radar", "apparmor", "ufw", "history", "posture"], help="GUI start page")
+    return p
+
+
+def wants_cli(ns: argparse.Namespace) -> bool:
+    return any(
+        (
+            ns.version,
+            ns.check_install,
+            ns.history,
+            ns.revert_last,
+            ns.revert_problematic,
+            ns.revert,
+            ns.export_rules,
+            ns.import_rules,
+            ns.lint_bwrap,
+            ns.probe,
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
+def _history() -> int:
+    db = HistoryDB()
+    db.scan_system_for_problematic_changes()
+    records = db.list_changes(limit=50)
+    if not records:
+        print(f"No recorded changes in {db.path}")
+        return 0
+    for r in records:
+        ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r.created_at))
+        flag = f"[{r.status.upper()}]"
+        extra = f" — {r.problem_reason}" if r.problem_reason and r.status == "problematic" else ""
+        tx = f" tx={r.txid}" if r.txid else ""
+        print(f"#{r.id:<4} {ts}  {r.layer:<8} {r.subject:<20} {flag:<13} {r.title}{extra}{tx}")
+    return 0
+
+
+def _revert(target: str, *, force: bool) -> int:
+    db = HistoryDB()
+    db.scan_system_for_problematic_changes()
+    if target == "last":
+        records = [r for r in db.list_changes(limit=50) if r.can_revert and r.is_revert_of is None]
+        if not records:
+            print("No active changes available to revert.")
+            return 0
+        change_id = records[0].id
+    elif target == "problematic":
+        probs = [r for r in db.list_changes(limit=100) if r.status == "problematic" and r.can_revert]
+        if not probs:
+            print("No problematic changes found.")
+            return 0
+        failed = 0
+        for rec in probs:
+            ok, msg = db.revert_change(rec.id, force=force)
+            print(msg)
+            failed += 0 if ok else 1
+        return 1 if failed else 0
+    else:
+        try:
+            change_id = int(target.lstrip("#"))
+        except ValueError:
+            sys.stderr.write(f"Invalid change ID: {target}\n")
+            return 2
+    ok, msg = db.revert_change(change_id, force=force)
+    (sys.stdout if ok else sys.stderr).write(msg + "\n")
+    return 0 if ok else 1
+
+
+def _ssh_keygen() -> str:
+    exe = shutil.which("ssh-keygen")
+    if not exe:
+        raise FileNotFoundError("ssh-keygen not found (install OpenSSH) for bundle signatures")
+    return exe
+
+
+def sign_file(path: Path, key: Path) -> Path:
+    subprocess.run([_ssh_keygen(), "-Y", "sign", "-f", str(key), "-n", SIGNATURE_NAMESPACE, str(path)], check=True)
+    return path.with_name(path.name + ".sig")
+
+
+def verify_file(path: Path, allowed_signers: Path, signer: str) -> bool:
+    sig = path.with_name(path.name + ".sig")
+    if not sig.is_file():
+        return False
+    with path.open("rb") as fh:
+        res = subprocess.run(
+            [
+                _ssh_keygen(),
+                "-Y",
+                "verify",
+                "-f",
+                str(allowed_signers),
+                "-I",
+                signer,
+                "-n",
+                SIGNATURE_NAMESPACE,
+                "-s",
+                str(sig),
+            ],
+            stdin=fh,
+            capture_output=True,
+            check=False,
+        )
+    return res.returncode == 0
+
+
+def _export(raw_target: str, sign_key: str | None) -> int:
+    from blocker.backends.sync_bundle import collect_local_ruleset, export_bundle_to_file, sync_bundle_to_folder
+
+    target = Path(raw_target).expanduser()
+    bundle = collect_local_ruleset()
+    if target.suffix.lower() == ".json":
+        export_bundle_to_file(bundle, target)
+        if sign_key:
+            print(f"Signed: {sign_file(target, Path(sign_key).expanduser())}")
+    else:
+        if sign_key:
+            sys.stderr.write("--sign-key needs a .json export target\n")
+            return 2
+        sync_bundle_to_folder(bundle, target)
+    print(f"Exported {bundle.summary_counts()} to {target}")
+    return 0
+
+
+def _import(raw_source: str, ns: argparse.Namespace) -> int:
+    from blocker.backends.bwrap import profile_path_for
+    from blocker.backends.polkit import ChangeQueue
+    from blocker.backends.sync_bundle import (
+        bwrap_lint_for_json,
+        load_bundle_from_file,
+        load_bundle_from_folder,
+        stage_and_apply_bundle,
+    )
+
+    src = Path(raw_source).expanduser()
+    if ns.allowed_signers:
+        if src.is_dir():
+            sys.stderr.write("Signature checks need a single .json bundle\n")
+            return 2
+        if not verify_file(src, Path(ns.allowed_signers).expanduser(), ns.signer):
+            sys.stderr.write(f"Refusing {src}: missing or invalid signature ({src.name}.sig)\n")
+            return 3
+    try:
+        bundle = load_bundle_from_folder(src) if src.is_dir() else load_bundle_from_file(src)
+    except (OSError, ValueError, KeyError) as exc:
+        sys.stderr.write(f"Failed to load ruleset from {src}: {exc}\n")
+        return 1
+
+    db = HistoryDB()
+    queue = ChangeQueue(db=db)
+    if not ns.yes:
+        print(f"Dry run: nothing will change. Re-run with --yes to apply.\n\nBundle from {bundle.hostname or '?'}")
+        for _fname, content in bundle.bwrap_profiles.items():
+            parsed = json.loads(content)
+            dest = profile_path_for(str(parsed.get("app_id", "")))
+            cur = dest.read_text(encoding="utf-8", errors="replace") if dest.exists() else ""
+            state = "unchanged" if cur == content else ("update" if cur else "new")
+            print(f"  bwrap {parsed.get('app_id')}: {state}")
+            for sev, msg in bwrap_lint_for_json(parsed):
+                print(f"    [{sev}] {msg}")
+        stage_and_apply_bundle(bundle, queue, db, apply_bwrap=False)
+        print("\n" + queue.format_diff_preview())
+        return 0
+
+    bw_n, priv_n, notes = stage_and_apply_bundle(bundle, queue, db, allow_dangerous_bwrap=ns.allow_dangerous)
+    for n in notes:
+        print(n)
+    if priv_n > 0:
+        ok, msg, _ = queue.apply_via_pkexec()
+        (sys.stdout if ok else sys.stderr).write(msg + "\n")
+        return 0 if ok else 1
+    _ = bw_n
+    return 0
+
+
+def _lint(app_id: str) -> int:
+    from blocker.backends.bwrap import lint_bwrap_profile, load_bwrap_profile_by_id
+
+    prof = load_bwrap_profile_by_id(app_id)
+    if prof is None:
+        sys.stderr.write(f"No saved Bubblewrap profile for {app_id}\n")
+        return 1
+    findings = lint_bwrap_profile(prof)
+    for sev, msg in findings:
+        print(f"[{sev}] {msg}")
+    if not findings:
+        print("No weak settings found.")
+    return 1 if any(sev == "danger" for sev, _ in findings) else 0
+
+
+def _probe(app_id: str) -> int:
+    from blocker.backends.bwrap import load_bwrap_profile_by_id
+    from blocker.backends.sandbox_probe import format_results, run_probe
+
+    prof = load_bwrap_profile_by_id(app_id)
+    if prof is None:
+        sys.stderr.write(f"No saved Bubblewrap profile for {app_id}\n")
+        return 1
+    try:
+        results = run_probe(prof)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        sys.stderr.write(f"Probe failed: {exc}\n")
+        return 2
+    print(format_results(results))
+    return 1 if any(r.status == "fail" for r in results) else 0
+
+
+def run(ns: argparse.Namespace) -> int:
+    if ns.version:
+        print(f"blocker {selfcheck.blocker_version()}")
+        return 0
+    if ns.check_install:
+        return selfcheck.check_install()
+    if ns.history:
+        return _history()
+    if ns.revert_last:
+        return _revert("last", force=ns.force)
+    if ns.revert_problematic:
+        return _revert("problematic", force=ns.force)
+    if ns.revert:
+        return _revert(ns.revert, force=ns.force)
+    if ns.export_rules:
+        return _export(ns.export_rules, ns.sign_key)
+    if ns.import_rules:
+        return _import(ns.import_rules, ns)
+    if ns.lint_bwrap:
+        return _lint(ns.lint_bwrap)
+    if ns.probe:
+        return _probe(ns.probe)
+    return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`blockerctl` entry point: CLI only, never starts the GUI."""
+    parser = build_parser("blockerctl")
+    ns = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    if not wants_cli(ns):
+        parser.print_help()
+        return 2
+    return run(ns)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

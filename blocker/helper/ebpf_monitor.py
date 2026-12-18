@@ -37,6 +37,10 @@ BPF_PSEUDO_MAP_FD = 1
 BPF_FUNC_MAP_LOOKUP_ELEM = 1
 BPF_FUNC_MAP_UPDATE_ELEM = 2
 BPF_FUNC_GET_CURRENT_PID_TGID = 14
+BPF_FUNC_GET_CURRENT_COMM = 16
+BPF_FUNC_GET_CURRENT_CGROUP_ID = 80
+VALUE_SIZE_BASIC = 32  # 4 x u64 counters
+VALUE_SIZE_IDENTITY = 56  # counters + comm[16] + cgroup id (u64)
 BPF_FUNC_PROBE_READ_KERNEL = 113
 
 AF_INET = 2
@@ -137,7 +141,9 @@ class _BpfAsm:
         return bytes(buf), len(self._items)
 
 
-def build_sock_tracepoint_prog(map_fd: int, is_tx: bool, skc_family_off: int = 16) -> tuple[bytes, int]:
+def build_sock_tracepoint_prog(
+    map_fd: int, is_tx: bool, skc_family_off: int = 16, with_identity: bool = False
+) -> tuple[bytes, int]:
     """Assemble raw_tracepoint BPF bytecode for sock_send_length (TX) or sock_recv_length (RX).
 
     Map value layout (32 bytes, 4 x u64):
@@ -209,23 +215,30 @@ def build_sock_tracepoint_prog(map_fd: int, is_tx: bool, skc_family_off: int = 1
     a.emit(0xB7, dst=0, imm=0)
     a.emit(0x95)
 
-    # First packet for this PID: initialize 32-byte struct at fp - 40 .. fp - 8
+    # First packet for this PID: initialise the value struct on the stack, ending at fp - 8.
+    # With identity, it also records comm and cgroup id at first sight, so processes that exit
+    # before userspace polls (/proc/<tgid>/exe gone) are still attributed by name and systemd scope.
+    vsize = VALUE_SIZE_IDENTITY if with_identity else VALUE_SIZE_BASIC
+    base = -8 - vsize
     a.label("init_elem")
-    a.emit(0x7A, dst=10, off=-40, imm=0)
-    a.emit(0x7A, dst=10, off=-32, imm=0)
-    a.emit(0x7A, dst=10, off=-24, imm=0)
-    a.emit(0x7A, dst=10, off=-16, imm=0)
-    a.emit(0x7B, dst=10, src=7, off=-40 + byte_slot_off)  # *(u64 *)(fp - 40 + byte_off) = r7
-    a.emit(0x7A, dst=10, off=-40 + pkt_slot_off, imm=1)  # *(u64 *)(fp - 40 + pkt_off) = 1
-
+    for slot in range(base, -8, 8):
+        a.emit(0x7A, dst=10, off=slot, imm=0)
+    a.emit(0x7B, dst=10, src=7, off=base + byte_slot_off)  # *(u64 *)(value + byte_off) = r7
+    a.emit(0x7A, dst=10, off=base + pkt_slot_off, imm=1)  # *(u64 *)(value + pkt_off) = 1
+    if with_identity:
+        a.emit(0xBF, dst=1, src=10)
+        a.emit(0x07, dst=1, imm=base + 32)  # comm buffer at value + 32
+        a.emit(0xB7, dst=2, imm=16)
+        a.emit(0x85, imm=BPF_FUNC_GET_CURRENT_COMM)
+        a.emit(0x85, imm=BPF_FUNC_GET_CURRENT_CGROUP_ID)
+        a.emit(0x7B, dst=10, src=0, off=base + 48)  # *(u64 *)(value + 48) = cgroup id
     a.ld_map_fd(1, map_fd)
     a.emit(0xBF, dst=2, src=10)
     a.emit(0x07, dst=2, imm=-8)  # key = fp - 8
     a.emit(0xBF, dst=3, src=10)
-    a.emit(0x07, dst=3, imm=-40)  # val = fp - 40
+    a.emit(0x07, dst=3, imm=base)  # value
     a.emit(0xB7, dst=4, imm=0)  # BPF_ANY
     a.emit(0x85, imm=BPF_FUNC_MAP_UPDATE_ELEM)
-
     a.label("exit_0")
     a.emit(0xB7, dst=0, imm=0)
     a.emit(0x95)
@@ -260,10 +273,10 @@ class _BpfSyscall:
             raise OSError(err, os.strerror(err))
         return int(rc)
 
-    def create_lru_map(self, max_entries: int = 2048) -> int:
+    def create_lru_map(self, max_entries: int = 2048, value_size: int = VALUE_SIZE_BASIC) -> int:
         attr = ctypes.create_string_buffer(128)
-        # map_type (u32), key_size=4 (u32), value_size=32 (u32), max_entries (u32)
-        struct.pack_into("<IIII", attr, 0, BPF_MAP_TYPE_LRU_HASH, 4, 32, max_entries)
+        # map_type (u32), key_size=4 (u32), value_size (u32), max_entries (u32)
+        struct.pack_into("<IIII", attr, 0, BPF_MAP_TYPE_LRU_HASH, 4, value_size, max_entries)
         return self.bpf(BPF_MAP_CREATE, attr)
 
     def load_raw_tp_prog(self, insns_bytes: bytes, insn_cnt: int) -> int:
@@ -296,11 +309,12 @@ class _BpfSyscall:
         struct.pack_into("<QI", attr, 0, ctypes.addressof(name_buf), prog_fd)
         return self.bpf(BPF_RAW_TRACEPOINT_OPEN, attr)
 
-    def iter_pid_counters(self, map_fd: int) -> dict[int, tuple[int, int, int, int]]:
-        out: dict[int, tuple[int, int, int, int]] = {}
+    def iter_pid_counters(self, map_fd: int, value_size: int = VALUE_SIZE_BASIC) -> dict[int, tuple]:
+        """{tgid: (tx_b, rx_b, tx_p, rx_p, comm, cgroup_id)} (comm/cgroup empty without identity)."""
+        out: dict[int, tuple] = {}
         cur_key = ctypes.create_string_buffer(4)
         next_key = ctypes.create_string_buffer(4)
-        val_buf = ctypes.create_string_buffer(32)
+        val_buf = ctypes.create_string_buffer(value_size)
         attr = ctypes.create_string_buffer(64)
 
         first = True
@@ -330,8 +344,37 @@ class _BpfSyscall:
             if lrc == 0:
                 tgid = struct.unpack_from("<I", cur_key, 0)[0]
                 tx_b, rx_b, tx_p, rx_p = struct.unpack_from("<QQQQ", val_buf, 0)
-                out[tgid] = (tx_b, rx_b, tx_p, rx_p)
+                comm, cgid = "", 0
+                if value_size >= VALUE_SIZE_IDENTITY:
+                    raw_comm, cgid = struct.unpack_from("<16sQ", val_buf, 32)
+                    comm = raw_comm.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+                out[tgid] = (tx_b, rx_b, tx_p, rx_p, comm, cgid)
         return out
+
+
+class _CgroupUnits:
+    """Map cgroup v2 ids (inode numbers) to systemd unit names such as app-firefox-1234.scope."""
+
+    ROOT = Path("/sys/fs/cgroup")
+
+    def __init__(self) -> None:
+        self._units: dict[int, str] = {}
+        self._last_scan = 0.0
+
+    def unit_for(self, cgid: int) -> str:
+        if cgid not in self._units and time.monotonic() - self._last_scan > 5.0:
+            self._rescan()
+        return self._units.get(cgid, "")
+
+    def _rescan(self) -> None:
+        self._last_scan = time.monotonic()
+        user_slice = self.ROOT / "user.slice"
+        with contextlib.suppress(OSError):
+            for dirpath, dirnames, _files in os.walk(user_slice):
+                for d in dirnames:
+                    if d.endswith((".scope", ".service")):
+                        with contextlib.suppress(OSError):
+                            self._units[(Path(dirpath) / d).stat().st_ino] = d
 
 
 def _emit_json(payload: dict) -> None:
@@ -343,11 +386,12 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if "--self-test-bytecode" in args:
         off = resolve_skc_family_offset()
-        tx_b, tx_n = build_sock_tracepoint_prog(map_fd=3, is_tx=True, skc_family_off=off)
-        rx_b, rx_n = build_sock_tracepoint_prog(map_fd=3, is_tx=False, skc_family_off=off)
-        if len(tx_b) != tx_n * 8 or len(rx_b) != rx_n * 8:
-            return 1
-        print(f"ok skc_family_off={off} tx_insns={tx_n} rx_insns={rx_n}")
+        for ident in (False, True):
+            tx_b, tx_n = build_sock_tracepoint_prog(map_fd=3, is_tx=True, skc_family_off=off, with_identity=ident)
+            rx_b, rx_n = build_sock_tracepoint_prog(map_fd=3, is_tx=False, skc_family_off=off, with_identity=ident)
+            if len(tx_b) != tx_n * 8 or len(rx_b) != rx_n * 8:
+                return 1
+            print(f"ok identity={ident} skc_family_off={off} tx_insns={tx_n} rx_insns={rx_n}")
         return 0
 
     stop_event = threading.Event()
@@ -369,23 +413,38 @@ def main(argv: list[str] | None = None) -> int:
         sys_bpf.set_pdeathsig()
 
         fam_off = resolve_skc_family_offset()
-        map_fd = sys_bpf.create_lru_map(max_entries=2048)
-        open_fds.append(map_fd)
 
-        tx_bytes, tx_cnt = build_sock_tracepoint_prog(map_fd, is_tx=True, skc_family_off=fam_off)
-        rx_bytes, rx_cnt = build_sock_tracepoint_prog(map_fd, is_tx=False, skc_family_off=fam_off)
+        def _load(with_identity: bool) -> tuple[int, list[int]]:
+            vsize = VALUE_SIZE_IDENTITY if with_identity else VALUE_SIZE_BASIC
+            fds: list[int] = []
+            try:
+                m_fd = sys_bpf.create_lru_map(max_entries=2048, value_size=vsize)
+                fds.append(m_fd)
+                for is_tx in (True, False):
+                    insns, cnt = build_sock_tracepoint_prog(m_fd, is_tx, fam_off, with_identity=with_identity)
+                    fds.append(sys_bpf.load_raw_tp_prog(insns, cnt))
+            except (OSError, RuntimeError):
+                for fd in fds:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+                raise
+            return vsize, fds
 
-        tx_prog_fd = sys_bpf.load_raw_tp_prog(tx_bytes, tx_cnt)
-        open_fds.append(tx_prog_fd)
-        rx_prog_fd = sys_bpf.load_raw_tp_prog(rx_bytes, rx_cnt)
-        open_fds.append(rx_prog_fd)
+        try:
+            value_size, prog_fds = _load(with_identity=True)
+        except RuntimeError:
+            # Older kernels or stricter verifiers: fall back to counters only
+            value_size, prog_fds = _load(with_identity=False)
+        map_fd, tx_prog_fd, rx_prog_fd = prog_fds
+        open_fds.extend(prog_fds)
 
         open_fds.append(sys_bpf.attach_raw_tracepoint("sock_send_length", tx_prog_fd))
         open_fds.append(sys_bpf.attach_raw_tracepoint("sock_recv_length", rx_prog_fd))
 
-        _emit_json({"type": "ready", "skc_family_offset": fam_off})
+        _emit_json({"type": "ready", "skc_family_offset": fam_off, "identity": value_size == VALUE_SIZE_IDENTITY})
 
         exe_cache: dict[int, str] = {}
+        cgroups = _CgroupUnits()
         prev_totals: dict[str, tuple[int, int]] = {}
         prev_ts = time.monotonic()
 
@@ -394,17 +453,22 @@ def main(argv: list[str] | None = None) -> int:
             dt = max(0.1, now - prev_ts)
             prev_ts = now
 
-            pid_stats = sys_bpf.iter_pid_counters(map_fd)
+            pid_stats = sys_bpf.iter_pid_counters(map_fd, value_size)
             by_exe: dict[str, list[int]] = {}
+            scope_of: dict[str, str] = {}
 
-            for tgid, (tx_b, rx_b, tx_p, rx_p) in pid_stats.items():
+            for tgid, (tx_b, rx_b, tx_p, rx_p, comm, cgid) in pid_stats.items():
                 exe = exe_cache.get(tgid)
                 if not exe:
                     with contextlib.suppress(OSError):
                         exe = str(Path(f"/proc/{tgid}/exe").readlink()).removesuffix(" (deleted)")
                         exe_cache[tgid] = exe
+                if not exe and comm:
+                    exe = f"comm:{comm}"  # process already exited: keep its traffic under its name
                 if not exe:
                     continue
+                if cgid and exe not in scope_of and (unit := cgroups.unit_for(cgid)):
+                    scope_of[exe] = unit
                 acc = by_exe.setdefault(exe, [0, 0, 0, 0])
                 acc[0] += tx_b
                 acc[1] += rx_b
@@ -424,6 +488,7 @@ def main(argv: list[str] | None = None) -> int:
                     "rx_pkts": rx_p,
                     "tx_rate": round(tx_rate, 1),
                     "rx_rate": round(rx_rate, 1),
+                    "unit": scope_of.get(exe, ""),
                 }
 
             _emit_json({"type": "tick", "exes": out_exes})

@@ -20,6 +20,7 @@ from blocker.models import (
     LiveSocketEndpoint,
     NetExposure,
     format_bytes,
+    unit_matches_app,
 )
 
 OBSERVED_CACHE_PATH = Path.home() / ".local" / "share" / "blocker" / "network_observed.json"
@@ -574,9 +575,14 @@ def analyze_app_network(
 
     # 1. Live eBPF session traffic (if optional eBPF monitor is enabled)
     if ebpf_traffic:
-        for candidate in match_exe_keys(
-            app.binary_path, app.binary_name, ebpf_traffic, wrapper_targets=wrapper_targets
-        ):
+        candidates = list(
+            match_exe_keys(app.binary_path, app.binary_name, ebpf_traffic, wrapper_targets=wrapper_targets)
+        )
+        # Short-lived helpers and wrapper-launched apps: attribute by systemd app scope as well
+        candidates += [
+            k for k, et in ebpf_traffic.items() if k not in candidates and unit_matches_app(et.unit, app.app_id)
+        ]
+        for candidate in candidates:
             et = ebpf_traffic[candidate]
             ebpf_tx += et.tx_bytes
             ebpf_rx += et.rx_bytes

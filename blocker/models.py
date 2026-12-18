@@ -35,8 +35,19 @@ class PrivilegeTier(StrEnum):
 
 
 XdgAccess = Literal["default", "allow_rw", "allow_ro", "deny"]
+
+# Session-bus names a filtered (xdg-dbus-proxy) sandbox may talk to by default: portals,
+# notifications, tray icons, screensaver inhibition, and the accessibility bus lookup.
+DEFAULT_DBUS_TALK: tuple[str, ...] = (
+    "org.freedesktop.portal.*",
+    "org.freedesktop.Notifications",
+    "org.kde.StatusNotifierWatcher",
+    "org.freedesktop.ScreenSaver",
+    "org.a11y.Bus",
+)
 BwrapFolderAccess = Literal["none", "ro", "rw"]
 BwrapHomeMode = Literal["sandbox", "tmpfs", "real_ro", "real_rw"]
+BwrapNetIsolation = Literal["host", "pasta"]
 
 
 @dataclass
@@ -260,12 +271,15 @@ class BwrapProfile:
     unshare_pid: bool = True
     unshare_uts: bool = True
     die_with_parent: bool = True
-    new_session: bool = False
+    new_session: bool = True  # setsid(); turned off for Terminal=true apps that need a controlling tty
 
     wayland: bool = True
     x11: bool = False
-    audio_pipewire: bool = True
-    dbus_session: bool = True
+    audio_pipewire: bool = True  # playback AND recording (PulseAudio/PipeWire clients can capture)
+    dbus_session: bool = True  # filtered through xdg-dbus-proxy unless dbus_unfiltered
+    dbus_unfiltered: bool = False  # raw session bus: allows escapes via systemd --user, keep off
+    dbus_talk: list[str] = field(default_factory=lambda: list(DEFAULT_DBUS_TALK))
+    dbus_own: list[str] = field(default_factory=list)
     dbus_system: bool = False
 
     gpu_dri: bool = True
@@ -277,6 +291,10 @@ class BwrapProfile:
     mount_etc_ro: bool = True
     hide_ssh_gpg: bool = True
     clear_env: bool = False
+    scrub_secrets: bool = True  # --unsetenv tokens, agent sockets and cloud credentials
+    seccomp: bool = True  # Flatpak-style syscall blocklist (TIOCSTI, nested userns, keyctl, bpf...)
+    landlock_scope: bool = True  # Landlock ABI 6: no abstract Unix sockets / signals outside sandbox
+    network_isolation: BwrapNetIsolation = "host"  # "pasta": own netns with user-mode networking
 
     xdg_folders: dict[str, BwrapFolderAccess] = field(
         default_factory=lambda: {
@@ -302,6 +320,20 @@ class EbpfExeTraffic:
     rx_pkts: int = 0
     tx_rate_bps: float = 0.0
     rx_rate_bps: float = 0.0
+    unit: str = ""  # systemd scope/service the traffic came from (app-<launcher>-<appid>-<rand>.scope)
+
+
+def unit_matches_app(unit: str, app_id: str) -> bool:
+    """True if a systemd unit name follows the XDG app-[launcher-]<appid>(-RANDOM.scope|@RANDOM.service) scheme."""
+    if not unit or not app_id or not unit.startswith("app-"):
+        return False
+    stem = unit.rsplit(".", 1)[0]
+    return (
+        stem.startswith((f"app-{app_id}-", f"app-{app_id}@"))
+        or f"-{app_id}-" in stem
+        or f"-{app_id}@" in stem
+        or stem.endswith(f"-{app_id}")
+    )
 
 
 def format_bytes(num_bytes: float) -> str:

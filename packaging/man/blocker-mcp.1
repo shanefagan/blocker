@@ -1,0 +1,34 @@
+.TH BLOCKER-MCP 1 "2026-12" "blocker 0.7.0"
+.SH NAME
+blocker-mcp \- optional MCP server for AI confinement suggestions
+.SH SYNOPSIS
+.B blocker-mcp
+.RB [ \-\-version ]
+.SH DESCRIPTION
+.B blocker-mcp
+is a Model Context Protocol server (stdio) that an AI assistant can use to read installed
+applications and their Bubblewrap and AppArmor confinement, and to queue suggestions.
+.PP
+It does nothing until
+.B AI suggestions (MCP)
+is switched on in the Blocker GUI; until then every tool refuses and no data is shared. No
+tool can change that setting.
+.PP
+Suggestions use a restricted vocabulary (no raw AppArmor rules, custom bwrap arguments, extra
+binds or weaker hardening). Each one appears as
+.B AI suggestion
+in the Applications list, where the user reviews its diff and accepts or dismisses it
+individually. Nothing is accepted automatically or in bulk.
+.PP
+Requires the optional Python package
+.BR mcp .
+.SH FILES
+.TP
+.I ~/.local/share/blocker/suggestions/
+Suggestion inbox (one JSON file per suggestion, mode 0600).
+.TP
+.I ~/.config/blocker/ai.json
+Whether the server is enabled; written only by the GUI.
+.SH SEE ALSO
+.BR blocker (1),
+.BR blockerctl (1)

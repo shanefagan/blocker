@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import getpass
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -81,6 +83,7 @@ from blocker.ui.widgets import (
     PanelBox,
     StatusBadge,
     qcolor_for_variant,
+    run_off_gui_thread,
 )
 
 
@@ -135,6 +138,7 @@ class ApplicationsPage(QWidget):
         self.filter_cb.addItem("Sandboxed (bwrap)", "bwrap")
         self.filter_cb.addItem("Has Autostart / Background Helper", "autostart")
         self.filter_cb.addItem("Running under XWayland", "xwayland")
+        self.filter_cb.addItem("✦ AI Suggestions to Review", "ai")
         self.filter_cb.addItem("Running Now", "running")
         self.filter_cb.currentIndexChanged.connect(self._apply_filter)
         filter_row.addWidget(self.filter_cb, stretch=1)
@@ -152,6 +156,8 @@ class ApplicationsPage(QWidget):
         self.app_table.verticalHeader().setVisible(False)
         self.app_table.setIconSize(QSize(22, 22))
         self.app_table.setShowGrid(False)
+        # Elide long names on one line instead of wrapping them into tall rows
+        self.app_table.setWordWrap(False)
         thdr = self.app_table.horizontalHeader()
         thdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         thdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -267,6 +273,15 @@ class ApplicationsPage(QWidget):
         self.prob_banner.setVisible(False)
         right_l.addWidget(self.prob_banner)
 
+        # Pending AI suggestion (opt-in MCP inbox): review-only, never applied from here
+        self.ai_banner = BannerBox("", variant="blue")
+        self.ai_review_btn = QPushButton("Review Suggestion…")
+        self.ai_review_btn.clicked.connect(self._review_ai_suggestion)
+        self.ai_banner.add_action_widget(self.ai_review_btn)
+        self.ai_banner.setVisible(False)
+        right_l.addWidget(self.ai_banner)
+        self._active_ai_suggestion = None
+
         # XWayland Exposure Alert Banner (shown when running app holds an X11 socket on Wayland)
         self.xwayland_banner = BannerBox(
             "<b>⚠ XWayland Exposure:</b> This running app is connected to the legacy X11/XWayland socket, "
@@ -293,6 +308,7 @@ class ApplicationsPage(QWidget):
         self._build_privilege_tab()
         self._build_ufw_tab()
 
+        left.setMinimumWidth(300)  # keeps app names readable next to Priv / Net / Posture
         splitter.addWidget(left)
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 2)
@@ -401,7 +417,20 @@ class ApplicationsPage(QWidget):
             "Needed by binaries in /opt (Brave, Discord, Obsidian…)",
             on_change=self._on_bwrap_changed,
         )
-        for w in (self.bw_net, self.bw_user, self.bw_pid, self.bw_ipc, self.bw_clearenv, self.bw_opt_ro):
+        self.bw_pasta = CheckItem(
+            "Private Network Namespace (pasta)",
+            "Internet only: hides host localhost services and abstract sockets (needs passt)",
+            on_change=self._on_bwrap_changed,
+        )
+        for w in (
+            self.bw_net,
+            self.bw_pasta,
+            self.bw_user,
+            self.bw_pid,
+            self.bw_ipc,
+            self.bw_clearenv,
+            self.bw_opt_ro,
+        ):
             ns_panel.body_layout.addWidget(w)
         ns_panel.body_layout.addStretch(1)
         grid.addWidget(ns_panel, 0, 0)
@@ -414,12 +443,14 @@ class ApplicationsPage(QWidget):
             on_change=self._on_bwrap_changed,
         )
         self.bw_audio = CheckItem(
-            "PipeWire & PulseAudio",
-            "Audio playback & mic sockets + /dev/snd",
+            "Audio (PipeWire & PulseAudio)",
+            "Playback AND microphone recording + /dev/snd; never the PipeWire manager socket",
             on_change=self._on_bwrap_changed,
         )
         self.bw_dbus_session = CheckItem(
-            "Session D-Bus", "Portals, tray, notifications", on_change=self._on_bwrap_changed
+            "Session D-Bus (filtered)",
+            "Via xdg-dbus-proxy: portals, tray, notifications only",
+            on_change=self._on_bwrap_changed,
         )
         self.bw_dbus_system = CheckItem("System D-Bus", "/run/dbus/system_bus_socket", on_change=self._on_bwrap_changed)
         self.bw_gpu = CheckItem(
@@ -513,6 +544,15 @@ class ApplicationsPage(QWidget):
         self.eb_list = QListWidget()
         self.eb_list.setMaximumHeight(90)
         eb_panel.body_layout.addWidget(self.eb_list)
+
+        talk_lbl = QLabel("Session D-Bus names this app may talk to (comma-separated, filtered by xdg-dbus-proxy):")
+        talk_lbl.setWordWrap(True)
+        eb_panel.body_layout.addWidget(talk_lbl)
+        self.bw_dbus_talk_edit = QLineEdit()
+        self.bw_dbus_talk_edit.setPlaceholderText("org.freedesktop.portal.*, org.kde.kwalletd6")
+        self.bw_dbus_talk_edit.setAccessibleName("Session D-Bus names this app may talk to")
+        self.bw_dbus_talk_edit.editingFinished.connect(self._on_bwrap_changed)
+        eb_panel.body_layout.addWidget(self.bw_dbus_talk_edit)
         grid.addWidget(eb_panel, 1, 1)
 
         grid.setColumnStretch(0, 1)
@@ -528,6 +568,16 @@ class ApplicationsPage(QWidget):
         self.bwrap_cmd_view.setFont(mono)
         self.bwrap_cmd_view.setMaximumHeight(125)
         cmd_panel.body_layout.addWidget(self.bwrap_cmd_view)
+        verify_row = QHBoxLayout()
+        verify_row.addStretch(1)
+        self.verify_bwrap_btn = QPushButton("✓ Verify Sandbox")
+        self.verify_bwrap_btn.setToolTip(
+            "Runs a small probe inside this sandbox and checks each promise: session bus, X11, PipeWire, "
+            "seccomp, ~/.ssh, network, secrets"
+        )
+        self.verify_bwrap_btn.clicked.connect(self._verify_sandbox)
+        verify_row.addWidget(self.verify_bwrap_btn)
+        cmd_panel.body_layout.addLayout(verify_row)
         vbox.addWidget(cmd_panel)
 
         self.detail_tabs.addTab(tab, "Bubblewrap Container")
@@ -858,6 +908,7 @@ class ApplicationsPage(QWidget):
     def _apply_filter(self, *_args, restore_app_id: str = "") -> None:
         q = self.search_edit.text().strip().lower()
         mode = self.filter_cb.currentData()
+        ai_pending = {x.app_id for x in self._pending_ai_suggestions()}
 
         filtered: list[DesktopApp] = []
         for app in self._apps:
@@ -876,6 +927,8 @@ class ApplicationsPage(QWidget):
             if mode == "bwrap" and not (app.has_saved_bwrap or app.is_bwrap_overridden):
                 continue
             if mode == "autostart" and not app.background_helpers:
+                continue
+            if mode == "ai" and app.app_id not in ai_pending:
                 continue
             if mode == "xwayland" and app.display_session != "xwayland":
                 continue
@@ -908,13 +961,20 @@ class ApplicationsPage(QWidget):
 
         for idx, app in enumerate(filtered):
             self.app_table.insertRow(idx)
-            name_item = QTableWidgetItem(app.name)
+            has_ai = app.app_id in ai_pending
+            # Marker goes on its own line so it never pushes the app name out of a narrow column
+            name_item = QTableWidgetItem(f"{app.name}\n✦ AI suggestion" if has_ai else app.name)
+            if has_ai:
+                name_item.setForeground(qcolor_for_variant("blue"))
+                name_item.setToolTip("An assistant suggested confinement changes; select the app to review the diff")
             ic = QIcon.fromTheme(app.icon_name)
             if ic.isNull() and Path(app.icon_name).exists():
                 ic = QIcon(app.icon_name)
             name_item.setIcon(ic if not ic.isNull() else fallback_ic)
             name_item.setFont(bold)
             self.app_table.setItem(idx, 0, name_item)
+            if has_ai:
+                self.app_table.resizeRowToContents(idx)
 
             # Column 1: Privilege Level
             pr = app.priv_report
@@ -926,7 +986,9 @@ class ApplicationsPage(QWidget):
             elif pr.groups_isolated_by_bwrap:
                 ptxt, pvar = "● Isolated", "green"
             else:
-                ptxt, pvar = f"○ {pr.run_user}", "gray"
+                # Same login on nearly every row: a short label keeps the name column readable
+                ptxt = "○ User" if pr.run_user == getpass.getuser() else f"○ {pr.run_user}"
+                pvar = "gray"
 
             priv_item = QTableWidgetItem(ptxt)
             priv_item.setForeground(qcolor_for_variant(pvar))
@@ -1115,6 +1177,7 @@ class ApplicationsPage(QWidget):
         self._populate_privilege_tab(app)
         self._populate_app_ufw_tab(app)
         self._refresh_app_problem_banner(app)
+        self._refresh_ai_banner(app)
 
     def _populate_privilege_tab(self, app: DesktopApp) -> None:
         pr = app.priv_report
@@ -1275,12 +1338,119 @@ class ApplicationsPage(QWidget):
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        ok, msg = revoke_portal_grant(pg.table, pg.resource_id, pg.app_id)
+        ok, msg = run_off_gui_thread(revoke_portal_grant, pg.table, pg.resource_id, pg.app_id)
         if ok:
             self.refreshRequested.emit()
             QMessageBox.information(self, "Portal Permission Revoked", msg)
         else:
             QMessageBox.warning(self, "Revoke Failed", msg)
+
+    def _pending_ai_suggestions(self, app_id: str = "") -> list:
+        from blocker.suggestions import list_suggestions, mcp_enabled
+
+        if not mcp_enabled():
+            return []
+        return [x for x in list_suggestions(app_id=app_id) if x.status == "pending"]
+
+    def _refresh_ai_banner(self, app: DesktopApp) -> None:
+        pending = self._pending_ai_suggestions(app.app_id)
+        self._active_ai_suggestion = pending[0] if pending else None
+        if self._active_ai_suggestion is not None:
+            more = f" ({len(pending)} pending, reviewed one at a time)" if len(pending) > 1 else ""
+            self.ai_banner.set_text(
+                f"<b>✦ AI suggestion{more}:</b> an assistant proposed confinement changes for this app. "
+                "Review the diff and accept or dismiss it; nothing has changed yet."
+            )
+            self.ai_banner.setVisible(True)
+        else:
+            self.ai_banner.setVisible(False)
+
+    def _review_ai_suggestion(self) -> None:
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout
+
+        from blocker.suggestion_apply import build_plan, plan_diff, target_profile
+        from blocker.suggestions import describe_changes, set_status
+        from blocker.ui.diff_dialog import DiffHighlighter
+
+        sug = self._active_ai_suggestion
+        app = self._current_app
+        if sug is None or app is None:
+            return
+        current_bw = load_bwrap_profile(app)
+        aa_profile = target_profile(
+            [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file]
+        )
+        try:
+            plan = run_off_gui_thread(build_plan, sug, current_bw, aa_profile)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Suggestion Cannot Be Applied", str(exc))
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"AI Suggestion for {app.name}")
+        lay = QVBoxLayout(dlg)
+        summary = [f"From: {sug.client or sug.source}", "", "Rationale (written by the assistant):", sug.rationale, ""]
+        summary += [
+            f"• {txt}" + ("   ⚠ loosens access" if loosens else "")
+            for txt, loosens in describe_changes(sug, dataclasses.asdict(current_bw))
+        ]
+        head = QPlainTextEdit("\n".join(summary), dlg)  # plain text: assistant output is never rendered
+        head.setReadOnly(True)
+        head.setMaximumHeight(170)
+        lay.addWidget(head)
+        lay.addWidget(QLabel("Exactly what accepting this suggestion changes:", dlg))
+        diff_view = QPlainTextEdit(plan_diff(plan), dlg)
+        diff_view.setReadOnly(True)
+        diff_view.setFont(self.bwrap_cmd_view.font())
+        diff_view.setMinimumSize(760, 380)
+        DiffHighlighter(diff_view.document())
+        lay.addWidget(diff_view)
+        note = QLabel(
+            "Accepting applies only this suggestion. Bubblewrap changes are saved now; AppArmor changes "
+            "ask for your password. Both appear in History & Rollback.",
+            dlg,
+        )
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        btns = QDialogButtonBox(dlg)
+        accept_btn = btns.addButton("Accept This Suggestion", QDialogButtonBox.ButtonRole.AcceptRole)
+        accept_btn.setEnabled(not plan.empty)
+        dismiss_btn = btns.addButton("Dismiss", QDialogButtonBox.ButtonRole.DestructiveRole)
+        btns.addButton(QDialogButtonBox.StandardButton.Close)
+        btns.rejected.connect(dlg.reject)
+        accept_btn.clicked.connect(lambda: dlg.done(1))
+        dismiss_btn.clicked.connect(lambda: dlg.done(2))
+        lay.addWidget(btns)
+        choice = dlg.exec()
+
+        if choice == 2:
+            set_status(sug.id, "dismissed")
+        elif choice == 1:
+            done: list[str] = []
+            failed = ""
+            if plan.bwrap_after is not None:
+                save_bwrap_profile(plan.bwrap_after, title=f"Accepted AI suggestion for {app.name}")
+                app.has_saved_bwrap = True
+                done.append("Bubblewrap profile saved.")
+            if plan.apparmor_actions:
+                ok, msg, _results, paired = run_off_gui_thread(self.queue.execute_pkexec_actions, plan.apparmor_actions)
+                if ok:
+                    self.queue.db.record_privileged_batch(paired)  # keep the user's other staged changes
+                    done.append("AppArmor changes applied.")
+                else:
+                    failed = msg
+            if failed:
+                QMessageBox.warning(
+                    self,
+                    "AppArmor Part Not Applied",
+                    "\n".join([*done, "", f"AppArmor: {failed}", "", "The suggestion stays pending."]),
+                )
+            else:
+                set_status(sug.id, "applied")
+                QMessageBox.information(self, "Suggestion Accepted", "\n".join(done) or "Nothing to change.")
+            self.refreshRequested.emit()
+        self._refresh_ai_banner(app)
+        self._apply_filter(restore_app_id=app.app_id)
 
     def _refresh_app_problem_banner(self, app: DesktopApp) -> None:
         subjects = {app.app_id, app.binary_name, *app.matched_apparmor}
@@ -1397,6 +1567,7 @@ class ApplicationsPage(QWidget):
         self._updating_bwrap = True
 
         self.bw_net.setCheckedSilent(bw.share_net)
+        self.bw_pasta.setCheckedSilent(bw.network_isolation == "pasta")
         self.bw_user.setCheckedSilent(bw.unshare_user)
         self.bw_pid.setCheckedSilent(bw.unshare_pid)
         self.bw_ipc.setCheckedSilent(bw.unshare_ipc)
@@ -1427,6 +1598,7 @@ class ApplicationsPage(QWidget):
 
         self._bwrap_extra_binds = list(bw.extra_binds)
         self._rebuild_bwrap_binds_list()
+        self.bw_dbus_talk_edit.setText(", ".join(bw.dbus_talk))
 
         self._updating_bwrap = prev_flag
 
@@ -1435,12 +1607,17 @@ class ApplicationsPage(QWidget):
             return None
         app = self._current_app
         xdg = {folder: cb.currentData() for folder, cb in self.bw_xdg_combos.items()}
-        return BwrapProfile(
+        # Start from the loaded profile so settings without a widget (D-Bus names, seccomp,
+        # Landlock, pasta, custom args) survive a save from the UI.
+        return dataclasses.replace(
+            self._current_bwrap,
             app_id=app.app_id,
             app_name=app.name,
             exec_cmd=app.exec_line,
             desktop_filename=app.desktop_filename,
             share_net=self.bw_net.isChecked(),
+            network_isolation="pasta" if self.bw_pasta.isChecked() else "host",
+            dbus_talk=[n.strip() for n in self.bw_dbus_talk_edit.text().split(",") if n.strip()],
             unshare_user=self.bw_user.isChecked(),
             unshare_ipc=self.bw_ipc.isChecked(),
             unshare_pid=self.bw_pid.isChecked(),
@@ -1631,6 +1808,37 @@ class ApplicationsPage(QWidget):
             self._current_app.is_bwrap_overridden = False
             self.refreshRequested.emit()
 
+    def _verify_sandbox(self) -> None:
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QVBoxLayout
+
+        from blocker.backends.sandbox_probe import format_results, run_probe
+
+        prof = self._collect_bwrap_from_ui()
+        if prof is None:
+            return
+        self.verify_bwrap_btn.setEnabled(False)
+        try:
+            results = run_off_gui_thread(run_probe, prof)
+            text = format_results(results)
+            failed = [r for r in results if r.status == "fail"]
+            title = f"{len(failed)} promise(s) broken" if failed else "All promised restrictions hold"
+        except (OSError, RuntimeError) as exc:
+            title, text = "Probe could not run", str(exc)
+        finally:
+            self.verify_bwrap_btn.setEnabled(True)
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Sandbox Verification — {title}")
+        lay = QVBoxLayout(dlg)
+        view = QPlainTextEdit(text, dlg)
+        view.setReadOnly(True)
+        view.setFont(self.bwrap_cmd_view.font())
+        view.setMinimumSize(620, 260)
+        lay.addWidget(view)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dlg)
+        btns.rejected.connect(dlg.reject)
+        lay.addWidget(btns)
+        dlg.exec()
+
     def _launch_sandboxed_now(self) -> None:
         prof = self._collect_bwrap_from_ui()
         if prof is None or self._current_app is None:
@@ -1638,39 +1846,36 @@ class ApplicationsPage(QWidget):
         save_bwrap_profile(prof)
         self._current_app.has_saved_bwrap = True
         try:
-            proc = launch_in_bwrap(prof)
+            sp = launch_in_bwrap(prof)
         except OSError as exc:
-            QMessageBox.critical(self, "Launch Failed", f"Failed to execute bwrap:\n{exc}")
+            QMessageBox.critical(self, "Launch Failed", f"Failed to start the sandbox runner:\n{exc}")
             return
 
         def _check_early_exit() -> None:
-            rc = proc.poll()
-            if rc is not None and rc != 0:
-                err = proc.stderr.read().decode("utf-8", errors="replace").strip() if proc.stderr else ""
-                first_ln = err.splitlines()[0] if err else f"exit status {rc}"
-                self.db.record_incident(
-                    source="bwrap_exit",
-                    subject=prof.app_id,
-                    detail=f"Sandboxed launch exited immediately ({first_ln})",
-                    mark_problematic=True,
-                )
-                self.refreshRequested.emit()
-                ans = QMessageBox.warning(
-                    self,
-                    "Sandboxed Process Exited — Revert?",
-                    f"Process exited quickly with status {rc}"
-                    + (f":\n\n{err}\n\n" if err else ".\n\n")
-                    + "Blocker flagged this sandbox change as problematic in History. Revert it now?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                )
-                if ans == QMessageBox.StandardButton.Yes:
-                    recent = self.db.list_changes(limit=10, subject=prof.app_id)
-                    cand = next((r for r in recent if r.can_revert), None)
-                    if cand is not None:
-                        self.db.revert_change(cand.id)
-                        self.refreshRequested.emit()
+            rc = sp.proc.poll()
+            if rc is None or rc == 0:
+                return
+            # blocker-bwrap-exec already recorded the incident in History; just surface it here.
+            err = sp.log_tail()
+            self.refreshRequested.emit()
+            where = f"\n\nFull log: {sp.log_path}" + (f"\njournalctl --user -u {sp.unit}" if sp.unit else "")
+            ans = QMessageBox.warning(
+                self,
+                "Sandboxed Process Exited — Revert?",
+                f"Process exited quickly with status {rc}"
+                + (f":\n\n{err}" if err else ".")
+                + where
+                + "\n\nBlocker flagged this sandbox change as problematic in History. Revert it now?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if ans == QMessageBox.StandardButton.Yes:
+                recent = self.db.list_changes(limit=10, subject=prof.app_id)
+                cand = next((r for r in recent if r.can_revert), None)
+                if cand is not None:
+                    self.db.revert_change(cand.id)
+                    self.refreshRequested.emit()
 
-        QTimer.singleShot(600, _check_early_exit)
+        QTimer.singleShot(2500, _check_early_exit)
 
     # ------------------------------------------------------------------
     # AppArmor & UFW Tab Handlers
@@ -1806,7 +2011,7 @@ class ApplicationsPage(QWidget):
             self._refresh_aa_gen_preview()
             content = self.aa_gen_preview.toPlainText()
 
-        valid, err = validate_profile_text(content)
+        valid, err = run_off_gui_thread(validate_profile_text, content)
         if not valid:
             QMessageBox.critical(self, "Validation Error", f"Generated profile failed validation:\n{err}")
             return

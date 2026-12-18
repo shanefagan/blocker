@@ -25,6 +25,16 @@ from blocker.backends.polkit import ChangeQueue
 from blocker.backends.ufw import build_ufw_add_argv, load_ufw_state
 from blocker.models import PrivilegedAction, ProfileOrigin
 
+
+def bwrap_lint_for_json(parsed: dict) -> list[tuple[str, str]]:
+    """Lint a bundled Bubblewrap profile JSON the same way the UI lints a saved one."""
+    from blocker.backends.bwrap import bwrap_profile_from_dict, lint_bwrap_profile
+    from blocker.models import BwrapProfile
+
+    base = BwrapProfile(app_id=str(parsed.get("app_id", "")))
+    return lint_bwrap_profile(bwrap_profile_from_dict(parsed, base))
+
+
 SYNC_CONFIG_PATH = Path.home() / ".config" / "blocker" / "sync.json"
 BUNDLE_SCHEMA_VERSION = 1
 
@@ -349,6 +359,7 @@ def stage_and_apply_bundle(
     apply_bwrap: bool = True,
     stage_apparmor: bool = True,
     stage_ufw: bool = True,
+    allow_dangerous_bwrap: bool = False,
 ) -> tuple[int, int, list[str]]:
     """Apply user-level bwrap profiles immediately and stage AppArmor/UFW diffs into ChangeQueue."""
     bwrap_applied = 0
@@ -360,10 +371,15 @@ def stage_and_apply_bundle(
         for _fname, content in bundle.bwrap_profiles.items():
             parsed = json.loads(content)
             app_id = str(parsed["app_id"])
+            dangers = [msg for sev, msg in bwrap_lint_for_json(parsed) if sev == "danger"]
+            if dangers and not allow_dangerous_bwrap:
+                notes.append(f"Skipped Bubblewrap profile {app_id}: " + "; ".join(dangers))
+                continue
             dest = profile_path_for(app_id)
             existed = dest.exists()
             before_txt = dest.read_text(encoding="utf-8", errors="replace") if existed else ""
             if before_txt != content:
+                dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 tmp = dest.with_suffix(".tmp")
                 tmp.write_text(content, encoding="utf-8")
                 tmp.chmod(0o600)

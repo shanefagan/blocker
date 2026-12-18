@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.ufw import build_ufw_add_argv, build_ufw_delete_argv
 from blocker.models import PrivilegedAction, UfwAppPreset, UfwState
-from blocker.ui.widgets import PanelBox, StatusBadge
+from blocker.ui.widgets import BannerBox, PanelBox, StatusBadge
 
 
 class AddUfwRuleDialog(QDialog):
@@ -134,6 +134,10 @@ class UfwPage(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(10)
+
+        self.backend_banner = BannerBox("", "amber", self)
+        self.backend_banner.setVisible(False)
+        root.addWidget(self.backend_banner)
 
         top_panel = PanelBox(
             "Host Firewall Posture & Default Policies",
@@ -252,6 +256,18 @@ class UfwPage(QWidget):
         pt_l.addWidget(self.presets_table, stretch=1)
 
         tabs.addTab(presets_tab, "Application Port Presets (/etc/ufw/applications.d)")
+
+    def set_firewall_backend(self, kind: str) -> None:
+        """Warn when another firewall (firewalld, nftables) is in charge: UFW edits would conflict."""
+        if kind in ("firewalld", "nftables"):
+            self.backend_banner.set_text(
+                f"<b>{kind} manages this machine's firewall.</b> Rules staged here would be applied by UFW "
+                f"and conflict with {kind}. Use your distribution's {kind} tools until Blocker supports it; "
+                "per-app network blocking still works through AppArmor and Bubblewrap."
+            )
+            self.backend_banner.setVisible(True)
+        else:
+            self.backend_banner.setVisible(False)
 
     def set_ufw_state(self, state: UfwState) -> None:
         self._state = state
