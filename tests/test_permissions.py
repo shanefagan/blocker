@@ -82,3 +82,26 @@ def test_summary_says_what_the_list_covers() -> None:
     assert "every time KTorrent starts" in text and "deny rules still block" in text
     assert "2 running instances are" in text
     assert "no sandbox" in launch_summary("Kate", LAUNCH_NONE, None)
+
+
+def test_protection_labels_are_plain_outcomes():
+    from blocker.models import AppArmorMode
+    from blocker.permissions import LAUNCH_NONE, LAUNCH_ON_DEMAND, LAUNCH_WRAPPED, protection
+
+    cases = [
+        (LAUNCH_NONE, None, False, "None"),
+        (LAUNCH_NONE, AppArmorMode.UNCONFINED, False, "None"),
+        (LAUNCH_NONE, AppArmorMode.COMPLAIN, False, "Logging"),
+        (LAUNCH_ON_DEMAND, None, False, "On demand"),
+        (LAUNCH_WRAPPED, None, False, "Sandboxed"),
+        (LAUNCH_NONE, AppArmorMode.ENFORCE, False, "Kernel"),
+        (LAUNCH_WRAPPED, AppArmorMode.ENFORCE, False, "Sandbox + kernel"),
+        (LAUNCH_WRAPPED, AppArmorMode.ENFORCE, True, "⚠ Outside"),
+    ]
+    ranks = []
+    for launch, mode, outside, label in cases:
+        p = protection(launch=launch, aa_mode=mode, outside=outside)
+        assert p.label == label and p.detail.endswith(".")
+        ranks.append(p.rank)
+    assert protection(launch=LAUNCH_WRAPPED, aa_mode=None, outside=True).rank == 0
+    assert ranks[:-1] == sorted(ranks[:-1])  # stronger protection sorts higher

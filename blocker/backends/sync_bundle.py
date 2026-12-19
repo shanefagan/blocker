@@ -386,6 +386,149 @@ def _dict_to_validated_bundle(data: dict) -> RulesetBundle:
     )
 
 
+def _write_private(dest: Path, content: str, suffix: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = dest.with_suffix(suffix)
+    tmp.write_text(content, encoding="utf-8")
+    tmp.chmod(0o600)
+    tmp.replace(dest)
+
+
+def _apply_bwrap_profiles(bundle: RulesetBundle, db: HistoryDB, allow_dangerous: bool, notes: list[str]) -> int:
+    applied = 0
+    BWRAP_CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for content in bundle.bwrap_profiles.values():
+        parsed = json.loads(content)
+        app_id = str(parsed["app_id"])
+        dangers = [msg for sev, msg in bwrap_lint_for_json(parsed) if sev == "danger"]
+        if dangers and not allow_dangerous:
+            notes.append(f"Skipped Bubblewrap profile {app_id}: " + "; ".join(dangers))
+            continue
+        dest = profile_path_for(app_id)
+        existed = dest.exists()
+        before_txt = dest.read_text(encoding="utf-8", errors="replace") if existed else ""
+        if before_txt == content:
+            continue
+        _write_private(dest, content, ".tmp")
+        if policy_render.policy_enabled():
+            with contextlib.suppress(policy.PolicyError, OSError, ValueError):
+                policy_render.sync_user_policy_from_json(app_id, dest)
+        db.record_bwrap_change(
+            app_id=app_id,
+            title=f"Imported Bubblewrap profile for {app_id} from sync bundle",
+            profile_file=dest,
+            existed_before=existed,
+            before_profile_json=before_txt,
+            after_profile_json=content,
+        )
+        applied += 1
+    if applied:
+        notes.append(f"Updated {applied} user-level Bubblewrap profile(s).")
+    return applied
+
+
+def _apply_policies(bundle: RulesetBundle, allow_dangerous: bool, notes: list[str]) -> None:
+    written = 0
+    pdir = policy.user_policy_dir()
+    for name, content in bundle.policies.items():
+        dangers = [m for sev, m in policy_render.lint_policy_text(name, content) if sev == "danger"]
+        if dangers and not allow_dangerous:
+            notes.append(f"Skipped policy {name}: " + "; ".join(dangers))
+            continue
+        dest = pdir / name
+        if dest.exists() and dest.read_text(encoding="utf-8", errors="replace") == content:
+            continue
+        _write_private(dest, content, ".yaml.tmp")  # the imported text keeps its extends, when blocks and comments
+        written += 1
+    if written:
+        notes.append(f"Updated {written} policy file(s).")
+
+
+def _stage_write(queue: ChangeQueue, path: Path, new_txt: str, description: str, reload: Path | None = None) -> bool:
+    """Stage a root-owned file write (and a profile reload) when the content differs; True if staged."""
+    old_txt = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    if old_txt == new_txt:
+        return False
+    queue.stage(
+        PrivilegedAction(
+            kind="write_file", description=description, target_path=str(path), old_content=old_txt, new_content=new_txt
+        )
+    )
+    if reload is not None:
+        verb = "Reload" if reload.parent == APPARMOR_DIR and path.parent == LOCAL_DIR else "Load custom"
+        queue.stage(
+            PrivilegedAction(
+                kind="reload_apparmor", description=f"{verb} AppArmor profile {reload.name}", target_path=str(reload)
+            )
+        )
+    return True
+
+
+def _stage_apparmor(bundle: RulesetBundle, queue: ChangeQueue) -> int:
+    staged = 0
+    if bundle.apparmor_flags_conf.strip():
+        staged += _stage_write(
+            queue,
+            AA_INSTALL_FLAGS_FILE,
+            bundle.apparmor_flags_conf,
+            "Sync AppArmor enforcement modes (flags.d/99-blocker.conf)",
+        )
+    for name, new_txt in bundle.apparmor_local.items():
+        base = APPARMOR_DIR / name
+        staged += _stage_write(
+            queue,
+            LOCAL_DIR / name,
+            new_txt,
+            f"Sync AppArmor local override local/{name}",
+            reload=base if base.is_file() else None,
+        )
+    for name, new_txt in bundle.apparmor_custom.items():
+        path = APPARMOR_DIR / name
+        staged += _stage_write(queue, path, new_txt, f"Sync custom AppArmor profile {name}", reload=path)
+    return staged
+
+
+def _stage_ufw(bundle: RulesetBundle, queue: ChangeQueue, notes: list[str]) -> int:
+    existing = {
+        (r.action, r.direction, r.protocol, r.dst_port, r.interface, r.app_name) for r in load_ufw_state().rules
+    }
+    added = 0
+    for item in bundle.ufw_rules:
+        act = str(item.get("action", "allow"))
+        if act not in ("allow", "deny", "reject", "limit"):
+            continue
+        direction = str(item.get("direction", "in"))
+        proto = str(item.get("protocol", "any"))
+        port = str(item.get("dst_port", ""))
+        iface = str(item.get("interface", ""))
+        app_name = str(item.get("app_name", ""))
+        if (act, direction, proto, port, iface, app_name) in existing:
+            continue
+        peer_raw = str(item.get("src_addr" if direction == "in" else "dst_addr", "any"))
+        peer = "any" if peer_raw in ("0.0.0.0/0", "::/0", "any", "") else peer_raw
+        argv = build_ufw_add_argv(
+            action=act,
+            direction=direction,
+            protocol=proto,
+            port="" if port == "any" else port,
+            peer_addr=peer,
+            interface=iface,
+            app_preset=app_name,
+            comment=str(item.get("comment", "")),
+        )
+        queue.stage(
+            PrivilegedAction(
+                kind="ufw_cmd",
+                description=f"Sync UFW rule: {act.upper()} {direction.upper()} {app_name or port or 'all'}",
+                argv=argv,
+            )
+        )
+        added += 1
+    if added:
+        notes.append(f"Staged {added} missing UFW firewall rule(s).")
+    return added
+
+
 def stage_and_apply_bundle(
     bundle: RulesetBundle,
     queue: ChangeQueue,
@@ -396,171 +539,17 @@ def stage_and_apply_bundle(
     stage_ufw: bool = True,
     allow_dangerous_bwrap: bool = False,
 ) -> tuple[int, int, list[str]]:
-    """Apply user-level bwrap profiles immediately and stage AppArmor/UFW diffs into ChangeQueue."""
-    bwrap_applied = 0
-    priv_staged = 0
+    """Apply user-level sandboxes and policies now; stage AppArmor and UFW changes for review."""
     notes: list[str] = []
-
-    if apply_bwrap and bundle.bwrap_profiles:
-        BWRAP_CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for _fname, content in bundle.bwrap_profiles.items():
-            parsed = json.loads(content)
-            app_id = str(parsed["app_id"])
-            dangers = [msg for sev, msg in bwrap_lint_for_json(parsed) if sev == "danger"]
-            if dangers and not allow_dangerous_bwrap:
-                notes.append(f"Skipped Bubblewrap profile {app_id}: " + "; ".join(dangers))
-                continue
-            dest = profile_path_for(app_id)
-            existed = dest.exists()
-            before_txt = dest.read_text(encoding="utf-8", errors="replace") if existed else ""
-            if before_txt != content:
-                dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                tmp = dest.with_suffix(".tmp")
-                tmp.write_text(content, encoding="utf-8")
-                tmp.chmod(0o600)
-                tmp.replace(dest)
-                if policy_render.policy_enabled():
-                    with contextlib.suppress(policy.PolicyError, OSError, ValueError):
-                        policy_render.sync_user_policy_from_json(app_id, dest)
-                db.record_bwrap_change(
-                    app_id=app_id,
-                    title=f"Imported Bubblewrap profile for {app_id} from sync bundle",
-                    profile_file=dest,
-                    existed_before=existed,
-                    before_profile_json=before_txt,
-                    after_profile_json=content,
-                )
-                bwrap_applied += 1
-        if bwrap_applied:
-            notes.append(f"Updated {bwrap_applied} user-level Bubblewrap profile(s).")
-
-    if apply_bwrap and bundle.policies:
-        written = 0
-        pdir = policy.user_policy_dir()
-        for name, content in bundle.policies.items():
-            dangers = [m for sev, m in policy_render.lint_policy_text(name, content) if sev == "danger"]
-            if dangers and not allow_dangerous_bwrap:
-                notes.append(f"Skipped policy {name}: " + "; ".join(dangers))
-                continue
-            dest = pdir / name
-            if dest.exists() and dest.read_text(encoding="utf-8", errors="replace") == content:
-                continue
-            pdir.mkdir(parents=True, exist_ok=True, mode=0o700)
-            tmp = dest.with_suffix(".yaml.tmp")
-            tmp.write_text(content, encoding="utf-8")
-            tmp.chmod(0o600)
-            tmp.replace(dest)  # the imported text keeps its extends, when blocks and comments
-            written += 1
-        if written:
-            notes.append(f"Updated {written} policy file(s).")
-
-    if stage_apparmor:
-        if bundle.apparmor_flags_conf.strip():
-            cur_flags = (
-                AA_INSTALL_FLAGS_FILE.read_text(encoding="utf-8", errors="replace")
-                if AA_INSTALL_FLAGS_FILE.exists()
-                else ""
-            )
-            if cur_flags != bundle.apparmor_flags_conf:
-                queue.stage(
-                    PrivilegedAction(
-                        kind="write_file",
-                        description="Sync AppArmor enforcement modes (flags.d/99-blocker.conf)",
-                        target_path=str(AA_INSTALL_FLAGS_FILE),
-                        old_content=cur_flags,
-                        new_content=bundle.apparmor_flags_conf,
-                    )
-                )
-                priv_staged += 1
-
-        for name, new_txt in bundle.apparmor_local.items():
-            loc_path = LOCAL_DIR / name
-            old_txt = loc_path.read_text(encoding="utf-8", errors="replace") if loc_path.exists() else ""
-            if old_txt != new_txt:
-                queue.stage(
-                    PrivilegedAction(
-                        kind="write_file",
-                        description=f"Sync AppArmor local override local/{name}",
-                        target_path=str(loc_path),
-                        old_content=old_txt,
-                        new_content=new_txt,
-                    )
-                )
-                base_prof = APPARMOR_DIR / name
-                if base_prof.is_file():
-                    queue.stage(
-                        PrivilegedAction(
-                            kind="reload_apparmor",
-                            description=f"Reload AppArmor profile {name}",
-                            target_path=str(base_prof),
-                        )
-                    )
-                priv_staged += 1
-
-        for name, new_txt in bundle.apparmor_custom.items():
-            cust_path = APPARMOR_DIR / name
-            old_txt = cust_path.read_text(encoding="utf-8", errors="replace") if cust_path.exists() else ""
-            if old_txt != new_txt:
-                queue.stage(
-                    PrivilegedAction(
-                        kind="write_file",
-                        description=f"Sync custom AppArmor profile {name}",
-                        target_path=str(cust_path),
-                        old_content=old_txt,
-                        new_content=new_txt,
-                    )
-                )
-                queue.stage(
-                    PrivilegedAction(
-                        kind="reload_apparmor",
-                        description=f"Load custom AppArmor profile {name}",
-                        target_path=str(cust_path),
-                    )
-                )
-                priv_staged += 1
-
+    bwrap_applied = 0
+    if apply_bwrap:
+        if bundle.bwrap_profiles:
+            bwrap_applied = _apply_bwrap_profiles(bundle, db, allow_dangerous_bwrap, notes)
+        if bundle.policies:
+            _apply_policies(bundle, allow_dangerous_bwrap, notes)
+    priv_staged = _stage_apparmor(bundle, queue) if stage_apparmor else 0
     if stage_ufw and bundle.ufw_rules:
-        cur_ufw = load_ufw_state()
-        existing_sigs = {
-            (r.action, r.direction, r.protocol, r.dst_port, r.interface, r.app_name) for r in cur_ufw.rules
-        }
-        ufw_added = 0
-        for item in bundle.ufw_rules:
-            act = str(item.get("action", "allow"))
-            if act not in ("allow", "deny", "reject", "limit"):
-                continue
-            direction = str(item.get("direction", "in"))
-            proto = str(item.get("protocol", "any"))
-            port = str(item.get("dst_port", ""))
-            iface = str(item.get("interface", ""))
-            app_name = str(item.get("app_name", ""))
-            sig = (act, direction, proto, port, iface, app_name)
-            if sig in existing_sigs:
-                continue
-            peer_raw = str(item.get("src_addr" if direction == "in" else "dst_addr", "any"))
-            peer = "any" if peer_raw in ("0.0.0.0/0", "::/0", "any", "") else peer_raw
-            argv = build_ufw_add_argv(
-                action=act,
-                direction=direction,
-                protocol=proto,
-                port="" if port == "any" else port,
-                peer_addr=peer,
-                interface=iface,
-                app_preset=app_name,
-                comment=str(item.get("comment", "")),
-            )
-            queue.stage(
-                PrivilegedAction(
-                    kind="ufw_cmd",
-                    description=f"Sync UFW rule: {act.upper()} {direction.upper()} {app_name or port or 'all'}",
-                    argv=argv,
-                )
-            )
-            priv_staged += 1
-            ufw_added += 1
-        if ufw_added:
-            notes.append(f"Staged {ufw_added} missing UFW firewall rule(s).")
-
+        priv_staged += _stage_ufw(bundle, queue, notes)
     if priv_staged:
         notes.append(f"Staged {priv_staged} privileged change(s) for unified diff review.")
     if not bwrap_applied and not priv_staged:

@@ -47,8 +47,6 @@ from blocker.backends.polkit import ChangeQueue, collect_batch_warnings
 from blocker.backends.portal_intel import (
     PortalGrant,
     match_portal_grants_for_app,
-    parse_busctl_list_json,
-    parse_busctl_lookup_json,
 )
 from blocker.backends.priv_intel import (
     analyze_app_privilege,
@@ -919,15 +917,7 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     _ = load_all_profiles, load_ufw_state
 
 
-def test_xdg_portal_parsers_and_app_matching() -> None:
-    ids = parse_busctl_list_json('{"type":"as","data":[["camera","microphone"]]}')
-    assert ids == ["camera", "microphone"]
-
-    app_map = parse_busctl_lookup_json(
-        '{"type":"a{sas}v","data":[{"com.obsproject.Studio":["yes"]},{"type":"y","data":0}]}'
-    )
-    assert app_map == {"com.obsproject.Studio": ["yes"]}
-
+def test_xdg_portal_app_matching() -> None:
     grants = [
         PortalGrant(
             table="devices",

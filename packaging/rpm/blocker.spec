@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.12.0
+Version:        0.13.0
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -16,10 +16,12 @@ BuildRequires:  python3-hatchling
 BuildRequires:  python3-pytest
 BuildRequires:  python3-pyside6
 BuildRequires:  python3-pyyaml
+BuildRequires:  python3-jeepney
 BuildRequires:  desktop-file-utils
 
 Requires:       python3dist(pyside6)
 Requires:       python3dist(pyyaml)
+Requires:       python3dist(jeepney)
 Requires:       bubblewrap
 Requires:       xdg-dbus-proxy
 Recommends:     passt
@@ -87,6 +89,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.13.0-1
+- firewalld support, a translatable interface, plain protection labels, colours from the desktop palette, portal store over D-Bus, smaller functions.
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.12.0-1
 - Policy files: one YAML description of each app's sandbox, layered (built-in, /etc/blocker, ~/.config/blocker) with presets, conditions and admin locks, rendered for Bubblewrap and AppArmor.
 

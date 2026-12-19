@@ -36,10 +36,23 @@ def collect_batch_warnings(actions: list[PrivilegedAction]) -> list[str]:
                 _add("Disabling UFW removes all active host firewall filtering until you re-enable it.")
             elif "delete" in low and ("22" in low or "22/tcp" in low or "ssh" in low or "openssh" in low):
                 _add("Deleting an SSH (port 22) firewall rule can lock out remote SSH sessions.")
+        elif act.kind == "firewalld_cmd" and len(act.argv) == 4 and act.argv[3].startswith("--remove-service="):
+            from blocker.backends.firewalld import SENSITIVE_SERVICES
+
+            svc = act.argv[3].split("=", 1)[1]
+            if svc in SENSITIVE_SERVICES:
+                _add(f"Removing the firewalld service '{svc}' can cut off remote sessions that use it.")
         elif act.kind == "service_cmd" and len(act.argv) == 3 and act.argv[1] in ("stop", "disable"):
             _add(f"Stopping or disabling {act.argv[2]}.service turns off that security layer immediately.")
 
     return warnings
+
+
+def _firewalld_lines(argv: list[str]) -> list[str]:
+    """The helper applies a firewalld change permanently and to the running firewall."""
+    perm = " ".join(shlex.quote(a) for a in argv)
+    runtime = " ".join(shlex.quote(a) for a in argv if a != "--permanent")
+    return [perm, runtime]
 
 
 class ChangeQueue:
@@ -143,6 +156,8 @@ class ChangeQueue:
             elif act.kind in ("ufw_cmd", "service_cmd", "pacman_install"):
                 cmd_str = " ".join(shlex.quote(a) for a in act.argv)
                 blocks.append(f"{header}\n{cmd_str}")
+            elif act.kind == "firewalld_cmd":
+                blocks.append(f"{header}\n" + "\n".join(_firewalld_lines(act.argv)))
 
         return "\n\n".join(blocks)
 
@@ -191,6 +206,8 @@ class ChangeQueue:
                 lines.append(f"apparmor_parser -R {shlex.quote(act.target_path)} || true")
             elif act.kind in ("ufw_cmd", "service_cmd", "pacman_install"):
                 lines.append(" ".join(shlex.quote(a) for a in act.argv))
+            elif act.kind == "firewalld_cmd":
+                lines.extend(_firewalld_lines(act.argv))
             lines.append("")
         return "\n".join(lines)
 

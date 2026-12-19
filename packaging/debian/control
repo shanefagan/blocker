@@ -9,6 +9,8 @@ Build-Depends: debhelper-compat (= 13),
                python3-hatchling,
                python3-pytest <!nocheck>,
                python3-yaml,
+               python3-jeepney,
+               dbus-daemon <!nocheck>,
                python3-pyside6.qtcore <!nocheck>,
                python3-pyside6.qtdbus <!nocheck>,
                python3-pyside6.qtgui <!nocheck>,
@@ -32,7 +34,8 @@ Depends: ${misc:Depends},
          python3-pyside6.qtdbus,
          python3-pyside6.qtgui,
          python3-pyside6.qtwidgets,
-         python3-yaml
+         python3-yaml,
+         python3-jeepney
 Recommends: apparmor,
             ufw
 Suggests: passt

@@ -14,6 +14,16 @@ HERE = Path(__file__).resolve().parent
 PAGE_INDEX = {"apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4, "posture": 5}
 
 
+def _install_qt_translations(app) -> None:
+    """Qt's own words (OK, Cancel, Yes, No in standard dialogs) in the user's language."""
+    from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+
+    translator = QTranslator(app)
+    path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if translator.load(QLocale.system(), "qtbase", "_", path):
+        app.installTranslator(translator)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
     parser = build_parser("blocker")
@@ -37,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     icon_file = HERE / "icons" / "blocker.svg"
     if icon_file.is_file():
         app.setWindowIcon(QIcon(str(icon_file)))
+    _install_qt_translations(app)
 
     from blocker.ui.main_window import MainWindow
 

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Minimal, strict privileged helper invoked via pkexec to apply AppArmor and UFW changes.
+"""Minimal, strict privileged helper invoked via pkexec to apply AppArmor, UFW and firewalld changes.
 
 Every plan runs as one transaction:
 
@@ -49,6 +49,11 @@ UFW_STATE_FILES = (
     Path("/etc/ufw/user6.rules"),
     Path("/etc/default/ufw"),
     Path("/etc/ufw/ufw.conf"),
+)
+FIREWALLD_ZONES_DIR = Path("/etc/firewalld/zones")
+FIREWALLD_ZONE_RE = re.compile(r"^[A-Za-z0-9_+-]{1,17}$")
+FIREWALLD_ITEM_RE = re.compile(
+    r"^--(add|remove)-(?:service=[A-Za-z0-9_.+-]{1,64}|port=(\d{1,5})(?:-(\d{1,5}))?/(?:tcp|udp|sctp|dccp))$"
 )
 JOURNAL_SOCKET = "/run/systemd/journal/socket"
 MESSAGE_ID_APPLIED = "6f2b1c0e9d3a4c52a8e1f0b7c4d95a11"
@@ -118,6 +123,8 @@ def validate_action(act: dict) -> None:
         verb_idx = 2 if argv[1] == "--force" else 1
         if len(argv) <= verb_idx or argv[verb_idx] not in ALLOWED_UFW_VERBS:
             raise ValueError(f"Disallowed ufw subcommand in argv: {argv}")
+    elif kind == "firewalld_cmd":
+        _firewalld_zone(_clean_argv(act.get("argv", [])))
     elif kind == "service_cmd":
         argv = _clean_argv(act.get("argv", []))
         if len(argv) != 3 or argv[0] != "systemctl":
@@ -133,6 +140,21 @@ def validate_action(act: dict) -> None:
             raise ValueError(f"Disallowed package in pacman_install: {pkgs}")
     else:
         raise ValueError(f"Unknown action kind: {kind}")
+
+
+def _firewalld_zone(argv: list[str]) -> str:
+    """Validate `firewall-cmd --permanent --zone=Z --add|remove-port|service=...`; return the zone."""
+    if len(argv) != 4 or argv[0] != "firewall-cmd" or argv[1] != "--permanent" or not argv[2].startswith("--zone="):
+        raise ValueError(f"Invalid firewall-cmd argv: {argv}")
+    zone = argv[2].removeprefix("--zone=")
+    m = FIREWALLD_ITEM_RE.match(argv[3])
+    if not FIREWALLD_ZONE_RE.match(zone) or not m:
+        raise ValueError(f"Disallowed firewall-cmd argv: {argv}")
+    if m.group(2) is not None:
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        if not 1 <= lo <= hi <= 65535:
+            raise ValueError(f"Port out of range in firewall-cmd argv: {argv}")
+    return zone
 
 
 def _tool(name: str) -> str:
@@ -304,6 +326,8 @@ class Transaction:
         elif kind == "ufw_cmd":
             for f in UFW_STATE_FILES:
                 self.snapshot_file(f)
+        elif kind == "firewalld_cmd":
+            self.snapshot_file(FIREWALLD_ZONES_DIR / f"{_firewalld_zone(act['argv'])}.xml")
         elif kind == "service_cmd":
             self.snapshot_service(act["argv"][2])
         elif kind == "pacman_install":
@@ -319,7 +343,7 @@ class Transaction:
     # -- restore -----------------------------------------------------------
     def restore(self) -> list[str]:
         errors: list[str] = []
-        touched_ufw = False
+        touched_ufw = touched_firewalld = False
         for key, entry in self.manifest["files"].items():
             path = Path(key)
             try:
@@ -331,6 +355,7 @@ class Transaction:
                     data = (self.dir / "files" / entry["preimage"]).read_bytes()
                     _atomic_write_nofollow(path, data, entry.get("mode", 0o644))
                 touched_ufw = touched_ufw or path in UFW_STATE_FILES
+                touched_firewalld = touched_firewalld or path.parent == FIREWALLD_ZONES_DIR
             except OSError as exc:
                 errors.append(f"{key}: {exc}")
         if self.manifest["services"]:
@@ -344,6 +369,10 @@ class Transaction:
             ok, msg = _run_checked([_tool("ufw"), "reload"])
             if not ok and "not enabled" not in msg:
                 errors.append(f"ufw reload: {msg}")
+        if touched_firewalld and shutil.which("firewall-cmd", path=SAFE_PATH):
+            ok, msg = _run_checked([_tool("firewall-cmd"), "--reload"])  # running config = restored files
+            if not ok:
+                errors.append(f"firewall-cmd --reload: {msg}")
         errors.extend(_reload_profiles(self.manifest["reload_profiles"]))
         return errors
 
@@ -388,93 +417,128 @@ def _reload_profiles(paths: list[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 # Actions
 # ---------------------------------------------------------------------------
-def execute_action(act: dict) -> tuple[bool, str]:
-    validate_action(act)
-    kind = act["kind"]
+def _act_write_file(act: dict) -> tuple[bool, str]:
+    target = _assert_inside_apparmor(act["target_path"])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_nofollow(target, act.get("new_content", ""))
+    return True, f"Wrote {target}"
 
-    if kind == "write_file":
-        target = _assert_inside_apparmor(act["target_path"])
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write_nofollow(target, act.get("new_content", ""))
-        return True, f"Wrote {target}"
 
-    if kind == "delete_file":
-        target = _assert_inside_apparmor(act["target_path"])
-        if target.exists() or target.is_symlink():
-            target.unlink()
-            return True, f"Removed {target}"
-        return True, f"Already absent: {target}"
+def _act_delete_file(act: dict) -> tuple[bool, str]:
+    target = _assert_inside_apparmor(act["target_path"])
+    if target.exists() or target.is_symlink():
+        target.unlink()
+        return True, f"Removed {target}"
+    return True, f"Already absent: {target}"
 
-    if kind == "set_disable_symlink":
-        prof_path = _assert_inside_apparmor(act["target_path"])
-        DISABLE_DIR.mkdir(parents=True, exist_ok=True)
-        link_path = DISABLE_DIR / prof_path.name
-        parser = _tool("apparmor_parser")
-        if bool(act.get("enabled", False)):
-            if not link_path.exists() and not link_path.is_symlink():
-                link_path.symlink_to(f"../{prof_path.name}")
-            if not apparmor_running():
-                return True, f"Disabled {prof_path.name}"
-            ok, msg = _run_checked([parser, "-R", str(prof_path)])
-            if not ok and not any(m in msg for m in NOT_LOADED_MARKERS):
-                return False, msg
+
+def _act_set_disable_symlink(act: dict) -> tuple[bool, str]:
+    prof_path = _assert_inside_apparmor(act["target_path"])
+    DISABLE_DIR.mkdir(parents=True, exist_ok=True)
+    link_path = DISABLE_DIR / prof_path.name
+    parser = _tool("apparmor_parser")
+    if bool(act.get("enabled", False)):
+        if not link_path.exists() and not link_path.is_symlink():
+            link_path.symlink_to(f"../{prof_path.name}")
+        if not apparmor_running():
             return True, f"Disabled {prof_path.name}"
-        if link_path.is_symlink() or link_path.exists():
-            link_path.unlink()
-        if not apparmor_running():
-            return True, f"Enabled {prof_path.name}; it loads at the next boot with AppArmor"
-        ok, msg = _run_checked(_load_argv(parser, prof_path))
-        return ok, msg or f"Enabled and loaded {prof_path.name}"
-
-    if kind == "set_force_complain_symlink":
-        prof_path = _assert_inside_apparmor(act["target_path"])
-        FORCE_COMPLAIN_DIR.mkdir(parents=True, exist_ok=True)
-        link_path = FORCE_COMPLAIN_DIR / prof_path.name
-        if bool(act.get("enabled", False)):
-            if not link_path.exists() and not link_path.is_symlink():
-                link_path.symlink_to(f"../{prof_path.name}")
-        elif link_path.is_symlink() or link_path.exists():
-            link_path.unlink()
-        state = "complain" if act.get("enabled") else "its own mode"
-        disabled = (DISABLE_DIR / prof_path.name).exists() or (DISABLE_DIR / prof_path.name).is_symlink()
-        if disabled or not apparmor_running():
-            return True, f"{prof_path.name} set to {state}; it loads that way at the next boot with AppArmor"
-        ok, msg = _run_checked(_load_argv(_tool("apparmor_parser"), prof_path))
-        return ok, msg or f"Loaded {prof_path.name} in {state}"
-
-    if kind == "reload_apparmor":
-        prof_path = _assert_inside_apparmor(act["target_path"])
-        if not apparmor_running():
-            return True, f"Saved {prof_path.name}; AppArmor is off in this kernel, so it loads at the next boot with it"
-        return _run_checked(_load_argv(_tool("apparmor_parser"), prof_path))
-
-    if kind == "unload_apparmor":
-        prof_path = _assert_inside_apparmor(act["target_path"])
-        if not apparmor_running():
-            return True, f"AppArmor is off in this kernel; {prof_path.name} is not loaded"
-        ok, msg = _run_checked([_tool("apparmor_parser"), "-R", str(prof_path)])
+        ok, msg = _run_checked([parser, "-R", str(prof_path)])
         if not ok and not any(m in msg for m in NOT_LOADED_MARKERS):
             return False, msg
-        return True, msg or f"Unloaded {prof_path.name}"
+        return True, f"Disabled {prof_path.name}"
+    if link_path.is_symlink() or link_path.exists():
+        link_path.unlink()
+    if not apparmor_running():
+        return True, f"Enabled {prof_path.name}; it loads at the next boot with AppArmor"
+    ok, msg = _run_checked(_load_argv(parser, prof_path))
+    return ok, msg or f"Enabled and loaded {prof_path.name}"
 
-    if kind == "ufw_cmd":
-        argv = act["argv"]
-        verb_idx = 2 if argv[1] == "--force" else 1
-        cmd = [_tool("ufw")]
-        if argv[verb_idx] in ("enable", "delete") and "--force" not in argv:
-            cmd.append("--force")
-        cmd.extend(argv[1:])
-        return _run_checked(cmd)
 
-    if kind == "service_cmd":
-        _, verb, svc = act["argv"]
-        return _run_checked([_tool("systemctl"), verb, svc])
+def _act_set_force_complain_symlink(act: dict) -> tuple[bool, str]:
+    prof_path = _assert_inside_apparmor(act["target_path"])
+    FORCE_COMPLAIN_DIR.mkdir(parents=True, exist_ok=True)
+    link_path = FORCE_COMPLAIN_DIR / prof_path.name
+    if bool(act.get("enabled", False)):
+        if not link_path.exists() and not link_path.is_symlink():
+            link_path.symlink_to(f"../{prof_path.name}")
+    elif link_path.is_symlink() or link_path.exists():
+        link_path.unlink()
+    state = "complain" if act.get("enabled") else "its own mode"
+    disabled = (DISABLE_DIR / prof_path.name).exists() or (DISABLE_DIR / prof_path.name).is_symlink()
+    if disabled or not apparmor_running():
+        return True, f"{prof_path.name} set to {state}; it loads that way at the next boot with AppArmor"
+    ok, msg = _run_checked(_load_argv(_tool("apparmor_parser"), prof_path))
+    return ok, msg or f"Loaded {prof_path.name} in {state}"
 
-    if kind == "pacman_install":
-        pkgs = [x for x in act["argv"][1:] if not x.startswith("-")]
-        return _run_checked([_tool("pacman"), "-S", "--noconfirm", "--needed", *pkgs], timeout=300)
 
-    raise ValueError(f"Unknown action kind: {kind}")
+def _act_reload_apparmor(act: dict) -> tuple[bool, str]:
+    prof_path = _assert_inside_apparmor(act["target_path"])
+    if not apparmor_running():
+        return True, f"Saved {prof_path.name}; AppArmor is off in this kernel, so it loads at the next boot with it"
+    return _run_checked(_load_argv(_tool("apparmor_parser"), prof_path))
+
+
+def _act_unload_apparmor(act: dict) -> tuple[bool, str]:
+    prof_path = _assert_inside_apparmor(act["target_path"])
+    if not apparmor_running():
+        return True, f"AppArmor is off in this kernel; {prof_path.name} is not loaded"
+    ok, msg = _run_checked([_tool("apparmor_parser"), "-R", str(prof_path)])
+    if not ok and not any(m in msg for m in NOT_LOADED_MARKERS):
+        return False, msg
+    return True, msg or f"Unloaded {prof_path.name}"
+
+
+def _act_ufw_cmd(act: dict) -> tuple[bool, str]:
+    argv = act["argv"]
+    verb_idx = 2 if argv[1] == "--force" else 1
+    cmd = [_tool("ufw")]
+    if argv[verb_idx] in ("enable", "delete") and "--force" not in argv:
+        cmd.append("--force")
+    cmd.extend(argv[1:])
+    return _run_checked(cmd)
+
+
+def _act_firewalld_cmd(act: dict) -> tuple[bool, str]:
+    fw = _tool("firewall-cmd")
+    zone_arg, item = act["argv"][2], act["argv"][3]
+    ok, msg = _run_checked([fw, "--permanent", zone_arg, item])
+    if not ok:
+        return False, msg
+    # The running firewall too, without --reload (which would drop other runtime-only changes)
+    ok, run_msg = _run_checked([fw, zone_arg, item])
+    return ok, "\n".join(x for x in (msg, run_msg) if x)
+
+
+def _act_service_cmd(act: dict) -> tuple[bool, str]:
+    _, verb, svc = act["argv"]
+    return _run_checked([_tool("systemctl"), verb, svc])
+
+
+def _act_pacman_install(act: dict) -> tuple[bool, str]:
+    pkgs = [x for x in act["argv"][1:] if not x.startswith("-")]
+    return _run_checked([_tool("pacman"), "-S", "--noconfirm", "--needed", *pkgs], timeout=300)
+
+
+_HANDLERS = {
+    "write_file": _act_write_file,
+    "delete_file": _act_delete_file,
+    "set_disable_symlink": _act_set_disable_symlink,
+    "set_force_complain_symlink": _act_set_force_complain_symlink,
+    "reload_apparmor": _act_reload_apparmor,
+    "unload_apparmor": _act_unload_apparmor,
+    "ufw_cmd": _act_ufw_cmd,
+    "firewalld_cmd": _act_firewalld_cmd,
+    "service_cmd": _act_service_cmd,
+    "pacman_install": _act_pacman_install,
+}
+
+
+def execute_action(act: dict) -> tuple[bool, str]:
+    validate_action(act)
+    handler = _HANDLERS.get(act["kind"])
+    if handler is None:
+        raise ValueError(f"Unknown action kind: {act['kind']}")
+    return handler(act)
 
 
 # ---------------------------------------------------------------------------

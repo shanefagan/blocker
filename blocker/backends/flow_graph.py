@@ -8,8 +8,8 @@ import socket
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from blocker.i18n import tr
 from blocker.models import (
-    AppArmorMode,
     AppArmorProfile,
     DesktopApp,
     LiveSocketEndpoint,
@@ -146,18 +146,18 @@ def classify_ip_scope(addr: str) -> str:
 
 
 def _app_confinement(app: DesktopApp, profiles_by_file: dict[str, AppArmorProfile]) -> tuple[str, str]:
-    if app.is_bwrap_overridden:
-        return "bwrap (menu)", "purple"
-    if app.matched_apparmor:
-        p0 = profiles_by_file.get(app.matched_apparmor[0])
-        if p0:
-            if p0.mode == AppArmorMode.ENFORCE:
-                return "AA: Enforce", "green"
-            if p0.mode == AppArmorMode.COMPLAIN:
-                return "AA: Complain", "blue"
-    if app.has_saved_bwrap:
-        return "bwrap", "blue"
-    return "Unconfined", "amber"
+    """The app list's protection label; unprotected apps are amber so their WAN traffic stands out."""
+    from blocker.permissions import launch_mode, protection
+
+    p0 = profiles_by_file.get(app.matched_apparmor[0]) if app.matched_apparmor else None
+    prot = protection(
+        launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
+        aa_mode=p0.mode if p0 is not None else None,
+        outside=bool(app.outside_sandbox),
+    )
+    if prot.label in ("None", "⚠ Outside"):
+        return (tr("Not protected") if prot.label == "None" else tr(prot.label)), "amber"
+    return tr(prot.label), prot.variant
 
 
 def _rate_intensity(rate_bps: float) -> float:

@@ -523,6 +523,7 @@ class PrivilegedAction:
         "reload_apparmor",
         "unload_apparmor",
         "ufw_cmd",
+        "firewalld_cmd",
         "service_cmd",
         "pacman_install",
     ]

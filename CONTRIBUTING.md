@@ -27,6 +27,26 @@ just arch
 just clean
 ```
 
+## Translating
+
+Blocker uses gettext. To add a language:
+
+```bash
+just pot                        # refresh po/blocker.pot from the code
+cp po/blocker.pot po/de.po      # or msgmerge an existing po/<lang>.po with the new template
+# fill in the msgstr lines (Lokalize, Poedit or any text editor), then:
+just mo                         # compiles to blocker/locale/de/LC_MESSAGES/blocker.mo
+LANGUAGE=de just run            # check it
+```
+
+Commit both the `.po` and the `.mo` file. Keep `{placeholders}` exactly as they are; you may move
+them within the sentence. Messages marked `python-brace-format` are filled with `str.format`.
+
+In code, wrap user-visible text in `tr("...")` (or `trn(singular, plural, n)`) from `blocker.i18n`,
+with named placeholders: `tr("Revoked {table} for {app}").format(table=t, app=a)`. Strings stored as
+data and translated when shown (permission labels, for example) are marked with `N_("...")`. Machine
+output (`--json`, the MCP server's fields) stays in English.
+
 ## Guidelines
 
 - **Keep the UI responsive**: Run subprocesses (`pkexec`, `pacman`, `journalctl`, full scans) on background `QThread` workers rather than the Qt GUI thread.

@@ -65,6 +65,9 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 
 10. **Policy files are the source of truth**: every path that saves an app's sandbox (Bubblewrap tab, Permissions tab, presets, AI suggestions, History reverts, imports) must also update the user's policy through `blocker.policy_render` (`sync_user_policy`, `sync_user_policy_from_json`), or the next load undoes it. Policies describe access, never a tool's flags; renderers in `policy_render.py` translate. Policies only add AppArmor deny rules; removing one is an explicit user choice. Locks count only in vendor and admin layers. No scripting in policies: extend the declarative `when:` conditions instead. Parse only with `policy._Loader` (safe, no aliases, YAML 1.2 booleans).
 
+11. **Words and colours go through one place each**: user-visible text is `tr("...")` / `trn()` from `blocker.i18n` with named `{placeholders}` and `.format(name=...)` (never f-strings inside `tr`); data translated later is marked `N_()`. JSON and MCP output stay English. Colours come from `blocker/ui/theme.py` only: status tones for meaning, palette roles (`muted()`, `hairline()`, `tint()`, `accent_text()`) for everything else; widgets restyle on `ApplicationPaletteChange`.
+12. **firewalld changes are typed**: only `firewall-cmd --permanent --zone=Z --add|remove-port|service=...`, validated again in the helper, applied permanently and at runtime, with the zone file snapshotted for rollback. Rich rules and targets are read-only in Blocker.
+
 ## Standard Verification Commands
 
 Always run before committing:

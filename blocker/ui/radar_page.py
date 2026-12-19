@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.bwrap import load_bwrap_profile, save_bwrap_profile
+from blocker.i18n import tr
 from blocker.models import (
     AppArmorMode,
     AppArmorProfile,
@@ -58,10 +59,12 @@ class NetworkRadarPage(QWidget):
         # Top KPI Metric Strip
         metrics_row = QHBoxLayout()
         metrics_row.setSpacing(10)
-        self.tile_live = MetricTile("Live Network Activity", "0", "Open sockets or live eBPF packets", "teal")
-        self.tile_known = MetricTile("Known Network Apps", "0", "ELF libs, URI handlers, UFW, history", "blue")
-        self.tile_unconfined = MetricTile("Unconfined Net Apps", "0", "Network-capable without Enforce/bwrap", "amber")
-        self.tile_ebpf = MetricTile("Optional eBPF Monitor", "Off", "Runs only while Blocker is open", "gray")
+        self.tile_live = MetricTile(tr("Live Network Activity"), "0", tr("Open sockets or live eBPF packets"), "teal")
+        self.tile_known = MetricTile(tr("Known Network Apps"), "0", tr("ELF libs, URI handlers, UFW, history"), "blue")
+        self.tile_unconfined = MetricTile(
+            tr("Unprotected Net Apps"), "0", tr("Network-capable with no sandbox or enforced AppArmor profile"), "amber"
+        )
+        self.tile_ebpf = MetricTile(tr("Optional eBPF Monitor"), "Off", tr("Runs only while Blocker is open"), "gray")
 
         for tile in (self.tile_live, self.tile_known, self.tile_unconfined, self.tile_ebpf):
             metrics_row.addWidget(tile, stretch=1)
@@ -71,7 +74,7 @@ class NetworkRadarPage(QWidget):
         top_bar = QHBoxLayout()
         top_bar.setSpacing(8)
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search app, library (libcurl, libQt6Network), or port…")
+        self.search_edit.setPlaceholderText(tr("Search app, library (libcurl, libQt6Network), or port…"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._populate)
         top_bar.addWidget(self.search_edit, stretch=1)
@@ -80,28 +83,30 @@ class NetworkRadarPage(QWidget):
         self.flow_spacer.setVisible(False)
         top_bar.addWidget(self.flow_spacer, stretch=1)
 
-        self.ebpf_btn = QPushButton("▶ Start eBPF Monitor")
+        self.ebpf_btn = QPushButton(tr("▶ Start eBPF Monitor"))
         self.ebpf_btn.setToolTip(
-            "Attach ephemeral kernel socket tracepoints (sock_send_length / sock_recv_length) "
-            "while Blocker is open; detaches automatically on stop or close."
+            tr(
+                "Attach ephemeral kernel socket tracepoints (sock_send_length / sock_recv_length) "
+                "while Blocker is open; detaches automatically on stop or close."
+            )
         )
         self.ebpf_btn.clicked.connect(self.toggleEbpfRequested.emit)
         top_bar.addWidget(self.ebpf_btn)
 
-        self.flow_toggle_btn = QPushButton("✦ Visual Flow Map")
+        self.flow_toggle_btn = QPushButton(tr("✦ Visual Flow Map"))
         self.flow_toggle_btn.setCheckable(True)
         self.flow_toggle_btn.setToolTip(
-            "Toggle optional live topology & packet-flow visualizer for active external and LAN connections"
+            tr("Toggle optional live topology & packet-flow visualizer for active external and LAN connections")
         )
         self.flow_toggle_btn.toggled.connect(self._on_flow_view_toggled)
         top_bar.addWidget(self.flow_toggle_btn)
 
-        cut_btn = QPushButton("⊘ Cut Network (bwrap)")
-        cut_btn.setToolTip("Save a Bubblewrap profile with --unshare-net for the selected application")
+        cut_btn = QPushButton(tr("⊘ Cut Network (bwrap)"))
+        cut_btn.setToolTip(tr("Save a Bubblewrap profile with --unshare-net for the selected application"))
         cut_btn.clicked.connect(self._cut_selected_network)
         top_bar.addWidget(cut_btn)
 
-        open_btn = QPushButton("Open in Workbench →")
+        open_btn = QPushButton(tr("Open in Workbench →"))
         open_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         open_btn.clicked.connect(self._inspect_selected)
         top_bar.addWidget(open_btn)
@@ -124,7 +129,7 @@ class NetworkRadarPage(QWidget):
             ("Uses Network", "networked"),
             ("Live Activity", "live"),
             ("Listening Ports", "listening"),
-            ("Unconfined Net Apps", "unconfined_net"),
+            ("Unprotected Net Apps", "unconfined_net"),
             ("Blocked", "blocked"),
             ("All Installed", "all"),
         ]
@@ -142,12 +147,12 @@ class NetworkRadarPage(QWidget):
         self.table = QTableWidget(0, 6, splitter)
         self.table.setHorizontalHeaderLabels(
             [
-                "Application",
-                "Privilege",
-                "Network Indicator",
-                "Ports / Live eBPF",
-                "Why Flagged (eBPF / Sockets / ELF / Metadata / Policy)",
-                "Confinement",
+                tr("Application"),
+                tr("Privilege"),
+                tr("Network Indicator"),
+                tr("Ports / Live eBPF"),
+                tr("Why Flagged (eBPF / Sockets / ELF / Metadata / Policy)"),
+                tr("Confinement"),
             ]
         )
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -172,16 +177,18 @@ class NetworkRadarPage(QWidget):
 
         # Bottom Detail Panel: Live Remote Endpoints & Process Details
         self.ep_panel = PanelBox(
-            "Live Connections & Endpoints",
-            "Select an application above to inspect active /proc/net sockets, remote endpoints, and PIDs",
+            tr("Live Connections & Endpoints"),
+            tr("Select an application above to inspect active /proc/net sockets, remote endpoints, and PIDs"),
         )
-        self.ep_summary_lbl = QLabel("No application selected.")
+        self.ep_summary_lbl = QLabel(tr("No application selected."))
         self.ep_summary_lbl.setWordWrap(True)
         self.ep_summary_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.ep_panel.body_layout.addWidget(self.ep_summary_lbl)
 
         self.ep_table = QTableWidget(0, 6)
-        self.ep_table.setHorizontalHeaderLabels(["Proto", "State", "Local", "Remote Endpoint", "Service", "PID"])
+        self.ep_table.setHorizontalHeaderLabels(
+            [tr("Proto"), tr("State"), tr("Local"), tr("Remote Endpoint"), tr("Service"), tr("PID")]
+        )
         self.ep_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.ep_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.ep_table.setAlternatingRowColors(True)
@@ -209,7 +216,7 @@ class NetworkRadarPage(QWidget):
         self.view_stack.addWidget(self.flow_map)
 
     def _on_flow_view_toggled(self, active: bool) -> None:
-        self.flow_toggle_btn.setText("☰ Table View" if active else "✦ Visual Flow Map")
+        self.flow_toggle_btn.setText(tr("☰ Table View") if active else tr("✦ Visual Flow Map"))
         self.search_edit.setVisible(not active)
         self.flow_spacer.setVisible(active)
         if active:
@@ -222,14 +229,14 @@ class NetworkRadarPage(QWidget):
         self._ebpf_running = running
         self._ebpf_status = status_msg
         if running:
-            self.ebpf_btn.setText("■ Stop eBPF Monitor")
+            self.ebpf_btn.setText(tr("■ Stop eBPF Monitor"))
             self.tile_ebpf.set_metric(
                 f"↑ {format_bytes(tx_rate)}/s · ↓ {format_bytes(rx_rate)}/s",
                 "Active (detaches automatically on close)",
                 "green",
             )
         else:
-            self.ebpf_btn.setText("▶ Start eBPF Monitor")
+            self.ebpf_btn.setText(tr("▶ Start eBPF Monitor"))
             self.tile_ebpf.set_metric("Off", status_msg or "Runs only while Blocker is open", "gray")
 
     def set_data(
@@ -278,28 +285,19 @@ class NetworkRadarPage(QWidget):
                 return True
         return False
 
+    def _protection(self, app: DesktopApp):
+        from blocker.permissions import launch_mode, protection
+
+        p0 = self._profiles_by_file.get(app.matched_apparmor[0]) if app.matched_apparmor else None
+        return protection(
+            launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
+            aa_mode=p0.mode if p0 is not None else None,
+            outside=bool(app.outside_sandbox),
+        )
+
     def _confinement_label(self, app: DesktopApp) -> tuple[str, str]:
-        parts: list[str] = []
-        variant = "gray"
-        if app.is_bwrap_overridden:
-            parts.append("bwrap (menu)")
-            variant = "purple"
-        elif app.has_saved_bwrap:
-            parts.append("bwrap")
-            variant = "blue"
-
-        if app.matched_apparmor:
-            p0 = self._profiles_by_file.get(app.matched_apparmor[0])
-            if p0:
-                parts.append(f"AA:{p0.mode.value}")
-                if p0.mode == AppArmorMode.ENFORCE:
-                    variant = "green"
-                elif p0.mode == AppArmorMode.COMPLAIN and variant == "gray":
-                    variant = "amber"
-
-        if not parts:
-            return "Unconfined", "gray"
-        return " + ".join(parts), variant
+        prot = self._protection(app)
+        return tr(prot.label), prot.variant
 
     def _on_tab_changed(self, index: int) -> None:
         key = self.filter_tabs.tabData(index)
@@ -342,8 +340,7 @@ class NetworkRadarPage(QWidget):
             )
         if self._sort_col == 4:
             return (" · ".join(nr.signals).lower(),)
-        conf_txt, _ = self._confinement_label(app)
-        return (1 if conf_txt != "Unconfined" else 0, conf_txt.lower())
+        return (self._protection(app).rank,)
 
     def _populate(self, *_args, restore_app_id: str = "") -> None:
         q = self.search_edit.text().strip().lower()
@@ -448,7 +445,7 @@ class NetworkRadarPage(QWidget):
     def _show_endpoints_for_row(self, row: int) -> None:
         self.ep_table.setRowCount(0)
         if not (0 <= row < len(self._displayed_apps)):
-            self.ep_summary_lbl.setText("No application selected.")
+            self.ep_summary_lbl.setText(tr("No application selected."))
             return
         app = self._displayed_apps[row]
         nr = app.net_report
@@ -459,8 +456,9 @@ class NetworkRadarPage(QWidget):
             rx_s = format_bytes(nr.ebpf_rx_bytes)
             ebpf_str = f" &nbsp;·&nbsp; <b>eBPF:</b> ↑{tx_s} ↓{rx_s}"
         self.ep_summary_lbl.setText(
-            f"<b>{app.name}</b> &nbsp;·&nbsp; <code>{app.binary_path or app.exec_line}</code>"
-            f" &nbsp;·&nbsp; <b>PIDs:</b> {pids_str}{ebpf_str}"
+            tr(
+                "<b>{name}</b> &nbsp;·&nbsp; <code>{value}</code> &nbsp;·&nbsp; <b>PIDs:</b> {pids_str}{ebpf_str}"
+            ).format(name=app.name, value=app.binary_path or app.exec_line, pids_str=pids_str, ebpf_str=ebpf_str)
         )
 
         if not nr.live_endpoints:
@@ -503,15 +501,17 @@ class NetworkRadarPage(QWidget):
     def _cut_selected_network(self) -> None:
         app = self._selected_target_app()
         if app is None:
-            QMessageBox.information(self, "Select Application", "Select an application first.")
+            QMessageBox.information(self, tr("Select Application"), tr("Select an application first."))
             return
         prof = load_bwrap_profile(app)
         prof.share_net = False
         save_bwrap_profile(prof, title=f"Cut network in Bubblewrap for {app.name}")
         QMessageBox.information(
             self,
-            "Network Cut Configured",
-            f"Saved Bubblewrap offline profile (--unshare-net) for {app.name}.\n"
-            "Launch it via Blocker or enable its Desktop Launcher override in the Workbench.",
+            tr("Network Cut Configured"),
+            tr(
+                "Saved Bubblewrap offline profile (--unshare-net) for {name}.\nLaunch it via Blocker or "
+                "enable its Desktop Launcher override in the Workbench."
+            ).format(name=app.name),
         )
         self.refreshRequested.emit()

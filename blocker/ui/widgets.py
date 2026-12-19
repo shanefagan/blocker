@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QEventLoop, Qt, QThread
+from PySide6.QtCore import QEvent, QEventLoop, Qt, QThread
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -18,31 +18,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from blocker.ui import theme
+
 
 def is_dark_mode(palette: QPalette | None = None) -> bool:
-    from PySide6.QtWidgets import QApplication
-
-    pal = palette or QApplication.palette()
-    bg = pal.color(QPalette.ColorRole.Window)
-    return bg.lightness() < 128
+    return theme.is_dark(palette)
 
 
-BADGE_COLORS: dict[str, tuple[str, str, str, str]] = {
-    # variant: (dark_bg, dark_fg, light_bg, light_fg)
-    "green": ("#153928", "#6ee7b7", "#dcfce7", "#166534"),
-    "teal": ("#113841", "#5eead4", "#ccfbf1", "#115e59"),
-    "amber": ("#423112", "#fcd34d", "#fef3c7", "#92400e"),
-    "blue": ("#193250", "#93c5fd", "#dbeafe", "#1e40af"),
-    "purple": ("#33214b", "#d8b4fe", "#f3e8ff", "#6b21a8"),
-    "red": ("#471c21", "#fca5a5", "#fee2e2", "#991b1b"),
-    "gray": ("#2b303a", "#9ca3af", "#e5e7eb", "#374151"),
-}
+BADGE_COLORS = theme.TONES  # kept for older imports
 
 
 def qcolor_for_variant(variant: str) -> QColor:
-    dbg, dfg, lbg, lfg = BADGE_COLORS.get(variant, BADGE_COLORS["gray"])
-    _ = (dbg, lbg)
-    return QColor(dfg if is_dark_mode() else lfg)
+    return theme.tone_color(variant)
+
+
+def _restyle_on_palette_change(event: QEvent, restyle: Callable[[], None]) -> None:
+    """Follow a KDE colour scheme switch while Blocker runs."""
+    if event.type() == QEvent.Type.ApplicationPaletteChange:
+        restyle()
 
 
 class StatusBadge(QLabel):
@@ -69,9 +62,12 @@ class StatusBadge(QLabel):
         self.updateGeometry()
 
     def _apply_style(self) -> None:
-        dbg, dfg, lbg, lfg = BADGE_COLORS.get(self._variant, BADGE_COLORS["gray"])
-        bg, fg = (dbg, dfg) if is_dark_mode() else (lbg, lfg)
+        bg, fg = theme.tone(self._variant)
         self.setStyleSheet(f"QLabel {{ background-color: {bg}; color: {fg}; border-radius: 5px; }}")
+
+    def changeEvent(self, event: QEvent) -> None:
+        _restyle_on_palette_change(event, self._apply_style)
+        super().changeEvent(event)
 
 
 class MetricTile(QFrame):
@@ -100,8 +96,7 @@ class MetricTile(QFrame):
         tf.setPointSize(max(8, tf.pointSize() - 1))
         tf.setWeight(QFont.Weight.DemiBold)
         self.title_lbl.setFont(tf)
-        muted = "#9aa2b1" if is_dark_mode() else "#525b68"
-        self.title_lbl.setStyleSheet(f"color: {muted}; background: transparent;")
+        self.title_lbl.setStyleSheet(f"color: {theme.muted()}; background: transparent;")
         top.addWidget(self.title_lbl)
         top.addStretch(1)
         vbox.addLayout(top)
@@ -117,7 +112,6 @@ class MetricTile(QFrame):
         df = self.detail_lbl.font()
         df.setPointSize(max(8, df.pointSize() - 1))
         self.detail_lbl.setFont(df)
-        self.detail_lbl.setStyleSheet(f"color: {muted}; background: transparent;")
         self.detail_lbl.setWordWrap(True)
         vbox.addWidget(self.detail_lbl)
 
@@ -132,16 +126,18 @@ class MetricTile(QFrame):
         self._apply_style()
 
     def _apply_style(self) -> None:
-        dark = is_dark_mode()
-        _, dfg, _, lfg = BADGE_COLORS.get(self._variant, BADGE_COLORS["blue"])
-        accent = dfg if dark else lfg
-        bg = "rgba(255, 255, 255, 0.035)" if dark else "rgba(0, 0, 0, 0.025)"
-        border = "rgba(255, 255, 255, 0.10)" if dark else "rgba(0, 0, 0, 0.12)"
+        accent = theme.tone(self._variant)[1]
         self.setStyleSheet(
-            f"QFrame#BlockerMetricTile {{ background-color: {bg}; border: 1px solid {border}; "
-            f"border-left: 3px solid {accent}; border-radius: 6px; }}"
+            f"QFrame#BlockerMetricTile {{ background-color: {theme.tint(0.035)}; border: 1px solid "
+            f"{theme.hairline()}; border-left: 3px solid {accent}; border-radius: 6px; }}"
         )
         self.val_lbl.setStyleSheet(f"color: {accent}; background: transparent;")
+        for lbl in (self.title_lbl, self.detail_lbl):
+            lbl.setStyleSheet(f"color: {theme.muted()}; background: transparent;")
+
+    def changeEvent(self, event: QEvent) -> None:
+        _restyle_on_palette_change(event, self._apply_style)
+        super().changeEvent(event)
 
 
 class PanelBox(QFrame):
@@ -151,12 +147,7 @@ class PanelBox(QFrame):
         super().__init__(parent)
         self.setObjectName("BlockerPanelBox")
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        dark = is_dark_mode()
-        bg = "rgba(255, 255, 255, 0.03)" if dark else "rgba(0, 0, 0, 0.02)"
-        border = "rgba(255, 255, 255, 0.10)" if dark else "rgba(0, 0, 0, 0.12)"
-        self.setStyleSheet(
-            f"QFrame#BlockerPanelBox {{ background-color: {bg}; border: 1px solid {border}; border-radius: 7px; }}"
-        )
+        self._subtitle_lbl: QLabel | None = None
 
         self.body_layout = QVBoxLayout(self)
         self.body_layout.setContentsMargins(12, 10, 12, 10)
@@ -178,8 +169,7 @@ class PanelBox(QFrame):
             s_lbl.setFont(sf)
             s_lbl.setWordWrap(True)
             s_lbl.setMinimumWidth(40)
-            muted = "#9aa2b1" if dark else "#5b6472"
-            s_lbl.setStyleSheet(f"color: {muted}; background: transparent;")
+            self._subtitle_lbl = s_lbl
             hdr.addWidget(s_lbl, stretch=1)
         else:
             hdr.addStretch(1)
@@ -188,6 +178,19 @@ class PanelBox(QFrame):
         self.header_actions.setSpacing(6)
         hdr.addLayout(self.header_actions)
         self.body_layout.addLayout(hdr)
+        self._apply_style()
+
+    def _apply_style(self) -> None:
+        self.setStyleSheet(
+            f"QFrame#BlockerPanelBox {{ background-color: {theme.tint(0.03)}; "
+            f"border: 1px solid {theme.hairline()}; border-radius: 7px; }}"
+        )
+        if self._subtitle_lbl is not None:
+            self._subtitle_lbl.setStyleSheet(f"color: {theme.muted()}; background: transparent;")
+
+    def changeEvent(self, event: QEvent) -> None:
+        _restyle_on_palette_change(event, self._apply_style)
+        super().changeEvent(event)
 
 
 class CheckItem(QWidget):
@@ -225,8 +228,7 @@ class CheckItem(QWidget):
             hf = hint_lbl.font()
             hf.setPointSize(max(8, hf.pointSize() - 1))
             hint_lbl.setFont(hf)
-            muted = "#9aa2b1" if is_dark_mode() else "#5b6472"
-            hint_lbl.setStyleSheet(f"color: {muted}; padding-left: 22px; background: transparent;")
+            hint_lbl.setStyleSheet("color: palette(placeholder-text); padding-left: 22px; background: transparent;")
             hint_lbl.setWordWrap(True)
             vbox.addWidget(hint_lbl)
 
@@ -268,12 +270,16 @@ class BannerBox(QFrame):
         self.label.setText(text)
 
     def set_variant(self, variant: str) -> None:
-        dbg, dfg, lbg, lfg = BADGE_COLORS.get(variant, BADGE_COLORS["blue"])
-        bg, fg = (dbg, dfg) if is_dark_mode() else (lbg, lfg)
+        self._variant = variant
+        bg, fg = theme.tone(variant)
         self.setStyleSheet(
             f"QFrame#BlockerBanner {{ background-color: {bg}; border: 1px solid {fg}; border-radius: 6px; }}"
         )
         self.label.setStyleSheet(f"color: {fg}; background: transparent;")
+
+    def changeEvent(self, event: QEvent) -> None:
+        _restyle_on_palette_change(event, lambda: self.set_variant(self._variant))
+        super().changeEvent(event)
 
 
 class _CallThread(QThread):

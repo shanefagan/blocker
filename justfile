@@ -58,6 +58,14 @@ check-install:
 # Everything that must pass before a change goes in (CI's test job)
 check: lint security test check-install
 
+# Translation template po/blocker.pot from every tr(), trn() and N_() in the code
+pot:
+    {{ python }} packaging/i18n.py pot
+
+# Compile po/<lang>.po into blocker/locale/ (commit the .mo files with the .po)
+mo:
+    {{ python }} packaging/i18n.py mo
+
 # ---- packages: CI's deb, rpm and arch jobs run these ---------------------
 
 # Debian/Ubuntu package in target/debian/

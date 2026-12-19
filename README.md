@@ -1,6 +1,6 @@
 # Blocker
 
-Application confinement, network exposure radar, and firewall workbench for Linux desktops — built with **Python** and **Qt6 / PySide6**, uniting **Bubblewrap (`bwrap`)**, **AppArmor**, and **UFW** in one security control center.
+Application confinement, network exposure radar, and firewall workbench for Linux desktops — built with **Python** and **Qt6 / PySide6**, uniting **Bubblewrap (`bwrap`)**, **AppArmor**, and **UFW** or **firewalld** in one security control center.
 
 ## Screenshots
 
@@ -82,8 +82,9 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
   - Pre-validates all staged edits in memory via `apparmor_parser -S -K` before prompting for Polkit authentication.
   - **Self-Confined** (when AppArmor is active): ships its own AppArmor Enforce profile (`/etc/apparmor.d/blocker`) that blocks IP/raw networking, keeps out of `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube` and wallets, and only writes in your home to its own folders and the files it manages for you (launchers, autostart entries, exports you save). It is defence in depth, not a boundary: Blocker has to start `pkexec` and the apps you sandbox outside this profile.
 
-- **UFW Host Firewall Workbench**
-  - Reads `/etc/ufw/ufw.conf`, `/etc/default/ufw`, `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` (decoding hex comments and `%20` app names), and `/etc/ufw/applications.d/` presets directly without root.
+- **Host Firewall Workbench (UFW or firewalld)**
+  - UFW: reads `/etc/ufw/ufw.conf`, `/etc/default/ufw`, `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` (decoding hex comments and `%20` app names), and `/etc/ufw/applications.d/` presets directly without root.
+  - firewalld: when it manages the machine, the Firewall page shows the default and active zones, the services, ports and rich rules each one accepts, and stages port and service changes. They apply to the running firewall and the saved zone in one rollback-able transaction, without a `--reload` that would drop other runtime-only changes.
 
 - **System Security Posture (UEFI, TPM 2.0, Lockdown & Kernel Hardening)**
   - Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, Yama `ptrace_scope`, unprivileged eBPF/userns, ASLR, `kptr_restrict`/`dmesg_restrict`, kernel security & rejected unsigned module audit, and CPU speculative mitigations — highlighting platform/anti-cheat (`[EAC/Platform]`) prerequisites with Arch/CachyOS guidance and one-click report copying.

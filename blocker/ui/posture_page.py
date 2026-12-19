@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.system_posture import PostureCheck, SystemPostureReport
+from blocker.i18n import tr
 from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, qcolor_for_variant
 
 
@@ -39,10 +40,10 @@ class SystemPosturePage(QWidget):
         # Top KPI Metric Strip
         metrics = QHBoxLayout()
         metrics.setSpacing(10)
-        self.tile_sb = MetricTile("UEFI Secure Boot", "—", "Verified boot / anti-cheat prerequisite", "gray")
-        self.tile_tpm = MetricTile("TPM 2.0", "—", "Hardware/firmware attestation module", "gray")
-        self.tile_lock = MetricTile("Kernel Lockdown", "—", "Integrity / confidentiality LSM", "gray")
-        self.tile_score = MetricTile("Hardening Checks", "—", "Active kernel & hardware protections", "blue")
+        self.tile_sb = MetricTile(tr("UEFI Secure Boot"), "—", tr("Verified boot / anti-cheat prerequisite"), "gray")
+        self.tile_tpm = MetricTile(tr("TPM 2.0"), "—", tr("Hardware/firmware attestation module"), "gray")
+        self.tile_lock = MetricTile(tr("Kernel Lockdown"), "—", tr("Integrity / confidentiality LSM"), "gray")
+        self.tile_score = MetricTile(tr("Hardening Checks"), "—", tr("Active kernel & hardware protections"), "blue")
         for t in (self.tile_sb, self.tile_tpm, self.tile_lock, self.tile_score):
             metrics.addWidget(t, stretch=1)
         root.addLayout(metrics)
@@ -65,18 +66,18 @@ class SystemPosturePage(QWidget):
         self.filter_tabs.currentChanged.connect(self._on_tab_changed)
         bar.addWidget(self.filter_tabs, stretch=1)
 
-        self.copy_btn = QPushButton("Copy Posture Summary")
+        self.copy_btn = QPushButton(tr("Copy Posture Summary"))
         self.copy_btn.clicked.connect(self._copy_report)
         bar.addWidget(self.copy_btn)
 
-        refresh_btn = QPushButton("↻ Re-Scan")
+        refresh_btn = QPushButton(tr("↻ Re-Scan"))
         refresh_btn.clicked.connect(self.refreshRequested.emit)
         bar.addWidget(refresh_btn)
         root.addLayout(bar)
 
         # Main Checks Table
         self.table = QTableWidget(0, 4, self)
-        self.table.setHorizontalHeaderLabels(["Security Feature", "Status", "Current Value", "Summary"])
+        self.table.setHorizontalHeaderLabels([tr("Security Feature"), tr("Status"), tr("Current Value"), tr("Summary")])
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -93,11 +94,11 @@ class SystemPosturePage(QWidget):
 
         # Bottom Inspector Panel
         detail = PanelBox(
-            "Feature Details & Guidance",
-            "Read-only telemetry from /sys and /proc (no root required)",
+            tr("Feature Details & Guidance"),
+            tr("Read-only telemetry from /sys and /proc (no root required)"),
         )
         top_row = QHBoxLayout()
-        self.sel_name_lbl = QLabel("Select a feature above to inspect details")
+        self.sel_name_lbl = QLabel(tr("Select a feature above to inspect details"))
         nf = self.sel_name_lbl.font()
         nf.setWeight(QFont.Weight.Bold)
         self.sel_name_lbl.setFont(nf)
@@ -193,7 +194,7 @@ class SystemPosturePage(QWidget):
 
     def _on_row_selected(self, row: int) -> None:
         if not (0 <= row < len(self._displayed)):
-            self.sel_name_lbl.setText("No checks match this filter")
+            self.sel_name_lbl.setText(tr("No checks match this filter"))
             self.sel_badge.set_badge("—", "gray")
             self.sel_source_lbl.setText("")
             self.sel_summary_lbl.setText("")
@@ -203,12 +204,14 @@ class SystemPosturePage(QWidget):
         chk = self._displayed[row]
         self.sel_name_lbl.setText(chk.name)
         self.sel_badge.set_badge(chk.status_label, chk.variant)
-        self.sel_source_lbl.setText(f"Source: {chk.source_path}" if chk.source_path else "")
+        self.sel_source_lbl.setText(
+            tr("Source: {source_path}").format(source_path=chk.source_path) if chk.source_path else ""
+        )
         self.sel_summary_lbl.setText(chk.summary)
-        self.sel_guidance_lbl.setText(f"Guidance: {chk.guidance}" if chk.guidance else "")
+        self.sel_guidance_lbl.setText(tr("Guidance: {guidance}").format(guidance=chk.guidance) if chk.guidance else "")
 
     def _copy_report(self) -> None:
         cb = QApplication.clipboard()
         if cb is not None:
             cb.setText(self._report.format_text_report())
-            self.copy_btn.setText("✓ Copied")
+            self.copy_btn.setText(tr("✓ Copied"))

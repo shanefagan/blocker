@@ -4,6 +4,22 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-19
+
+### Added
+- **firewalld support.** When firewalld manages the machine, the Firewall page shows its default and active zones, which interfaces use them, and the services (with their ports), ports and rich rules each zone accepts. You can open a port, allow a service or remove one; changes go through the usual review and password prompt, apply to the running firewall and the saved zone together (without a `--reload` that would drop other runtime-only changes), and roll back as one transaction, zone file included. Reading needs no root. Removing `ssh` or `cockpit` warns that remote sessions can be cut off.
+- **Translatable interface.** Blocker uses gettext (domain `blocker`); every visible string is marked, `po/blocker.pot` holds the template, and Qt's own dialog buttons follow your language too. No translations ship yet: see CONTRIBUTING for how to add one (`just pot`, `just mo`). Machine-readable output (`--json`, the MCP server) stays in English.
+
+### Changed
+- **Plain words in the app list.** The Posture column is now **Protection**: None, Logging, On demand, Sandboxed, Kernel, Sandbox + kernel, or ⚠ Outside, each with a one-sentence tooltip. The app header says "Sandboxed at launch", "Sandbox on demand", "AppArmor: enforced" or "AppArmor: logging only" instead of "bwrap Menu Active" or "AA: Stub". Network Radar and the flow map use the same words, and "Unconfined" became "Unprotected".
+- **Your colour scheme and accent colour.** Borders, panel tints, secondary text and the selected page now come from the desktop's palette, so Blocker follows KDE colour schemes (high-contrast ones included) and your accent colour, and restyles when you switch scheme. Status colours (green, amber, red) stay fixed because they carry meaning. Every remaining colour lives in one theme module.
+- The UFW page is now the **Firewall** page.
+- Saved portal permissions are read and revoked over D-Bus directly (with jeepney) instead of spawning a `busctl` process per call, so a refresh makes one connection instead of hundreds of processes. jeepney is a new dependency (`python-jeepney`, `python3-jeepney`).
+- Large functions split into smaller ones with unchanged behaviour (checked byte for byte against the old code on generated inputs): the root helper's actions are now one handler each, and AppArmor override rendering, network analysis, app discovery, rule-bundle import and the app list's filtering are broken up.
+
+### Security
+- Blocker's own AppArmor profile no longer runs `busctl`; it may make only the specific D-Bus calls it needs (the portal permission store and firewalld's read-only methods).
+
 ## [0.12.0] - 2026-12-19
 
 ### Added

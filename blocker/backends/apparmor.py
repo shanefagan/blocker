@@ -278,154 +278,147 @@ def parse_local_override_file(content: str) -> tuple[str, AppArmorManagedOverrid
     return unmanaged, overrides
 
 
-def serialize_local_override(unmanaged: str, overrides: AppArmorManagedOverrides) -> str:
-    """Render /etc/apparmor.d/local/<name> preserving unmanaged lines and formatting Blocker rules."""
-    parts: list[str] = []
-    if unmanaged.strip():
-        parts.append(unmanaged.strip())
+_META_BOOL_KEYS = (
+    "deny_network_ipv4",
+    "deny_network_ipv6",
+    "deny_network_raw",
+    "allow_network_inet",
+    "allow_wayland",
+    "deny_wayland",
+    "allow_x11",
+    "deny_x11",
+    "allow_dbus_session",
+    "allow_gpu",
+    "allow_audio",
+    "deny_audio",
+    "allow_camera",
+    "deny_camera",
+    "allow_usb",
+    "deny_usb",
+    "deny_ssh_gpg",
+    "deny_private_files",
+)
 
-    if not overrides.has_any_rule():
-        return ("\n".join(parts) + "\n") if parts else ""
 
-    lines: list[str] = [
-        BEGIN_MARKER,
-        "# Managed by Blocker — local AppArmor policy rules.",
+def _meta_lines(o: AppArmorManagedOverrides) -> list[str]:
+    """The `# @blocker:` lines that let Blocker read its own rules back."""
+    lines = [f"{META_PREFIX}audit_denials={'true' if o.audit_denials else 'false'}"]
+    lines += [f"{META_PREFIX}{k}=true" for k in _META_BOOL_KEYS if getattr(o, k)]
+    lines += [f"{META_PREFIX}xdg.{folder}={state}" for folder, state in o.xdg_access.items() if state != "default"]
+    for cp in o.custom_paths:
+        clean = cp.path.replace("\n", "").replace("\r", "").replace("|", "").replace(",", "").strip()
+        if clean:
+            lines.append(f"{META_PREFIX}custom_path={cp.access}|{clean}")
+    return lines
+
+
+def _network_rules(o: AppArmorManagedOverrides, deny: str) -> list[str]:
+    lines = [
+        f"  {deny} network {fam},"
+        for flag, fam in ((o.deny_network_ipv4, "inet"), (o.deny_network_ipv6, "inet6"), (o.deny_network_raw, "raw"))
+        if flag
     ]
+    if o.allow_network_inet and not (o.deny_network_ipv4 and o.deny_network_ipv6):
+        for denied, fam in ((o.deny_network_ipv4, "inet"), (o.deny_network_ipv6, "inet6")):
+            if not denied:
+                lines += [f"  network {fam} stream,", f"  network {fam} dgram,"]
+    return lines
 
-    bool_keys = (
-        "audit_denials",
-        "deny_network_ipv4",
-        "deny_network_ipv6",
-        "deny_network_raw",
-        "allow_network_inet",
-        "allow_wayland",
-        "deny_wayland",
-        "allow_x11",
-        "deny_x11",
-        "allow_dbus_session",
-        "allow_gpu",
-        "allow_audio",
-        "deny_audio",
-        "allow_camera",
-        "deny_camera",
-        "allow_usb",
-        "deny_usb",
-        "deny_ssh_gpg",
-        "deny_private_files",
-    )
-    for k in bool_keys:
-        val = getattr(overrides, k)
-        if k == "audit_denials":
-            lines.append(f"{META_PREFIX}audit_denials={'true' if val else 'false'}")
-        elif val:
-            lines.append(f"{META_PREFIX}{k}=true")
 
-    for folder, state in overrides.xdg_access.items():
-        if state != "default":
-            lines.append(f"{META_PREFIX}xdg.{folder}={state}")
-
-    for cp in overrides.custom_paths:
-        clean_meta = cp.path.replace("\n", "").replace("\r", "").replace("|", "").replace(",", "").strip()
-        if clean_meta:
-            lines.append(f"{META_PREFIX}custom_path={cp.access}|{clean_meta}")
-
-    lines.append("")
-    deny_kw = "audit deny" if overrides.audit_denials else "deny"
-
-    if overrides.deny_network_ipv4:
-        lines.append(f"  {deny_kw} network inet,")
-    if overrides.deny_network_ipv6:
-        lines.append(f"  {deny_kw} network inet6,")
-    if overrides.deny_network_raw:
-        lines.append(f"  {deny_kw} network raw,")
-    if overrides.allow_network_inet and not (overrides.deny_network_ipv4 and overrides.deny_network_ipv6):
-        if not overrides.deny_network_ipv4:
-            lines.append("  network inet stream,")
-            lines.append("  network inet dgram,")
-        if not overrides.deny_network_ipv6:
-            lines.append("  network inet6 stream,")
-            lines.append("  network inet6 dgram,")
-
-    if overrides.allow_wayland and not overrides.deny_wayland:
+def _display_rules(o: AppArmorManagedOverrides, deny: str) -> list[str]:
+    lines: list[str] = []
+    if o.allow_wayland and not o.deny_wayland:
         lines.append("  include <abstractions/wayland>")
-    if overrides.deny_wayland:
-        lines.append(f"  {deny_kw} @{{run}}/user/*/wayland-* rw,")
-
-    if overrides.allow_x11 and not overrides.deny_x11:
+    if o.deny_wayland:
+        lines.append(f"  {deny} @{{run}}/user/*/wayland-* rw,")
+    if o.allow_x11 and not o.deny_x11:
         lines.append("  include <abstractions/X>")
-    if overrides.deny_x11:
-        lines.append(f"  {deny_kw} /tmp/.X11-unix/* rw,")
-        # Xwayland also listens on the abstract address, reachable from any process sharing the netns
-        lines.append(f'  {deny_kw} unix (connect, send) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),')
-        lines.append(f"  {deny_kw} @{{HOME}}/.Xauthority r,")
-
-    if overrides.allow_dbus_session:
+    if o.deny_x11:
+        lines += [
+            f"  {deny} /tmp/.X11-unix/* rw,",
+            # Xwayland also listens on the abstract address, reachable from any process sharing the netns
+            f'  {deny} unix (connect, send) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),',
+            f"  {deny} @{{HOME}}/.Xauthority r,",
+        ]
+    if o.allow_dbus_session:
         lines.append("  include <abstractions/dbus-session>")
+    return lines
 
-    if overrides.allow_gpu:
-        lines.append("  include <abstractions/dri-common>")
-        lines.append("  include <abstractions/mesa>")
-        lines.append("  include <abstractions/opengl>")
-        lines.append("  include <abstractions/vulkan>")
 
-    if overrides.allow_audio and not overrides.deny_audio:
-        lines.append("  include <abstractions/audio>")
-        lines.append("  owner @{run}/user/*/pipewire-* rw,")
-        lines.append("  owner @{run}/user/*/pulse/{,**} rw,")
-    if overrides.deny_audio:
-        lines.append(f"  {deny_kw} /dev/snd/{{,**}} rwlkm,")
-        lines.append(f"  {deny_kw} @{{run}}/user/*/pipewire-* rwlkm,")
-        lines.append(f"  {deny_kw} @{{run}}/user/*/pulse/{{,**}} rwlkm,")
-
-    if overrides.allow_camera and not overrides.deny_camera:
+def _device_rules(o: AppArmorManagedOverrides, deny: str) -> list[str]:
+    lines: list[str] = []
+    if o.allow_gpu:
+        lines += [f"  include <abstractions/{a}>" for a in ("dri-common", "mesa", "opengl", "vulkan")]
+    if o.allow_audio and not o.deny_audio:
+        lines += [
+            "  include <abstractions/audio>",
+            "  owner @{run}/user/*/pipewire-* rw,",
+            "  owner @{run}/user/*/pulse/{,**} rw,",
+        ]
+    if o.deny_audio:
+        lines += [
+            f"  {deny} {p} rwlkm," for p in ("/dev/snd/{,**}", "@{run}/user/*/pipewire-*", "@{run}/user/*/pulse/{,**}")
+        ]
+    if o.allow_camera and not o.deny_camera:
         lines.append("  include <abstractions/video>")
-    if overrides.deny_camera:
-        lines.append(f"  {deny_kw} /dev/video* rwlkm,")
-
-    if overrides.allow_usb and not overrides.deny_usb:
+    if o.deny_camera:
+        lines.append(f"  {deny} /dev/video* rwlkm,")
+    if o.allow_usb and not o.deny_usb:
         lines.append("  include <abstractions/devices-usb>")
-    if overrides.deny_usb:
-        lines.append(f"  {deny_kw} /dev/bus/usb/** rwlkm,")
+    if o.deny_usb:
+        lines.append(f"  {deny} /dev/bus/usb/** rwlkm,")
+    return lines
 
-    if overrides.deny_ssh_gpg:
-        lines.append(f"  {deny_kw} @{{HOME}}/.ssh/{{,**}} rwlkm,")
-        lines.append(f"  {deny_kw} @{{HOME}}/.gnupg/{{,**}} rwlkm,")
-        lines.append(f"  {deny_kw} @{{HOME}}/.aws/{{,**}} rwlkm,")
-        lines.append(f"  {deny_kw} @{{HOME}}/.kube/{{,**}} rwlkm,")
 
-    if overrides.deny_private_files:
+def _file_rules(o: AppArmorManagedOverrides, deny: str) -> list[str]:
+    lines: list[str] = []
+    if o.deny_ssh_gpg:
+        lines += [f"  {deny} @{{HOME}}/{d}/{{,**}} rwlkm," for d in (".ssh", ".gnupg", ".aws", ".kube")]
+    if o.deny_private_files:
         lines.append("  include <abstractions/private-files-strict>")
-
-    for folder, state in overrides.xdg_access.items():
+    for folder, state in o.xdg_access.items():
         globs = XDG_APPARMOR_GLOBS.get(folder, ())
         if state == "deny":
-            for g in globs:
-                lines.append(f"  {deny_kw} {g} rwlkm,")
+            lines += [f"  {deny} {g} rwlkm," for g in globs]
         elif state == "allow_ro":
-            for g in globs:
-                lines.append(f"  owner {g} r,")
+            lines += [f"  owner {g} r," for g in globs]
         elif state == "allow_rw":
-            lines.append(f"  owner {apparmor_dir_expr(folder)}/ r,")
-            lines.append(f"  owner {apparmor_dir_expr(folder)}/** rwk,")
-
-    for cp in overrides.custom_paths:
+            lines += [f"  owner {apparmor_dir_expr(folder)}/ r,", f"  owner {apparmor_dir_expr(folder)}/** rwk,"]
+    for cp in o.custom_paths:
         clean = cp.path.replace("\n", "").replace("\r", "").replace(",", "").replace(";", "").strip()
         if not clean:
             continue
         needs_quotes = " " in clean and not (clean.startswith('"') and clean.endswith('"'))
         fmt_path = f'"{clean}"' if needs_quotes else clean
-        if cp.access == "deny":
-            lines.append(f"  {deny_kw} {fmt_path} rwlkm,")
-        else:
-            lines.append(f"  owner {fmt_path} {cp.access},")
+        lines.append(f"  {deny} {fmt_path} rwlkm," if cp.access == "deny" else f"  owner {fmt_path} {cp.access},")
+    return lines
 
-    if overrides.extra_raw_rules.strip():
-        lines.append("  # @blocker:begin_extra")
-        for rline in overrides.extra_raw_rules.strip().splitlines():
-            lines.append(f"  {rline.strip()}" if not rline.startswith("  ") else rline)
-        lines.append("  # @blocker:end_extra")
 
-    lines.append(END_MARKER)
+def _extra_rules(o: AppArmorManagedOverrides) -> list[str]:
+    if not o.extra_raw_rules.strip():
+        return []
+    body = [f"  {r.strip()}" if not r.startswith("  ") else r for r in o.extra_raw_rules.strip().splitlines()]
+    return ["  # @blocker:begin_extra", *body, "  # @blocker:end_extra"]
+
+
+def serialize_local_override(unmanaged: str, overrides: AppArmorManagedOverrides) -> str:
+    """Render /etc/apparmor.d/local/<name> preserving unmanaged lines and formatting Blocker rules."""
+    parts = [unmanaged.strip()] if unmanaged.strip() else []
+    if not overrides.has_any_rule():
+        return ("\n".join(parts) + "\n") if parts else ""
+    deny = "audit deny" if overrides.audit_denials else "deny"
+    lines = [
+        BEGIN_MARKER,
+        "# Managed by Blocker — local AppArmor policy rules.",
+        *_meta_lines(overrides),
+        "",
+        *_network_rules(overrides, deny),
+        *_display_rules(overrides, deny),
+        *_device_rules(overrides, deny),
+        *_file_rules(overrides, deny),
+        *_extra_rules(overrides),
+        END_MARKER,
+    ]
     parts.append("\n".join(lines))
     return "\n\n".join(parts) + "\n"
 

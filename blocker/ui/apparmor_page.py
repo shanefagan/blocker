@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from blocker.backends.enforce_advisor import ProfileComplaintStats, assess_promotion, scan_complain_activity
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
+from blocker.i18n import tr
 from blocker.models import AppArmorMode, AppArmorProfile, ProfileOrigin
 from blocker.ui.apparmor_editor import AppArmorProfileEditor
 
@@ -47,28 +48,28 @@ class AppArmorPage(QWidget):
         sb_layout.setSpacing(8)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Filter /etc/apparmor.d/ profiles…")
+        self.search_edit.setPlaceholderText(tr("Filter /etc/apparmor.d/ profiles…"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._apply_filter)
         sb_layout.addWidget(self.search_edit)
 
         self.filter_combo = QComboBox()
-        self.filter_combo.addItem("Valid / Compilable Profiles", "healthy")
-        self.filter_combo.addItem("Core Package (apparmor)", "core")
-        self.filter_combo.addItem("Community Suite (apparmor.d)", "apparmor_d")
-        self.filter_combo.addItem("All Files in /etc/apparmor.d/", "all")
-        self.filter_combo.addItem("Enforce Mode", "enforce")
-        self.filter_combo.addItem("Complain Mode", "complain")
-        self.filter_combo.addItem("Quiet Complain (Ready to Enforce)", "quiet_complain")
-        self.filter_combo.addItem("Has Recent Denials / Complaints", "has_logs")
-        self.filter_combo.addItem("Unconfined Stubs", "unconfined")
-        self.filter_combo.addItem("Disabled Profiles", "disabled")
-        self.filter_combo.addItem("With Local Overrides", "overridden")
-        self.filter_combo.addItem("Missing Shared Includes", "broken")
+        self.filter_combo.addItem(tr("Valid / Compilable Profiles"), "healthy")
+        self.filter_combo.addItem(tr("Core Package (apparmor)"), "core")
+        self.filter_combo.addItem(tr("Community Suite (apparmor.d)"), "apparmor_d")
+        self.filter_combo.addItem(tr("All Files in /etc/apparmor.d/"), "all")
+        self.filter_combo.addItem(tr("Enforce Mode"), "enforce")
+        self.filter_combo.addItem(tr("Complain Mode"), "complain")
+        self.filter_combo.addItem(tr("Quiet Complain (Ready to Enforce)"), "quiet_complain")
+        self.filter_combo.addItem(tr("Has Recent Denials / Complaints"), "has_logs")
+        self.filter_combo.addItem(tr("Unconfined Stubs"), "unconfined")
+        self.filter_combo.addItem(tr("Disabled Profiles"), "disabled")
+        self.filter_combo.addItem(tr("With Local Overrides"), "overridden")
+        self.filter_combo.addItem(tr("Missing Shared Includes"), "broken")
         self.filter_combo.currentIndexChanged.connect(self._apply_filter)
         sb_layout.addWidget(self.filter_combo)
 
-        self.count_lbl = QLabel("0 profiles")
+        self.count_lbl = QLabel(tr("0 profiles"))
         sb_layout.addWidget(self.count_lbl)
 
         self.list_widget = QListWidget()
@@ -161,7 +162,9 @@ class AppArmorPage(QWidget):
             out.append(p)
 
         self._filtered = out
-        self.count_lbl.setText(f"{len(out)} of {len(self._profiles)} profiles")
+        self.count_lbl.setText(
+            tr("{n_out} of {n_profiles} profiles").format(n_out=len(out), n_profiles=len(self._profiles))
+        )
 
         self.list_widget.blockSignals(True)
         self.list_widget.clear()

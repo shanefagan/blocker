@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blocker"
-version = "0.12.0"
+version = "0.13.0"
 description = "Application confinement, network exposure radar, and firewall workbench for Linux (AppArmor, UFW, Bubblewrap)"
 readme = "README.md"
 license = "MIT"
@@ -22,8 +22,9 @@ classifiers = [
 ]
 # PySide6 comes from the system (pacman: pyside6, apt: python3-pyside6.*, dnf: python3-pyside6)
 # so Qt platform/theme plugins match the host KDE Plasma session. PyYAML reads policy files
-# (pacman: python-yaml, apt: python3-yaml, dnf: python3-pyyaml).
-dependencies = ["PyYAML>=6"]
+# (pacman: python-yaml, apt: python3-yaml, dnf: python3-pyyaml); jeepney talks to the portal
+# permission store over D-Bus without Qt (python-jeepney, python3-jeepney).
+dependencies = ["PyYAML>=6", "jeepney>=0.8"]
 
 [project.optional-dependencies]
 # Opt-in AI confinement suggestions over MCP (blocker-mcp). Never needed by the GUI or CLI.
@@ -52,6 +53,7 @@ include = [
     "packaging/man/*",
     "README.md",
     "docs/policy.md",
+    "po",
     "LICENSE",
 ]
 

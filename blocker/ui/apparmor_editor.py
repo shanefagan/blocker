@@ -46,6 +46,7 @@ from blocker.backends.enforce_advisor import (
 )
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
+from blocker.i18n import tr
 from blocker.models import (
     AppArmorManagedOverrides,
     AppArmorMode,
@@ -54,12 +55,12 @@ from blocker.models import (
     PrivilegedAction,
     ProfileOrigin,
 )
+from blocker.ui import theme
 from blocker.ui.widgets import (
     BannerBox,
     CheckItem,
     PanelBox,
     StatusBadge,
-    is_dark_mode,
     qcolor_for_variant,
     run_off_gui_thread,
 )
@@ -123,7 +124,7 @@ class AppArmorProfileEditor(QWidget):
         # Top Action & Mode Strip
         hdr = QHBoxLayout()
         hdr.setSpacing(8)
-        self.title_lbl = QLabel("Select a profile")
+        self.title_lbl = QLabel(tr("Select a profile"))
         tf = self.title_lbl.font()
         tf.setPointSize(tf.pointSize() + 2)
         tf.setWeight(QFont.Weight.Bold)
@@ -132,15 +133,15 @@ class AppArmorProfileEditor(QWidget):
 
         self.mode_badge = StatusBadge("—", "gray")
         hdr.addWidget(self.mode_badge)
-        self.origin_badge = StatusBadge("Source", "blue")
+        self.origin_badge = StatusBadge(tr("Source"), "blue")
         hdr.addWidget(self.origin_badge)
-        self.health_badge = StatusBadge("Valid", "green")
+        self.health_badge = StatusBadge(tr("Valid"), "green")
         hdr.addWidget(self.health_badge)
         hdr.addStretch(1)
 
-        self.stage_btn = QPushButton("Validate && Review Diff…")
+        self.stage_btn = QPushButton(tr("Validate && Review Diff…"))
         self.stage_btn.setToolTip(
-            "Compile-check with apparmor_parser, stage changes, and open the unified diff preview"
+            tr("Compile-check with apparmor_parser, stage changes, and open the unified diff preview")
         )
         self.stage_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 6px 14px; }")
         self.stage_btn.clicked.connect(self._stage_changes)
@@ -154,8 +155,10 @@ class AppArmorProfileEditor(QWidget):
 
         # Contextual Banners
         self.stub_banner = BannerBox(
-            "Upstream AppArmor 4.x <b>flags=(unconfined)</b> stub: names the binary and grants userns, "
-            "but ignores deny rules until switched to <b>Complain</b> or <b>Enforce</b>.",
+            tr(
+                "Upstream AppArmor 4.x <b>flags=(unconfined)</b> stub: names the binary and grants userns, "
+                "but ignores deny rules until switched to <b>Complain</b> or <b>Enforce</b>."
+            ),
             variant="blue",
         )
         self.stub_banner.setVisible(False)
@@ -163,7 +166,7 @@ class AppArmorProfileEditor(QWidget):
 
         # Complain -> Enforce Promotion Advisor Banner
         self.promo_banner = BannerBox("", variant="green")
-        self.promo_btn = QPushButton("Promote to Enforce (Block && Log)…")
+        self.promo_btn = QPushButton(tr("Promote to Enforce (Block && Log)…"))
         self.promo_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.promo_btn.clicked.connect(self._promote_to_enforce)
         self.promo_banner.add_action_widget(self.promo_btn)
@@ -172,11 +175,13 @@ class AppArmorProfileEditor(QWidget):
 
         # Interactive Denial / Complaint Log Tuner Panel (shown only when journal events exist)
         self.log_tuner_panel = PanelBox(
-            "Observed Denials & Complaints (journalctl — Last 7 Days)",
-            "Select an observed access below to append an allow rule into /etc/apparmor.d/local/<profile>",
+            tr("Observed Denials & Complaints (journalctl — Last 7 Days)"),
+            tr("Select an observed access below to append an allow rule into /etc/apparmor.d/local/<profile>"),
         )
         self.log_table = QTableWidget(0, 4)
-        self.log_table.setHorizontalHeaderLabels(["Event", "Count", "Suggested local/ Rule", "Operation / Note"])
+        self.log_table.setHorizontalHeaderLabels(
+            [tr("Event"), tr("Count"), tr("Suggested local/ Rule"), tr("Operation / Note")]
+        )
         self.log_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.log_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.log_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -194,7 +199,7 @@ class AppArmorProfileEditor(QWidget):
         self.log_tuner_hint = QLabel("")
         self.log_tuner_hint.setStyleSheet("color: palette(placeholder-text);")
         lt_row.addWidget(self.log_tuner_hint, stretch=1)
-        self.allow_log_btn = QPushButton("+ Allow Selected Rule in local/")
+        self.allow_log_btn = QPushButton(tr("+ Allow Selected Rule in local/"))
         self.allow_log_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 4px 12px; }")
         self.allow_log_btn.clicked.connect(self._allow_selected_log_suggestion)
         lt_row.addWidget(self.allow_log_btn)
@@ -204,12 +209,10 @@ class AppArmorProfileEditor(QWidget):
 
         # Clear, multi-option Missing Include Guidance Box
         self.missing_panel = PanelBox(
-            "⚠ Missing Shared AppArmor Include Files",
-            "Why this profile cannot compile right now & what each option does",
+            tr("⚠ Missing Shared AppArmor Include Files"),
+            tr("Why this profile cannot compile right now & what each option does"),
         )
-        dark = is_dark_mode()
-        warn_border = "#f59e0b" if dark else "#d97706"
-        warn_bg = "rgba(245, 158, 11, 0.10)" if dark else "rgba(254, 243, 199, 0.75)"
+        warn_bg, warn_border = theme.tone("amber")
         self.missing_panel.setStyleSheet(
             f"QFrame#BlockerPanelBox {{ background-color: {warn_bg}; "
             f"border: 1px solid {warn_border}; border-radius: 7px; }}"
@@ -222,26 +225,30 @@ class AppArmorProfileEditor(QWidget):
         fix_btn_row = QHBoxLayout()
         fix_btn_row.setSpacing(8)
 
-        self.install_aa_d_btn = QPushButton("Install apparmor.d Package from Repo…")
+        self.install_aa_d_btn = QPushButton(tr("Install apparmor.d Package from Repo…"))
         self.install_aa_d_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.install_aa_d_btn.setToolTip(
-            "Queues 'pacman -S --needed apparmor.d' to restore missing apparmor.d-base abstractions "
-            "without overwriting this profile file."
+            tr(
+                "Queues 'pacman -S --needed apparmor.d' to restore missing apparmor.d-base abstractions "
+                "without overwriting this profile file."
+            )
         )
         self.install_aa_d_btn.clicked.connect(self._stage_install_apparmor_d)
         fix_btn_row.addWidget(self.install_aa_d_btn)
 
-        self.disable_orphan_btn = QPushButton("Disable Orphaned Profile…")
+        self.disable_orphan_btn = QPushButton(tr("Disable Orphaned Profile…"))
         self.disable_orphan_btn.setToolTip(
-            "Keeps this file untouched on disk and symlinks /etc/apparmor.d/disable/<name> so AppArmor skips it."
+            tr("Keeps this file untouched on disk and symlinks /etc/apparmor.d/disable/<name> so AppArmor skips it.")
         )
         self.disable_orphan_btn.clicked.connect(self._stage_disable_orphaned)
         fix_btn_row.addWidget(self.disable_orphan_btn)
 
-        self.custom_tpl_btn = QPushButton("Overwrite with Custom Blocker Template…")
+        self.custom_tpl_btn = QPushButton(tr("Overwrite with Custom Blocker Template…"))
         self.custom_tpl_btn.setToolTip(
-            "Replaces this file with a basic desktop baseline template written by Blocker "
-            "(original file is backed up in /etc/apparmor.d/.blocker-backups/)."
+            tr(
+                "Replaces this file with a basic desktop baseline template written by Blocker "
+                "(original file is backed up in /etc/apparmor.d/.blocker-backups/)."
+            )
         )
         self.custom_tpl_btn.clicked.connect(self._confirm_replace_with_blocker_template)
         fix_btn_row.addWidget(self.custom_tpl_btn)
@@ -252,7 +259,7 @@ class AppArmorProfileEditor(QWidget):
         self.vbox.addWidget(self.missing_panel)
 
         # Segmented Mode Selector Panel
-        mode_panel = PanelBox("Enforcement State", "Kernel MAC mode in /etc/apparmor.d/")
+        mode_panel = PanelBox(tr("Enforcement State"), tr("Kernel MAC mode in /etc/apparmor.d/"))
         mode_row = QHBoxLayout()
         mode_row.setSpacing(6)
         self.mode_group = QButtonGroup(self)
@@ -260,13 +267,11 @@ class AppArmorProfileEditor(QWidget):
         self._mode_buttons: dict[AppArmorMode, QPushButton] = {}
         mode_specs = [
             (AppArmorMode.ENFORCE, "Enforce (Block)"),
-            (AppArmorMode.COMPLAIN, "Complain (Audit Only)"),
-            (AppArmorMode.UNCONFINED, "Unconfined Stub"),
+            (AppArmorMode.COMPLAIN, "Complain (Log Only)"),
+            (AppArmorMode.UNCONFINED, "Allow All (Stub)"),
             (AppArmorMode.DISABLED, "Disabled"),
         ]
-        mode_bg = "rgba(59, 130, 246, 0.20)" if dark else "rgba(37, 99, 235, 0.14)"
-        mode_fg = "#93c5fd" if dark else "#1d4ed8"
-        mode_bd = "rgba(255, 255, 255, 0.14)" if dark else "rgba(0, 0, 0, 0.16)"
+        mode_bg, mode_fg, mode_bd = theme.accent_soft(), theme.accent_text(), theme.hairline()
         mode_btn_css = (
             f"QPushButton {{ padding: 6px 14px; border-radius: 5px; border: 1px solid {mode_bd}; }}"
             f"QPushButton:checked {{ background-color: {mode_bg}; color: {mode_fg}; border: 1px solid {mode_fg}; }}"
@@ -282,8 +287,8 @@ class AppArmorProfileEditor(QWidget):
         mode_row.addStretch(1)
         mode_panel.body_layout.addLayout(mode_row)
         self.ck_audit_denials = CheckItem(
-            "Log blocked attempts to kernel journal (audit deny)",
-            "Prefixes Blocker deny rules with 'audit deny' so blocks appear in journalctl & History",
+            tr("Log blocked attempts to kernel journal (audit deny)"),
+            tr("Prefixes Blocker deny rules with 'audit deny' so blocks appear in journalctl & History"),
             checked=True,
             on_change=self._refresh_live_preview,
         )
@@ -294,26 +299,30 @@ class AppArmorProfileEditor(QWidget):
         matrix = QGridLayout()
         matrix.setSpacing(10)
 
-        net_panel = PanelBox("Network & Session Bus", "Written to /etc/apparmor.d/local/<profile>")
-        self.ck_deny_ipv4 = CheckItem("Deny IPv4 sockets", "deny network inet,", on_change=self._refresh_live_preview)
-        self.ck_deny_ipv6 = CheckItem("Deny IPv6 sockets", "deny network inet6,", on_change=self._refresh_live_preview)
+        net_panel = PanelBox(tr("Network & Session Bus"), tr("Written to /etc/apparmor.d/local/<profile>"))
+        self.ck_deny_ipv4 = CheckItem(
+            tr("Deny IPv4 sockets"), tr("deny network inet,"), on_change=self._refresh_live_preview
+        )
+        self.ck_deny_ipv6 = CheckItem(
+            tr("Deny IPv6 sockets"), tr("deny network inet6,"), on_change=self._refresh_live_preview
+        )
         self.ck_deny_raw = CheckItem(
-            "Deny raw packet sockets", "deny network raw,", on_change=self._refresh_live_preview
+            tr("Deny raw packet sockets"), tr("deny network raw,"), on_change=self._refresh_live_preview
         )
         self.ck_allow_inet = CheckItem(
-            "Allow TCP/UDP inet", "network inet/inet6 stream & dgram", on_change=self._refresh_live_preview
+            tr("Allow TCP/UDP inet"), tr("network inet/inet6 stream & dgram"), on_change=self._refresh_live_preview
         )
         self.ck_allow_wayland = CheckItem(
-            "Allow Wayland socket", "include <abstractions/wayland>", on_change=self._refresh_live_preview
+            tr("Allow Wayland socket"), tr("include <abstractions/wayland>"), on_change=self._refresh_live_preview
         )
         self.ck_deny_x11 = CheckItem(
-            "Deny X11 / XWayland", "deny /tmp/.X11-unix/* rw,", on_change=self._refresh_live_preview
+            tr("Deny X11 / XWayland"), tr("deny /tmp/.X11-unix/* rw,"), on_change=self._refresh_live_preview
         )
         self.ck_allow_x11 = CheckItem(
-            "Allow X11 socket", "include <abstractions/X>", on_change=self._refresh_live_preview
+            tr("Allow X11 socket"), tr("include <abstractions/X>"), on_change=self._refresh_live_preview
         )
         self.ck_allow_dbus = CheckItem(
-            "Allow Session D-Bus", "include <abstractions/dbus-session>", on_change=self._refresh_live_preview
+            tr("Allow Session D-Bus"), tr("include <abstractions/dbus-session>"), on_change=self._refresh_live_preview
         )
         for w in (
             self.ck_deny_ipv4,
@@ -329,37 +338,45 @@ class AppArmorProfileEditor(QWidget):
         net_panel.body_layout.addStretch(1)
         matrix.addWidget(net_panel, 0, 0)
 
-        hw_panel = PanelBox("Hardware, Audio, Camera & Secrets", "Note: AppArmor 'deny' rules always take precedence")
+        hw_panel = PanelBox(
+            tr("Hardware, Audio, Camera & Secrets"), tr("Note: AppArmor 'deny' rules always take precedence")
+        )
         self.ck_deny_ssh = CheckItem(
-            "Block SSH, GPG & Cloud Keys",
-            "Denies ~/.ssh, ~/.gnupg, ~/.aws, ~/.kube",
+            tr("Block SSH, GPG & Cloud Keys"),
+            tr("Denies ~/.ssh, ~/.gnupg, ~/.aws, ~/.kube"),
             on_change=self._refresh_live_preview,
         )
         self.ck_private_strict = CheckItem(
-            "Strict Private Files Abstraction",
-            "include <abstractions/private-files-strict>",
+            tr("Strict Private Files Abstraction"),
+            tr("include <abstractions/private-files-strict>"),
             on_change=self._refresh_live_preview,
         )
         self.ck_allow_gpu = CheckItem(
-            "Allow 3D GPU (DRI/Mesa/Vulkan)", "dri-common, mesa, opengl, vulkan", on_change=self._refresh_live_preview
+            tr("Allow 3D GPU (DRI/Mesa/Vulkan)"),
+            tr("dri-common, mesa, opengl, vulkan"),
+            on_change=self._refresh_live_preview,
         )
         self.ck_deny_audio = CheckItem(
-            "Deny Audio & Microphone", "Denies /dev/snd/**, PipeWire & Pulse", on_change=self._refresh_live_preview
+            tr("Deny Audio & Microphone"),
+            tr("Denies /dev/snd/**, PipeWire & Pulse"),
+            on_change=self._refresh_live_preview,
         )
         self.ck_allow_audio = CheckItem(
-            "Allow Audio & PipeWire", "include <abstractions/audio> + sockets", on_change=self._refresh_live_preview
+            tr("Allow Audio & PipeWire"),
+            tr("include <abstractions/audio> + sockets"),
+            on_change=self._refresh_live_preview,
         )
         self.ck_deny_camera = CheckItem(
-            "Deny Camera (/dev/video*)", "deny /dev/video* rwlkm,", on_change=self._refresh_live_preview
+            tr("Deny Camera (/dev/video*)"), tr("deny /dev/video* rwlkm,"), on_change=self._refresh_live_preview
         )
         self.ck_allow_camera = CheckItem(
-            "Allow Camera", "include <abstractions/video>", on_change=self._refresh_live_preview
+            tr("Allow Camera"), tr("include <abstractions/video>"), on_change=self._refresh_live_preview
         )
         self.ck_deny_usb = CheckItem(
-            "Deny Raw USB (/dev/bus/usb)", "deny /dev/bus/usb/** rwlkm,", on_change=self._refresh_live_preview
+            tr("Deny Raw USB (/dev/bus/usb)"), tr("deny /dev/bus/usb/** rwlkm,"), on_change=self._refresh_live_preview
         )
         self.ck_allow_usb = CheckItem(
-            "Allow Raw USB", "include <abstractions/devices-usb>", on_change=self._refresh_live_preview
+            tr("Allow Raw USB"), tr("include <abstractions/devices-usb>"), on_change=self._refresh_live_preview
         )
         for w in (
             self.ck_deny_ssh,
@@ -376,16 +393,16 @@ class AppArmorProfileEditor(QWidget):
         hw_panel.body_layout.addStretch(1)
         matrix.addWidget(hw_panel, 0, 1)
 
-        xdg_panel = PanelBox("User Home Directory Overrides", "Per-folder local rules under @{HOME}/")
+        xdg_panel = PanelBox(tr("User Home Directory Overrides"), tr("Per-folder local rules under @{HOME}/"))
         xdg_grid = QGridLayout()
         xdg_grid.setSpacing(6)
         self.xdg_combos: dict[str, QComboBox] = {}
         for idx, folder in enumerate(("Downloads", "Documents", "Pictures", "Music", "Videos", "Desktop")):
             cb = QComboBox()
-            cb.addItem("Default", "default")
-            cb.addItem("Read/Write", "allow_rw")
-            cb.addItem("Read-Only", "allow_ro")
-            cb.addItem("Deny", "deny")
+            cb.addItem(tr("Default"), "default")
+            cb.addItem(tr("Read/Write"), "allow_rw")
+            cb.addItem(tr("Read-Only"), "allow_ro")
+            cb.addItem(tr("Deny"), "deny")
             cb.currentIndexChanged.connect(self._refresh_live_preview)
             self.xdg_combos[folder] = cb
             r, c = divmod(idx, 2)
@@ -394,20 +411,20 @@ class AppArmorProfileEditor(QWidget):
         xdg_panel.body_layout.addLayout(xdg_grid)
         matrix.addWidget(xdg_panel, 1, 0)
 
-        cp_panel = PanelBox("Custom Path Glob Rules", "e.g. @{HOME}/Projects/** or /mnt/games/**")
+        cp_panel = PanelBox(tr("Custom Path Glob Rules"), tr("e.g. @{HOME}/Projects/** or /mnt/games/**"))
         add_row = QHBoxLayout()
         self.cpath_edit = QLineEdit()
-        self.cpath_edit.setPlaceholderText("@{HOME}/Projects/**")
+        self.cpath_edit.setPlaceholderText(tr("@{HOME}/Projects/**"))
         add_row.addWidget(self.cpath_edit, stretch=1)
         self.cpath_acc = QComboBox()
-        self.cpath_acc.addItem("rwk", "rwk")
+        self.cpath_acc.addItem(tr("rwk"), "rwk")
         self.cpath_acc.addItem("r", "r")
-        self.cpath_acc.addItem("deny", "deny")
+        self.cpath_acc.addItem(tr("deny"), "deny")
         add_row.addWidget(self.cpath_acc)
-        add_btn = QPushButton("+ Add")
+        add_btn = QPushButton(tr("+ Add"))
         add_btn.clicked.connect(self._add_custom_path)
         add_row.addWidget(add_btn)
-        rm_btn = QPushButton("Remove")
+        rm_btn = QPushButton(tr("Remove"))
         rm_btn.clicked.connect(self._remove_custom_path)
         add_row.addWidget(rm_btn)
         cp_panel.body_layout.addLayout(add_row)
@@ -431,7 +448,7 @@ class AppArmorProfileEditor(QWidget):
         self.local_preview.setReadOnly(True)
         self.local_preview.setFont(mono)
         self.local_preview.setMinimumHeight(135)
-        inspector_tabs.addTab(self.local_preview, "Staged Local Override (/etc/apparmor.d/local/)")
+        inspector_tabs.addTab(self.local_preview, tr("Staged Local Override (/etc/apparmor.d/local/)"))
 
         extra_box = QWidget()
         extra_l = QVBoxLayout(extra_box)
@@ -439,22 +456,22 @@ class AppArmorProfileEditor(QWidget):
         self.extra_raw_edit = QPlainTextEdit()
         self.extra_raw_edit.setFont(mono)
         self.extra_raw_edit.setPlaceholderText(
-            "Optional raw AppArmor rules, e.g.:\n  deny ptrace,\n  owner @{HOME}/.custom/** rw,"
+            tr("Optional raw AppArmor rules, e.g.:\n  deny ptrace,\n  owner @{HOME}/.custom/** rw,")
         )
         self.extra_raw_edit.setMaximumHeight(135)
         self.extra_raw_edit.textChanged.connect(self._refresh_live_preview)
         extra_l.addWidget(self.extra_raw_edit)
-        inspector_tabs.addTab(extra_box, "Custom Raw Statements")
+        inspector_tabs.addTab(extra_box, tr("Custom Raw Statements"))
 
         self.raw_profile_view = QPlainTextEdit()
         self.raw_profile_view.setReadOnly(True)
         self.raw_profile_view.setFont(mono)
-        inspector_tabs.addTab(self.raw_profile_view, "Base Profile Source")
+        inspector_tabs.addTab(self.raw_profile_view, tr("Base Profile Source"))
 
         self.summary_view = QPlainTextEdit()
         self.summary_view.setReadOnly(True)
         self.summary_view.setFont(mono)
-        inspector_tabs.addTab(self.summary_view, "Parsed Capabilities && Rules")
+        inspector_tabs.addTab(self.summary_view, tr("Parsed Capabilities && Rules"))
 
         self.vbox.addWidget(inspector_tabs)
 
@@ -486,7 +503,7 @@ class AppArmorProfileEditor(QWidget):
 
         if self._profile is None:
             self.setEnabled(False)
-            self.title_lbl.setText("No AppArmor profile selected")
+            self.title_lbl.setText(tr("No AppArmor profile selected"))
             self.log_tuner_panel.setVisible(False)
             self._updating = False
             return
@@ -502,13 +519,13 @@ class AppArmorProfileEditor(QWidget):
         self.origin_badge.setToolTip(orig_tip)
 
         if p.is_healthy:
-            self.health_badge.set_badge("Includes OK", "green")
+            self.health_badge.set_badge(tr("Includes OK"), "green")
             self.missing_panel.setVisible(False)
         else:
             miss = ", ".join(p.missing_includes[:4])
             if len(p.missing_includes) > 4:
                 miss += f" (+{len(p.missing_includes) - 4} more)"
-            self.health_badge.set_badge("Missing Include", "amber")
+            self.health_badge.set_badge(tr("Missing Include"), "amber")
 
             if p.needs_apparmor_d_base:
                 explain = (
@@ -550,17 +567,22 @@ class AppArmorProfileEditor(QWidget):
             )
             if assessment.ready:
                 self.promo_banner.set_variant("green")
-                self.promo_banner.set_text(f"<b>✓ Ready to Enforce:</b> {assessment.summary}")
+                self.promo_banner.set_text(
+                    tr("<b>✓ Ready to Enforce:</b> {summary}").format(summary=assessment.summary)
+                )
                 self.promo_btn.setVisible(True)
             elif assessment.complaint_count == 0:
                 self.promo_banner.set_variant("blue")
-                self.promo_banner.set_text(f"<b>Complain Soak Check:</b> {assessment.summary}")
+                self.promo_banner.set_text(
+                    tr("<b>Complain Soak Check:</b> {summary}").format(summary=assessment.summary)
+                )
                 self.promo_btn.setVisible(False)
             else:
                 sample_txt = "<br>".join(f"<code>{s}</code>" for s in assessment.samples[:3])
                 self.promo_banner.set_variant("amber")
                 self.promo_banner.set_text(
-                    f"<b>Complain Activity:</b> {assessment.summary}" + (f"<br>{sample_txt}" if sample_txt else "")
+                    tr("<b>Complain Activity:</b> {summary}").format(summary=assessment.summary)
+                    + (tr("<br>{sample_txt}").format(sample_txt=sample_txt) if sample_txt else "")
                 )
                 self.promo_btn.setVisible(False)
             self.promo_banner.setVisible(True)
@@ -570,9 +592,11 @@ class AppArmorProfileEditor(QWidget):
         self._populate_log_tuner(p)
         att_display = p.attachment or "(transition profile)"
         self.meta_lbl.setText(
-            f"<b>Profile:</b> <code>{p.file_path}</code> &nbsp;·&nbsp; "
-            f"<b>Attachment:</b> <code>{att_display}</code> &nbsp;·&nbsp; "
-            f"<b>Local:</b> <code>/etc/apparmor.d/{p.local_include}</code>"
+            tr(
+                "<b>Profile:</b> <code>{file_path}</code> &nbsp;·&nbsp; <b>Attachment:</b> "
+                "<code>{att_display}</code> &nbsp;·&nbsp; <b>Local:</b> "
+                "<code>/etc/apparmor.d/{local_include}</code>"
+            ).format(file_path=p.file_path, att_display=att_display, local_include=p.local_include)
         )
 
         self._selected_mode = p.mode
@@ -658,8 +682,10 @@ class AppArmorProfileEditor(QWidget):
 
         self.log_table.selectRow(0)
         self.log_tuner_hint.setText(
-            f"{len(items)} distinct suggestion(s) — click '+ Allow Selected Rule in local/' "
-            "then Validate & Review Diff."
+            tr(
+                "{n_items} distinct suggestion(s) — click '+ Allow Selected Rule in local/' then Validate & "
+                "Review Diff."
+            ).format(n_items=len(items))
         )
         self.log_tuner_panel.setVisible(True)
 
@@ -671,8 +697,10 @@ class AppArmorProfileEditor(QWidget):
         if sug.sensitive_warning:
             ans = QMessageBox.question(
                 self,
-                "Sensitive Rule Warning",
-                f"{sug.sensitive_warning}\n\nAppend '{sug.suggested_rule}' to local/ override anyway?",
+                tr("Sensitive Rule Warning"),
+                tr("{sensitive_warning}\n\nAppend '{suggested_rule}' to local/ override anyway?").format(
+                    sensitive_warning=sug.sensitive_warning, suggested_rule=sug.suggested_rule
+                ),
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return
@@ -767,15 +795,17 @@ class AppArmorProfileEditor(QWidget):
         p = self._profile
         ans = QMessageBox.question(
             self,
-            "Overwrite with Custom Blocker Template?",
-            f"This will replace '{p.file_path}' (currently from {p.origin.value}) with a basic "
-            "desktop profile generated by Blocker in Complain mode.\n\n"
-            "What Blocker's custom template allows by default:\n"
-            "• Standard libraries, fonts, Wayland, X11, GPU (DRI/Mesa/Vulkan), Audio, Session D-Bus\n"
-            "• Standard TCP/UDP networking and read/write under @{HOME}/\n"
-            "• Includes /etc/apparmor.d/local/<profile> so any Deny switches you set take effect\n\n"
-            "The original file (including its copyright & GPLv2 license header) will be preserved at the top, "
-            "backed up to /etc/apparmor.d/.blocker-backups/, and stored in Blocker's rollback history. Continue?",
+            tr("Overwrite with Custom Blocker Template?"),
+            tr(
+                "This will replace '{file_path}' (currently from {value}) with a basic desktop profile "
+                "generated by Blocker in Complain mode.\n\nWhat Blocker's custom template allows by "
+                "default:\n• Standard libraries, fonts, Wayland, X11, GPU (DRI/Mesa/Vulkan), Audio, Session "
+                "D-Bus\n• Standard TCP/UDP networking and read/write under @{{HOME}}/\n• Includes "
+                "/etc/apparmor.d/local/<profile> so any Deny switches you set take effect\n\nThe original "
+                "file (including its copyright & GPLv2 license header) will be preserved at the top, backed "
+                "up to /etc/apparmor.d/.blocker-backups/, and stored in Blocker's rollback history. "
+                "Continue?"
+            ).format(file_path=p.file_path, value=p.origin.value),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if ans != QMessageBox.StandardButton.Yes:
@@ -797,7 +827,7 @@ class AppArmorProfileEditor(QWidget):
         orig_txt, orig_var, orig_tip = badge_for_origin(p.origin)
         self.origin_badge.set_badge(orig_txt, orig_var)
         self.origin_badge.setToolTip(orig_tip)
-        self.health_badge.set_badge("Template Ready (Unstaged)", "teal")
+        self.health_badge.set_badge(tr("Template Ready (Unstaged)"), "teal")
         self._set_mode(AppArmorMode.COMPLAIN)
         self._stage_changes()
 
@@ -830,8 +860,8 @@ class AppArmorProfileEditor(QWidget):
             if not valid:
                 QMessageBox.critical(
                     self,
-                    "AppArmor Syntax Validation Failed",
-                    f"apparmor_parser reported an error in the staged policy:\n\n{err}",
+                    tr("AppArmor Syntax Validation Failed"),
+                    tr("apparmor_parser reported an error in the staged policy:\n\n{err}").format(err=err),
                 )
                 return
 
@@ -998,7 +1028,7 @@ class AppArmorProfileEditor(QWidget):
             )
 
         if not staged_any:
-            QMessageBox.information(self, "No Changes", "Profile settings match the current files on disk.")
+            QMessageBox.information(self, tr("No Changes"), tr("Profile settings match the current files on disk."))
             return
 
         self.stagedChanged.emit()

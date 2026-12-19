@@ -18,6 +18,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPaintEvent,
+    QPalette,
     QPen,
     QRadialGradient,
     QResizeEvent,
@@ -39,30 +40,16 @@ from blocker.backends.flow_graph import (
     FlowRemoteNode,
     build_flow_graph,
 )
+from blocker.i18n import tr
 from blocker.models import AppArmorProfile, DesktopApp
-from blocker.ui.widgets import is_dark_mode
+from blocker.ui import theme
+from blocker.ui.theme import is_dark as is_dark_mode
 
-_PALETTE_DARK: dict[str, str] = {
-    "cyan": "#06b6d4",
-    "teal": "#14b8a6",
-    "emerald": "#10b981",
-    "blue": "#3b82f6",
-    "purple": "#a855f7",
-    "amber": "#f59e0b",
-    "green": "#22c55e",
-    "gray": "#94a3b8",
-}
 
-_PALETTE_LIGHT: dict[str, str] = {
-    "cyan": "#0891b2",
-    "teal": "#0d9488",
-    "emerald": "#059669",
-    "blue": "#2563eb",
-    "purple": "#7e22ce",
-    "amber": "#d97706",
-    "green": "#16a34a",
-    "gray": "#64748b",
-}
+def _faint(color: QColor, alpha: int) -> QColor:
+    c = QColor(color)
+    c.setAlpha(alpha)
+    return c
 
 
 @dataclass
@@ -424,8 +411,8 @@ class _FlowCanvasSurface(QWidget):
         self.update()
 
     def _color(self, variant: str, dark: bool) -> QColor:
-        pal = _PALETTE_DARK if dark else _PALETTE_LIGHT
-        return QColor(pal.get(variant, pal["cyan"]))
+        _ = dark  # theme.viz follows the current palette itself
+        return theme.viz(variant if variant in theme.VIZ else "cyan")
 
     def _get_icon(self, icon_name: str) -> QIcon:
         if icon_name not in self._icon_cache:
@@ -461,11 +448,12 @@ class _FlowCanvasSurface(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        bg = QColor("#0b1120") if dark else QColor("#f8fafc")
+        bg = theme.role(QPalette.ColorRole.Base)
         p.fillRect(self.rect(), bg)
 
         # Subtle dot grid
-        grid_col = QColor(255, 255, 255, 18) if dark else QColor(15, 23, 42, 22)
+        grid_col = QColor(theme.text())
+        grid_col.setAlpha(22)
         p.setPen(QPen(grid_col, 1.5))
         step = max(18, int(28 * self._zoom))
         ox = int(self._pan.x()) % step
@@ -478,7 +466,7 @@ class _FlowCanvasSurface(QWidget):
             f = p.font()
             f.setPointSize(f.pointSize() + 1)
             p.setFont(f)
-            p.setPen(QColor("#94a3b8") if dark else QColor("#64748b"))
+            p.setPen(QColor(theme.muted()))
             p.drawText(
                 self.rect(),
                 Qt.AlignmentFlag.AlignCenter,
@@ -493,8 +481,10 @@ class _FlowCanvasSurface(QWidget):
         p.scale(self._zoom, self._zoom)
 
         # 1. Host Boundary Group Box
-        hb_bg = QColor(30, 41, 59, 110) if dark else QColor(226, 232, 240, 150)
-        hb_bd = QColor(148, 163, 184, 70) if dark else QColor(100, 116, 139, 90)
+        hb_bg = QColor(theme.text())
+        hb_bg.setAlpha(14)
+        hb_bd = QColor(theme.text())
+        hb_bd.setAlpha(70)
         p.setBrush(QBrush(hb_bg))
         p.setPen(QPen(hb_bd, 1.2, Qt.PenStyle.DashLine))
         p.drawRoundedRect(self._host_box, 12.0, 12.0)
@@ -503,7 +493,7 @@ class _FlowCanvasSurface(QWidget):
         hdr_font.setWeight(QFont.Weight.Bold)
         hdr_font.setPointSize(9)
         p.setFont(hdr_font)
-        p.setPen(QColor("#cbd5e1") if dark else QColor("#334155"))
+        p.setPen(theme.text())
         p.drawText(
             QRectF(self._host_box.left() + 14.0, self._host_box.top() + 8.0, self._host_box.width() - 20.0, 22.0),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -588,7 +578,7 @@ class _FlowCanvasSurface(QWidget):
             eff_head = 1.0 - pkt.t if pkt.reverse else pkt.t
             hp = _bezier_point(p0, p1, p2, p3, eff_head)
             grad = QRadialGradient(hp, pkt.radius * 2.6)
-            core = QColor("#ffffff") if dark else col.lighter(135)
+            core = col.lighter(190) if dark else col.lighter(135)
             halo = QColor(col)
             halo.setAlpha(180)
             zero = QColor(col)
@@ -642,10 +632,10 @@ class _FlowCanvasSurface(QWidget):
         dimmed: bool,
     ) -> None:
         accent = self._color(node.confinement_variant, dark)
-        card_bg = QColor("#1e293b") if dark else QColor("#ffffff")
+        card_bg = QColor(theme.role(QPalette.ColorRole.Window))
         if dimmed:
             card_bg.setAlpha(120)
-        bd = QColor(accent if (selected or hovered) else ("#334155" if dark else "#cbd5e1"))
+        bd = QColor(accent) if (selected or hovered) else _faint(theme.text(), 60)
         if dimmed:
             bd.setAlpha(90)
 
@@ -672,7 +662,7 @@ class _FlowCanvasSurface(QWidget):
         title_f.setWeight(QFont.Weight.DemiBold)
         title_f.setPointSize(9)
         p.setFont(title_f)
-        txt_col = QColor("#f8fafc") if dark else QColor("#0f172a")
+        txt_col = QColor(theme.text())
         if dimmed:
             txt_col.setAlpha(120)
         p.setPen(txt_col)
@@ -703,7 +693,7 @@ class _FlowCanvasSurface(QWidget):
         sub_f = QFont(p.font())
         sub_f.setPointSize(8)
         p.setFont(sub_f)
-        sub_col = QColor("#94a3b8") if dark else QColor("#64748b")
+        sub_col = QColor(theme.muted())
         if dimmed:
             sub_col.setAlpha(110)
         p.setPen(sub_col)
@@ -741,10 +731,10 @@ class _FlowCanvasSurface(QWidget):
         dimmed: bool,
     ) -> None:
         accent = self._color(node.variant, dark)
-        card_bg = QColor("#172033") if dark else QColor("#ffffff")
+        card_bg = QColor(theme.role(QPalette.ColorRole.Window))
         if dimmed:
             card_bg.setAlpha(105)
-        bd = QColor(accent if hovered else ("#334155" if dark else "#cbd5e1"))
+        bd = QColor(accent) if hovered else _faint(theme.text(), 60)
         if dimmed:
             bd.setAlpha(80)
 
@@ -772,7 +762,7 @@ class _FlowCanvasSurface(QWidget):
         title_f.setWeight(QFont.Weight.DemiBold)
         title_f.setPointSize(9)
         p.setFont(title_f)
-        txt_col = QColor("#f1f5f9") if dark else QColor("#0f172a")
+        txt_col = QColor(theme.text())
         if dimmed:
             txt_col.setAlpha(110)
         p.setPen(txt_col)
@@ -789,7 +779,7 @@ class _FlowCanvasSurface(QWidget):
         sub_f = QFont(p.font())
         sub_f.setPointSize(8)
         p.setFont(sub_f)
-        sub_col = QColor("#94a3b8") if dark else QColor("#64748b")
+        sub_col = QColor(theme.muted())
         if dimmed:
             sub_col.setAlpha(100)
         p.setPen(sub_col)
@@ -823,24 +813,30 @@ class FlowMapWidget(QWidget):
         bar = QHBoxLayout()
         bar.setSpacing(12)
         legend = QLabel(
-            "<b>Legend:</b> &nbsp;"
-            "<span style='color:#06b6d4;'>●</span> Confined WAN &nbsp;·&nbsp; "
-            "<span style='color:#f59e0b;'>●</span> Unconfined WAN &nbsp;·&nbsp; "
-            "<span style='color:#14b8a6;'>●</span> LAN Peer &nbsp;·&nbsp; "
-            "<span style='color:#10b981;'>●</span> Listening Port"
+            tr(
+                "<b>Legend:</b> &nbsp;<span style='color:{viz};'>●</span> Protected WAN &nbsp;·&nbsp; <span "
+                "style='color:{viz2};'>●</span> Unprotected WAN &nbsp;·&nbsp; <span "
+                "style='color:{viz3};'>●</span> LAN Peer &nbsp;·&nbsp; <span style='color:{viz4};'>●</span> "
+                "Listening Port"
+            ).format(
+                viz=theme.viz("cyan").name(),
+                viz2=theme.viz("amber").name(),
+                viz3=theme.viz("teal").name(),
+                viz4=theme.viz("emerald").name(),
+            )
         )
         bar.addWidget(legend)
         bar.addStretch(1)
 
-        hint = QLabel("Drag to pan · Wheel to zoom · Click app to focus · Double-click to open")
+        hint = QLabel(tr("Drag to pan · Wheel to zoom · Click app to focus · Double-click to open"))
         hint.setStyleSheet("color: palette(placeholder-text);")
         bar.addWidget(hint)
 
-        self.pause_ck = QCheckBox("Pause FX")
+        self.pause_ck = QCheckBox(tr("Pause FX"))
         self.pause_ck.toggled.connect(lambda checked: self.canvas.set_paused(checked))
         bar.addWidget(self.pause_ck)
 
-        fit_btn = QPushButton("⊡ Fit View")
+        fit_btn = QPushButton(tr("⊡ Fit View"))
         fit_btn.clicked.connect(lambda: self.canvas.fit_view())
         bar.addWidget(fit_btn)
         vbox.addLayout(bar)

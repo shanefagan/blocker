@@ -268,6 +268,23 @@ def build_inverse_privileged_actions(actions: list[PrivilegedAction]) -> list[tu
                     )
                 )
 
+        elif act.kind == "firewalld_cmd":
+            from blocker.backends.firewalld import describe_argv, inverse_firewalld_argv
+
+            inv_argv = inverse_firewalld_argv(act.argv)
+            before_txt = " ".join(shlex.quote(x) for x in inv_argv)
+            after_txt = " ".join(shlex.quote(x) for x in act.argv)
+            if inv_argv:
+                inv_actions.append(
+                    dataclasses.asdict(
+                        PrivilegedAction(
+                            kind="firewalld_cmd",
+                            description=f"Undo: {describe_argv(act.argv)}",
+                            argv=inv_argv,
+                        )
+                    )
+                )
+
         elif act.kind == "pacman_install":
             after_txt = " ".join(shlex.quote(x) for x in act.argv)
 
@@ -427,6 +444,9 @@ class HistoryDB:
             if act.kind in ("ufw_cmd", "service_cmd") and "ufw" in " ".join(act.argv):
                 layers.add("ufw")
                 subjects.append("ufw")
+            elif act.kind == "firewalld_cmd":
+                layers.add("firewalld")
+                subjects.append(act.argv[2].removeprefix("--zone=") if len(act.argv) > 2 else "firewalld")
             else:
                 layers.add("apparmor")
                 if act.target_path:

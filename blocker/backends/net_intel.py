@@ -548,6 +548,131 @@ def _inspect_wrapper_script(path: Path) -> tuple[list[str], bool]:
     return [], uses_electron
 
 
+@dataclass
+class _Traffic:
+    tx: int = 0
+    rx: int = 0
+    tx_rate: float = 0.0
+    rx_rate: float = 0.0
+
+    @property
+    def any(self) -> bool:
+        return (self.tx + self.rx) > 0
+
+
+def _ebpf_traffic(
+    app: DesktopApp, ebpf_traffic: dict[str, EbpfExeTraffic] | None, wrappers: list[str], signals: list[str]
+) -> _Traffic:
+    """1. Live eBPF session traffic (when the optional monitor runs)."""
+    t = _Traffic()
+    if not ebpf_traffic:
+        return t
+    candidates = list(match_exe_keys(app.binary_path, app.binary_name, ebpf_traffic, wrapper_targets=wrappers))
+    # Short-lived helpers and wrapper-launched apps: attribute by systemd app scope as well
+    candidates += [k for k, et in ebpf_traffic.items() if k not in candidates and unit_matches_app(et.unit, app.app_id)]
+    for candidate in candidates:
+        et = ebpf_traffic[candidate]
+        t.tx += et.tx_bytes
+        t.rx += et.rx_bytes
+        t.tx_rate += et.tx_rate_bps
+        t.rx_rate += et.rx_rate_bps
+    if t.any:
+        rate_str = ""
+        if (t.tx_rate + t.rx_rate) >= 16.0:
+            rate_str = f" (↑ {format_bytes(t.tx_rate)}/s · ↓ {format_bytes(t.rx_rate)}/s)"
+        signals.append(f"eBPF live: ↑ {format_bytes(t.tx)} · ↓ {format_bytes(t.rx)}{rate_str}")
+    return t
+
+
+def _live_sockets(app: DesktopApp, live_sockets: dict[str, LiveExeSockets], wrappers: list[str], signals: list[str]):
+    """2. Open sockets in /proc/net: (active count, listening ports, remote ports, endpoints)."""
+    active, listening, remote = 0, set(), set()
+    endpoints: list[LiveSocketEndpoint] = []
+    for candidate in match_exe_keys(app.binary_path, app.binary_name, live_sockets, wrapper_targets=wrappers):
+        ls = live_sockets[candidate]
+        active += ls.active_count
+        listening.update(ls.listening_ports)
+        remote.update(ls.remote_ports)
+        endpoints.extend(ls.endpoints)
+    if active > 0:
+        rports = ", ".join(f":{pt}" for pt in sorted(remote)[:4])
+        signals.append(f"Live sockets: {active} active" + (f" ({rports})" if rports else ""))
+    if listening:
+        signals.append(f"Listening ports: {', '.join(f':{pt}' for pt in sorted(listening)[:5])}")
+    return active, listening, remote, endpoints
+
+
+def _observed_before(
+    app: DesktopApp, history: dict[str, dict], wrappers: list[str], quiet_now: bool, signals: list[str]
+) -> bool:
+    """3. Socket or eBPF activity recorded on this machine before."""
+    keys = match_exe_keys(app.binary_path, app.binary_name, history, wrapper_targets=wrappers)
+    if not keys:
+        return False
+    entry = history[keys[0]]
+    if quiet_now:
+        ports = entry.get("ports", []) if isinstance(entry, dict) else []
+        via = "eBPF/sockets" if (isinstance(entry, dict) and entry.get("ebpf")) else "sockets"
+        pt_str = f" ({', '.join(f':{p}' for p in ports[:4])})" if ports else ""
+        signals.append(f"Observed previously via {via}{pt_str}")
+    return True
+
+
+def _linked_net_libs(
+    app: DesktopApp, bin_real: str, elf_cache: dict[str, tuple[list[str], bool]], signals: list[str]
+) -> list[str]:
+    """4. Network libraries the binary links (or a wrapper script's runtime)."""
+    linked: list[str] = []
+    if bin_real and Path(bin_real).is_file():
+        if bin_real not in elf_cache:
+            bp = Path(bin_real)
+            libs = read_elf_needed_libs(bp)
+            elec = False
+            if not libs:
+                libs, elec = _inspect_wrapper_script(bp)
+            elf_cache[bin_real] = (libs, elec)
+        raw_libs, uses_electron = elf_cache[bin_real]
+        linked = [lib for lib in raw_libs if any(lib.startswith(pref) for pref in NETWORK_SHARED_LIB_PREFIXES)]
+        if linked:
+            signals.append(f"Links network libs: {', '.join(linked[:3])}{'…' if len(linked) > 3 else ''}")
+        if uses_electron:
+            signals.append("Electron / Chromium runtime")
+    if app.binary_name.lower() in KNOWN_NET_RUNTIMES and not linked:
+        signals.append(f"Networked runtime ({app.binary_name})")
+    return linked
+
+
+def _metadata_hints(app: DesktopApp, signals: list[str]) -> bool:
+    """5 and 6. Desktop categories, URL handlers and UFW presets that imply network use."""
+    net_cats = [c for c in app.categories if c in NETWORK_DESKTOP_CATEGORIES]
+    if net_cats:
+        signals.append(f"Desktop category: {', '.join(net_cats[:2])}")
+    schemes = [
+        m.split("/", 1)[1] for m in app.mime_types if any(m.startswith(s) for s in NETWORK_URL_SCHEMES) and "/" in m
+    ]
+    if schemes:
+        signals.append(f"Handles network URIs: {', '.join(schemes[:3])}")
+    if app.matched_ufw_presets:
+        signals.append(f"UFW port preset: {', '.join(app.matched_ufw_presets[:2])}")
+    return bool(net_cats or schemes or app.matched_ufw_presets)
+
+
+def _apparmor_blocks_network(app: DesktopApp, profiles_by_file: dict[str, AppArmorProfile], signals: list[str]) -> bool:
+    """6. Whether an enforced profile denies all IP networking; notes profiles that declare network rules."""
+    blocks = False
+    for fname in app.matched_apparmor:
+        prof = profiles_by_file.get(fname)
+        if prof is None:
+            continue
+        ov = prof.managed_overrides
+        if prof.mode == AppArmorMode.ENFORCE and ov.deny_network_ipv4 and ov.deny_network_ipv6:
+            blocks = True
+        if any(not r.startswith("deny") for r in prof.network_rules) or "nameservice" in prof.abstractions:
+            signals.append(f"AppArmor '{prof.filename}' declares network rules")
+            break
+    return blocks
+
+
 def analyze_app_network(
     app: DesktopApp,
     profiles_by_file: dict[str, AppArmorProfile],
@@ -558,135 +683,28 @@ def analyze_app_network(
 ) -> AppNetworkReport:
     """Combine live eBPF traffic, /proc/net sockets, ELF linkage, AppArmor, UFW, and metadata."""
     signals: list[str] = []
-    linked_net: list[str] = []
-    active_sockets = 0
-    listening_ports: set[int] = set()
-    remote_ports: set[int] = set()
-    live_endpoints: list[LiveSocketEndpoint] = []
-    observed_hit = False
-    ebpf_tx = ebpf_rx = 0
-    ebpf_tx_rate = ebpf_rx_rate = 0.0
-
     bin_real = ""
     if app.binary_path:
         p = Path(app.binary_path)
         bin_real = str(p.resolve()) if p.exists() else app.binary_path
-    wrapper_targets = resolve_wrapper_targets(app.binary_path)
+    wrappers = resolve_wrapper_targets(app.binary_path)
 
-    # 1. Live eBPF session traffic (if optional eBPF monitor is enabled)
-    if ebpf_traffic:
-        candidates = list(
-            match_exe_keys(app.binary_path, app.binary_name, ebpf_traffic, wrapper_targets=wrapper_targets)
-        )
-        # Short-lived helpers and wrapper-launched apps: attribute by systemd app scope as well
-        candidates += [
-            k for k, et in ebpf_traffic.items() if k not in candidates and unit_matches_app(et.unit, app.app_id)
-        ]
-        for candidate in candidates:
-            et = ebpf_traffic[candidate]
-            ebpf_tx += et.tx_bytes
-            ebpf_rx += et.rx_bytes
-            ebpf_tx_rate += et.tx_rate_bps
-            ebpf_rx_rate += et.rx_rate_bps
-        if (ebpf_tx + ebpf_rx) > 0:
-            rate_str = ""
-            if (ebpf_tx_rate + ebpf_rx_rate) >= 16.0:
-                rate_str = f" (↑ {format_bytes(ebpf_tx_rate)}/s · ↓ {format_bytes(ebpf_rx_rate)}/s)"
-            signals.append(f"eBPF live: ↑ {format_bytes(ebpf_tx)} · ↓ {format_bytes(ebpf_rx)}{rate_str}")
+    traffic = _ebpf_traffic(app, ebpf_traffic, wrappers, signals)
+    active, listening, remote, endpoints = _live_sockets(app, live_sockets, wrappers, signals)
+    quiet_now = active == 0 and not listening and not traffic.any
+    observed = _observed_before(app, observed_history, wrappers, quiet_now, signals)
+    linked_net = _linked_net_libs(app, bin_real, elf_cache, signals)
+    hinted = _metadata_hints(app, signals)
+    aa_blocks = _apparmor_blocks_network(app, profiles_by_file, signals)
 
-    # 2. Live open sockets in /proc/net
-    for candidate in match_exe_keys(app.binary_path, app.binary_name, live_sockets, wrapper_targets=wrapper_targets):
-        ls = live_sockets[candidate]
-        active_sockets += ls.active_count
-        listening_ports.update(ls.listening_ports)
-        remote_ports.update(ls.remote_ports)
-        live_endpoints.extend(ls.endpoints)
-
-    if active_sockets > 0:
-        rports = ", ".join(f":{pt}" for pt in sorted(remote_ports)[:4])
-        signals.append(f"Live sockets: {active_sockets} active" + (f" ({rports})" if rports else ""))
-    if listening_ports:
-        lports = ", ".join(f":{pt}" for pt in sorted(listening_ports)[:5])
-        signals.append(f"Listening ports: {lports}")
-
-    # 3. Historical socket/eBPF observation on this machine
-    hist_keys = match_exe_keys(app.binary_path, app.binary_name, observed_history, wrapper_targets=wrapper_targets)
-    if hist_keys:
-        observed_hit = True
-        hist_entry = observed_history[hist_keys[0]]
-        if active_sockets == 0 and not listening_ports and (ebpf_tx + ebpf_rx) == 0:
-            hist_ports = hist_entry.get("ports", []) if isinstance(hist_entry, dict) else []
-            via = "eBPF/sockets" if (isinstance(hist_entry, dict) and hist_entry.get("ebpf")) else "sockets"
-            pt_str = f" ({', '.join(f':{p}' for p in hist_ports[:4])})" if hist_ports else ""
-            signals.append(f"Observed previously via {via}{pt_str}")
-
-    # 4. ELF dynamic library linkage & wrapper inspection
-    if bin_real and Path(bin_real).is_file():
-        if bin_real not in elf_cache:
-            bp = Path(bin_real)
-            libs = read_elf_needed_libs(bp)
-            elec = False
-            if not libs:
-                libs, elec = _inspect_wrapper_script(bp)
-            elf_cache[bin_real] = (libs, elec)
-        raw_libs, uses_electron = elf_cache[bin_real]
-        for lib in raw_libs:
-            if any(lib.startswith(pref) for pref in NETWORK_SHARED_LIB_PREFIXES):
-                linked_net.append(lib)
-        if linked_net:
-            short = ", ".join(linked_net[:3]) + ("…" if len(linked_net) > 3 else "")
-            signals.append(f"Links network libs: {short}")
-        if uses_electron:
-            signals.append("Electron / Chromium runtime")
-
-    if app.binary_name.lower() in KNOWN_NET_RUNTIMES and not linked_net:
-        signals.append(f"Networked runtime ({app.binary_name})")
-
-    # 5. Desktop categories & URL scheme MIME handlers
-    net_cats = [c for c in app.categories if c in NETWORK_DESKTOP_CATEGORIES]
-    if net_cats:
-        signals.append(f"Desktop category: {', '.join(net_cats[:2])}")
-
-    schemes = [
-        m.split("/", 1)[1] for m in app.mime_types if any(m.startswith(s) for s in NETWORK_URL_SCHEMES) and "/" in m
-    ]
-    if schemes:
-        signals.append(f"Handles network URIs: {', '.join(schemes[:3])}")
-
-    # 6. UFW preset & AppArmor profile network rules
-    if app.matched_ufw_presets:
-        signals.append(f"UFW port preset: {', '.join(app.matched_ufw_presets[:2])}")
-
-    aa_blocks_net = False
-    for fname in app.matched_apparmor:
-        prof = profiles_by_file.get(fname)
-        if prof is None:
-            continue
-        if prof.mode == AppArmorMode.ENFORCE and (
-            prof.managed_overrides.deny_network_ipv4 and prof.managed_overrides.deny_network_ipv6
-        ):
-            aa_blocks_net = True
-        if any(not r.startswith("deny") for r in prof.network_rules) or "nameservice" in prof.abstractions:
-            signals.append(f"AppArmor '{prof.filename}' declares network rules")
-            break
-
-    bwrap_blocks_net = (app.is_bwrap_overridden or app.has_saved_bwrap) and not app.bwrap_shares_net
-    is_blocked = aa_blocks_net or bwrap_blocks_net
-    if bwrap_blocks_net:
+    bwrap_blocks = (app.is_bwrap_overridden or app.has_saved_bwrap) and not app.bwrap_shares_net
+    if bwrap_blocks:
         signals.insert(0, "Blocked via bwrap (--unshare-net)")
-    if aa_blocks_net:
+    if aa_blocks:
         signals.insert(0, "Blocked via AppArmor (deny network)")
-
-    is_live = active_sockets > 0 or bool(listening_ports) or (ebpf_tx + ebpf_rx) > 0
-    uses_network = (
-        is_live
-        or observed_hit
-        or bool(linked_net)
-        or bool(net_cats)
-        or bool(schemes)
-        or bool(app.matched_ufw_presets)
-        or (app.binary_name.lower() in KNOWN_NET_RUNTIMES)
-    )
+    is_blocked = aa_blocks or bwrap_blocks
+    is_live = not quiet_now
+    uses_network = is_live or observed or bool(linked_net) or hinted or app.binary_name.lower() in KNOWN_NET_RUNTIMES
 
     if is_blocked:
         exposure = NetExposure.BLOCKED
@@ -701,15 +719,15 @@ def analyze_app_network(
         exposure=exposure,
         uses_network=uses_network,
         is_blocked=is_blocked,
-        active_sockets=active_sockets,
-        listening_ports=sorted(listening_ports),
-        remote_ports=sorted(remote_ports),
-        live_endpoints=live_endpoints,
+        active_sockets=active,
+        listening_ports=sorted(listening),
+        remote_ports=sorted(remote),
+        live_endpoints=endpoints,
         linked_net_libs=linked_net,
         signals=signals,
-        ebpf_tx_bytes=ebpf_tx,
-        ebpf_rx_bytes=ebpf_rx,
-        ebpf_tx_rate=ebpf_tx_rate,
-        ebpf_rx_rate=ebpf_rx_rate,
-        observed_before=observed_hit,
+        ebpf_tx_bytes=traffic.tx,
+        ebpf_rx_bytes=traffic.rx,
+        ebpf_tx_rate=traffic.tx_rate,
+        ebpf_rx_rate=traffic.rx_rate,
+        observed_before=observed,
     )

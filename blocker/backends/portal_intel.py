@@ -1,12 +1,15 @@
-"""XDG Desktop Portal permission store inspector & revoker via session D-Bus (`busctl`)."""
+"""XDG Desktop Portal permission store: what apps were granted, and revoking it.
+
+Talks to the store over one session-bus connection with jeepney (pure Python, no Qt, so the
+CLI can use it too), instead of spawning a busctl process per call. Every call has a timeout,
+and callers run it off the GUI thread.
+"""
 
 from __future__ import annotations
 
-import contextlib
-import json
-import shutil
-import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 PORTAL_DEST = "org.freedesktop.impl.portal.PermissionStore"
 PORTAL_PATH = "/org/freedesktop/impl/portal/PermissionStore"
@@ -53,74 +56,77 @@ class PortalGrant:
         return self.table_label
 
 
-def parse_busctl_list_json(raw_json: str) -> list[str]:
-    """Parse `busctl --user --json=short call ... List s <table>` output."""
-    with contextlib.suppress(json.JSONDecodeError, KeyError, IndexError, TypeError):
-        obj = json.loads(raw_json)
-        data = obj.get("data", [])
-        if data and isinstance(data[0], list):
-            return [str(x) for x in data[0] if x]
-    return []
+class PortalStoreUnavailable(Exception):
+    """No session bus, jeepney missing, or the permission store did not answer."""
 
 
-def parse_busctl_lookup_json(raw_json: str) -> dict[str, list[str]]:
-    """Parse `busctl --user --json=short call ... Lookup ss <table> <id>` output."""
-    with contextlib.suppress(json.JSONDecodeError, KeyError, IndexError, TypeError):
-        obj = json.loads(raw_json)
-        data = obj.get("data", [])
-        if data and isinstance(data[0], dict):
-            return {
-                str(app_k): [str(v) for v in vals]
-                for app_k, vals in data[0].items()
-                if app_k and isinstance(vals, list)
-            }
-    return {}
+class PermissionStore:
+    """The portal permission store over one session-bus connection (use as a context manager)."""
+
+    def __init__(self, timeout: float = 2.0) -> None:
+        self.timeout = timeout
+        self._conn: Any = None
+
+    def __enter__(self) -> PermissionStore:
+        try:
+            from jeepney.io.blocking import open_dbus_connection
+
+            self._conn = open_dbus_connection(bus="SESSION")
+        except ImportError as exc:
+            raise PortalStoreUnavailable("python jeepney is not installed") from exc
+        except (OSError, KeyError, ValueError, TimeoutError) as exc:
+            raise PortalStoreUnavailable(f"no session bus ({exc})") from exc
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+    def _call(self, method: str, signature: str, *args: str) -> tuple:
+        from jeepney import DBusAddress, new_method_call
+        from jeepney.wrappers import unwrap_msg
+
+        addr = DBusAddress(PORTAL_PATH, bus_name=PORTAL_DEST, interface=PORTAL_IFACE)
+        reply = self._conn.send_and_get_reply(new_method_call(addr, method, signature, args), timeout=self.timeout)
+        return unwrap_msg(reply)  # raises jeepney.wrappers.DBusErrorResponse for D-Bus errors
+
+    def list_ids(self, table: str) -> list[str]:
+        return [str(x) for x in self._call("List", "s", table)[0] if x]
+
+    def lookup(self, table: str, resource_id: str) -> dict[str, list[str]]:
+        perms = self._call("Lookup", "ss", table, resource_id)[0]
+        return {str(app): [str(v) for v in vals] for app, vals in perms.items() if app}
+
+    def delete(self, table: str, resource_id: str, app_id: str) -> None:
+        self._call("DeletePermission", "sss", table, resource_id, app_id)
 
 
-def scan_all_portal_grants() -> list[PortalGrant]:
-    """Query XDG PermissionStore across standard tables without blocking on inactive sessions."""
-    busctl = shutil.which("busctl")
-    if not busctl:
-        return []
+def _dbus_error() -> type[Exception]:
+    try:
+        from jeepney.wrappers import DBusErrorResponse
+    except ImportError:  # pragma: no cover - jeepney missing means the store never opens
+        return PortalStoreUnavailable
+    return DBusErrorResponse
 
+
+def scan_all_portal_grants(store: Callable[[], PermissionStore] = PermissionStore) -> list[PortalGrant]:
+    """Every grant in the standard portal tables; [] when the store is unreachable (never blocks long)."""
     grants: list[PortalGrant] = []
-    for table, label, sensitive in PORTAL_TABLES:
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            res_list = subprocess.run(
-                [busctl, "--user", "--json=short", "call", PORTAL_DEST, PORTAL_PATH, PORTAL_IFACE, "List", "s", table],
-                capture_output=True,
-                text=True,
-                timeout=2,
-                check=False,
-            )
-            if res_list.returncode != 0:
-                continue
-            ids = parse_busctl_list_json(res_list.stdout)
-            for rid in ids[:40]:
-                res_lu = subprocess.run(
-                    [
-                        busctl,
-                        "--user",
-                        "--json=short",
-                        "call",
-                        PORTAL_DEST,
-                        PORTAL_PATH,
-                        PORTAL_IFACE,
-                        "Lookup",
-                        "ss",
-                        table,
-                        rid,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=2,
-                    check=False,
-                )
-                if res_lu.returncode != 0:
-                    continue
-                app_map = parse_busctl_lookup_json(res_lu.stdout)
-                for app_key, perms in app_map.items():
-                    grants.append(
+    dbus_error = _dbus_error()
+    try:
+        with store() as ps:
+            for table, label, sensitive in PORTAL_TABLES:
+                try:
+                    ids = ps.list_ids(table)
+                except dbus_error:
+                    continue  # a table this store does not have
+                for rid in ids[:40]:
+                    try:
+                        app_map = ps.lookup(table, rid)
+                    except dbus_error:
+                        continue
+                    grants.extend(
                         PortalGrant(
                             table=table,
                             table_label=label,
@@ -129,7 +135,10 @@ def scan_all_portal_grants() -> list[PortalGrant]:
                             permissions=perms,
                             sensitive=sensitive,
                         )
+                        for app_key, perms in app_map.items()
                     )
+    except (PortalStoreUnavailable, OSError, TimeoutError):
+        pass  # no session bus, or the store stopped answering: show what was read so far
     return grants
 
 
@@ -157,36 +166,23 @@ def match_portal_grants_for_app(
     return matched
 
 
-def revoke_portal_grant(table: str, resource_id: str, app_id: str) -> tuple[bool, str]:
-    """Delete a persisted XDG Desktop Portal permission entry via session D-Bus."""
-    busctl = shutil.which("busctl")
-    if not busctl:
-        return False, "busctl not found on system."
+def revoke_portal_grant(
+    table: str, resource_id: str, app_id: str, store: Callable[[], PermissionStore] = PermissionStore
+) -> tuple[bool, str]:
+    """Delete a saved portal permission, so the app has to ask again."""
     if not table or not resource_id or not app_id:
         return False, "Invalid portal permission identifier."
     try:
-        res = subprocess.run(
-            [
-                busctl,
-                "--user",
-                "call",
-                PORTAL_DEST,
-                PORTAL_PATH,
-                PORTAL_IFACE,
-                "DeletePermission",
-                "sss",
-                table,
-                resource_id,
-                app_id,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=4,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return False, str(exc)
-
-    if res.returncode == 0:
-        return True, f"Revoked '{table}' ({resource_id}) portal permission for {app_id}."
-    return False, res.stderr.strip() or f"DeletePermission exited with {res.returncode}"
+        with store() as ps:
+            ps.delete(table, resource_id, app_id)
+    except PortalStoreUnavailable as exc:
+        return False, f"The portal permission store is not reachable: {exc}."
+    except TimeoutError:
+        return False, "The portal permission store did not answer in time."
+    except OSError as exc:
+        return False, f"Lost the connection to the session bus: {exc}."
+    except _dbus_error() as exc:
+        name = getattr(exc, "name", "") or "error"
+        detail = " ".join(str(d) for d in getattr(exc, "data", ()) if d)
+        return False, f"The portal permission store refused ({name}){': ' + detail if detail else ''}."
+    return True, f"Revoked '{table}' ({resource_id}) portal permission for {app_id}."

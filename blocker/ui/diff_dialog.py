@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QCloseEvent, QColor, QFont, QSyntaxHighlighter, QTextCharFormat
+from PySide6.QtGui import QCloseEvent, QFont, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -23,8 +23,10 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.polkit import ChangeQueue, collect_batch_warnings
+from blocker.i18n import tr
 from blocker.models import PrivilegedAction
-from blocker.ui.widgets import failure_details, is_dark_mode, warn_with_details
+from blocker.ui import theme
+from blocker.ui.widgets import failure_details, warn_with_details
 
 
 class PkexecApplyWorker(QThread):
@@ -52,20 +54,19 @@ class DiffHighlighter(QSyntaxHighlighter):
 
     def __init__(self, document) -> None:
         super().__init__(document)
-        dark = is_dark_mode()
 
         self.fmt_header = QTextCharFormat()
-        self.fmt_header.setForeground(QColor("#60a5fa" if dark else "#1d4ed8"))
+        self.fmt_header.setForeground(theme.tone_color("blue"))
         self.fmt_header.setFontWeight(QFont.Weight.Bold)
 
         self.fmt_add = QTextCharFormat()
-        self.fmt_add.setForeground(QColor("#4ade80" if dark else "#15803d"))
+        self.fmt_add.setForeground(theme.tone_color("green"))
 
         self.fmt_del = QTextCharFormat()
-        self.fmt_del.setForeground(QColor("#f87171" if dark else "#b91c1c"))
+        self.fmt_del.setForeground(theme.tone_color("red"))
 
         self.fmt_hunk = QTextCharFormat()
-        self.fmt_hunk.setForeground(QColor("#c084fc" if dark else "#7e22ce"))
+        self.fmt_hunk.setForeground(theme.tone_color("purple"))
 
     def highlightBlock(self, text: str) -> None:
         if text.startswith("==="):
@@ -86,7 +87,7 @@ class ReviewChangesDialog(QDialog):
         self.queue = queue
         self.applied = False
         self._worker: PkexecApplyWorker | None = None
-        self.setWindowTitle("Review Pending Security Policy Changes")
+        self.setWindowTitle(tr("Review Pending Security Policy Changes"))
         self.resize(920, 620)
 
         root = QVBoxLayout(self)
@@ -94,22 +95,21 @@ class ReviewChangesDialog(QDialog):
         root.setSpacing(12)
 
         intro = QLabel(
-            "Review every file diff and system command below. Applying executes a single "
-            "atomic Polkit (<b>pkexec</b>) transaction and backs up modified files to "
-            "<code>/etc/apparmor.d/.blocker-backups/</code>."
+            tr(
+                "Review every file diff and system command below. Applying executes a single "
+                "atomic Polkit (<b>pkexec</b>) transaction and backs up modified files to "
+                "<code>/etc/apparmor.d/.blocker-backups/</code>."
+            )
         )
         intro.setWordWrap(True)
         root.addWidget(intro)
 
-        dark = is_dark_mode()
-        w_bg = "#3b2e11" if dark else "#fef3c7"
-        w_fg = "#fde68a" if dark else "#92400e"
-        w_bd = "#b45309" if dark else "#d97706"
+        w_bg, w_fg = theme.tone("amber")
         self.warn_lbl = QLabel("")
         self.warn_lbl.setWordWrap(True)
         self.warn_lbl.setStyleSheet(
             f"QLabel {{ background-color: {w_bg}; color: {w_fg}; "
-            f"border: 1px solid {w_bd}; border-radius: 6px; padding: 8px 10px; }}"
+            f"border: 1px solid {w_fg}; border-radius: 6px; padding: 8px 10px; }}"
         )
         self.warn_lbl.setVisible(False)
         root.addWidget(self.warn_lbl)
@@ -121,13 +121,13 @@ class ReviewChangesDialog(QDialog):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(6)
 
-        left_lbl = QLabel("<b>Queued Actions</b>")
+        left_lbl = QLabel(tr("<b>Queued Actions</b>"))
         left_layout.addWidget(left_lbl)
 
         self.action_list = QListWidget(left_box)
         left_layout.addWidget(self.action_list, stretch=1)
 
-        self.remove_btn = QPushButton("Remove Selected Action")
+        self.remove_btn = QPushButton(tr("Remove Selected Action"))
         self.remove_btn.clicked.connect(self._remove_selected)
         left_layout.addWidget(self.remove_btn)
 
@@ -136,7 +136,7 @@ class ReviewChangesDialog(QDialog):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(6)
 
-        right_lbl = QLabel("<b>Unified Diff & Command Preview</b>")
+        right_lbl = QLabel(tr("<b>Unified Diff & Command Preview</b>"))
         right_layout.addWidget(right_lbl)
 
         self.diff_edit = QPlainTextEdit(right_box)
@@ -170,21 +170,21 @@ class ReviewChangesDialog(QDialog):
         root.addWidget(self.progress_box)
 
         btn_row = QHBoxLayout()
-        self.export_btn = QPushButton("Export Shell Script…")
+        self.export_btn = QPushButton(tr("Export Shell Script…"))
         self.export_btn.clicked.connect(self._export_script)
         btn_row.addWidget(self.export_btn)
 
-        self.clear_btn = QPushButton("Discard All")
+        self.clear_btn = QPushButton(tr("Discard All"))
         self.clear_btn.clicked.connect(self._discard_all)
         btn_row.addWidget(self.clear_btn)
 
         btn_row.addStretch(1)
 
-        self.close_btn = QPushButton("Keep Staged for Later")
+        self.close_btn = QPushButton(tr("Keep Staged for Later"))
         self.close_btn.clicked.connect(self.reject)
         btn_row.addWidget(self.close_btn)
 
-        self.apply_btn = QPushButton("Authenticate && Apply (pkexec)")
+        self.apply_btn = QPushButton(tr("Authenticate && Apply (pkexec)"))
         self.apply_btn.setDefault(True)
         self.apply_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 7px 16px; }")
         self.apply_btn.clicked.connect(self._apply_now)
@@ -216,10 +216,10 @@ class ReviewChangesDialog(QDialog):
         self.close_btn.setEnabled(not busy)
         self.progress_box.setVisible(busy)
         if busy:
-            self.apply_btn.setText("Applying via Polkit…")
+            self.apply_btn.setText(tr("Applying via Polkit…"))
             self.progress_lbl.setText(status_text)
         else:
-            self.apply_btn.setText("Authenticate && Apply (pkexec)")
+            self.apply_btn.setText(tr("Authenticate && Apply (pkexec)"))
             self.progress_lbl.setText("")
 
     def _refresh(self) -> None:
@@ -232,9 +232,11 @@ class ReviewChangesDialog(QDialog):
         if batch_warnings:
             bullets = "<br>".join(f"• {w}" for w in batch_warnings)
             self.warn_lbl.setText(
-                f"<b>⚠ Impact &amp; Risk Notice:</b><br>{bullets}<br>"
-                "<i>Tip: every applied change is stored in History &amp; Rollback "
-                "(or undo from a terminal with <code>blocker --revert-last</code>).</i>"
+                tr(
+                    "<b>⚠ Impact &amp; Risk Notice:</b><br>{bullets}<br><i>Tip: every applied change is stored "
+                    "in History &amp; Rollback (or undo from a terminal with <code>blocker "
+                    "--revert-last</code>).</i>"
+                ).format(bullets=bullets)
             )
             self.warn_lbl.setVisible(True)
         else:
@@ -257,8 +259,8 @@ class ReviewChangesDialog(QDialog):
             return
         ans = QMessageBox.question(
             self,
-            "Discard Pending Changes",
-            "Discard all staged AppArmor and UFW changes?",
+            tr("Discard Pending Changes"),
+            tr("Discard all staged AppArmor and UFW changes?"),
         )
         if ans == QMessageBox.StandardButton.Yes:
             self.queue.clear()
@@ -267,14 +269,14 @@ class ReviewChangesDialog(QDialog):
     def _export_script(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Export Shell Script",
+            tr("Export Shell Script"),
             str(Path.home() / "blocker-changes.sh"),
             "Shell Scripts (*.sh)",
         )
         if not path:
             return
         Path(path).write_text(self.queue.export_shell_script(), encoding="utf-8")
-        QMessageBox.information(self, "Exported", f"Saved standalone shell script to:\n{path}")
+        QMessageBox.information(self, tr("Exported"), tr("Saved standalone shell script to:\n{path}").format(path=path))
 
     def _apply_now(self) -> None:
         if self._is_busy() or len(self.queue) == 0:
@@ -309,11 +311,11 @@ class ReviewChangesDialog(QDialog):
             detail_lines = [f"✓ {r['description']}" for r in results]
             QMessageBox.information(
                 self,
-                "Changes Applied",
+                tr("Changes Applied"),
                 msg + ("\n\n" + "\n".join(detail_lines) if detail_lines else ""),
             )
             self.accept()
         else:
             self._set_busy(False)
-            warn_with_details(self, "Apply Failed or Cancelled", msg, failure_details(results))
+            warn_with_details(self, tr("Apply Failed or Cancelled"), msg, failure_details(results))
             self._refresh()

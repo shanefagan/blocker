@@ -24,6 +24,16 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   include <abstractions/wayland>
   include <abstractions/X>
   include <abstractions/dbus-session>
+  include <abstractions/dbus-strict>
+
+  # D-Bus calls Blocker makes itself (enforced where the bus daemon mediates AppArmor):
+  # the portal permission store (list and revoke saved grants) and firewalld's read-only methods
+  dbus send bus=session path=/org/freedesktop/impl/portal/PermissionStore
+       interface=org.freedesktop.impl.portal.PermissionStore
+       member={List,Lookup,DeletePermission},
+  dbus send bus=system path=/org/fedoraproject/FirewallD1
+       interface=org.fedoraproject.FirewallD1{,.zone}
+       member={getDefaultZone,getActiveZones,getZoneSettings2,getServices,getPorts,getRichRules,listServices,getServiceSettings2},
 
   # Blocker is strictly offline/local — block and audit all IP & raw packet networking
   # (allow netlink raw for unprivileged `ss -x` Unix-socket Wayland/XWayland inspection)
@@ -144,7 +154,6 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/apparmor_parser ix,
   /usr/bin/aa-enabled ix,
   /usr/bin/aa-install r,
-  /usr/bin/busctl ix,
   /usr/bin/pacman ix,
   /usr/bin/systemctl ix,
   /usr/bin/journalctl ix,

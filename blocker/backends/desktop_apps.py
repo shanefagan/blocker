@@ -258,6 +258,134 @@ def find_desktop_entry(app_id: str) -> DesktopApp | None:
     return None
 
 
+def _desktop_file_index() -> tuple[dict[str, Path], dict[str, Path]]:
+    """(every desktop file by name, the user's own copies by name); earlier XDG_DATA_DIRS win."""
+    desktop_files: dict[str, Path] = {}
+    for sdir in reversed(SYSTEM_APPS_DIRS):
+        if sdir.exists():
+            for p in sorted(sdir.glob("*.desktop")):
+                desktop_files[p.name] = p
+    user_overrides: dict[str, Path] = {}
+    if USER_APPS_DIR.exists():
+        for p in sorted(USER_APPS_DIR.glob("*.desktop")):
+            user_overrides[p.name] = p
+            desktop_files.setdefault(p.name, p)
+    return desktop_files, user_overrides
+
+
+def _read_entry(filename: str, sys_path: Path, active_path: Path, include_nodisplay: bool) -> DesktopApp | None:
+    """A DesktopApp from one launcher, or None for entries Blocker doesn't list (hidden, Flatpak, broken)."""
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cp.read(active_path, encoding="utf-8")
+    except (OSError, configparser.Error):
+        return None
+    if "Desktop Entry" not in cp:
+        return None
+    sec = cp["Desktop Entry"]
+    if sec.get("Type", "Application") != "Application" or sec.get("Hidden", "false").lower() == "true":
+        return None
+    if not include_nodisplay and sec.get("NoDisplay", "false").lower() == "true":
+        return None
+    try_exec = sec.get("TryExec", "").strip()
+    if try_exec and not _is_valid_executable(try_exec):
+        return None
+
+    is_overridden = sec.get("X-Blocker-Bwrap", "false").lower() == "true"
+    orig_exec = sec.get("X-Blocker-Orig-Exec", "").strip()
+    exec_line = orig_exec if (is_overridden and orig_exec) else sec.get("Exec", "").strip()
+    if not exec_line or "flatpak run" in exec_line or "steam://rungameid/" in exec_line:
+        return None
+    app_id = filename.removesuffix(".desktop")
+    bin_path, bin_name = _clean_exec_to_binary(exec_line)
+    if not _is_valid_executable(bin_path):
+        return None
+
+    bwrap_cfg = BWRAP_CONFIG_DIR / f"{app_id.replace('/', '_')}.json"
+    shares_net, unshares_user = _read_saved_bwrap_flags(bwrap_cfg)
+    policy_sandbox, has_policy, shares_net, unshares_user = _policy_view(app_id, bin_name, shares_net, unshares_user)
+    has_saved_bwrap = bwrap_cfg.exists() or has_policy
+    app = DesktopApp(
+        app_id=app_id,
+        desktop_filename=filename,
+        desktop_path=str(sys_path),
+        name=sec.get("Name", app_id).strip(),
+        generic_name=sec.get("GenericName", "").strip(),
+        comment=sec.get("Comment", "").strip(),
+        icon_name=sec.get("Icon", "application-x-executable").strip(),
+        exec_line=exec_line,
+        binary_path=bin_path,
+        binary_name=bin_name,
+        categories=[c.strip() for c in sec.get("Categories", "").split(";") if c.strip()],
+        mime_types=[m.strip() for m in sec.get("MimeType", "").split(";") if m.strip()],
+        terminal=sec.get("Terminal", "false").lower() == "true",
+        is_bwrap_overridden=is_overridden,
+        has_saved_bwrap=has_saved_bwrap,
+        bwrap_shares_net=shares_net,
+        bwrap_unshares_user=unshares_user,
+        policy_sandbox=policy_sandbox,
+    )
+    if is_overridden or has_saved_bwrap:
+        app.launcher_stale = stale_launcher(
+            wrapped=is_overridden,
+            orig_exec=orig_exec,
+            exec_line=exec_line,
+            system_exec=_main_exec(sys_path) if active_path != sys_path else "",
+            saved_exec=_saved_exec_cmd(bwrap_cfg) if has_saved_bwrap else "",
+        )
+    return app
+
+
+def _attach_runtime(app: DesktopApp, running_by_exe: dict, display_sessions: dict) -> None:
+    """Running PIDs and the display protocol the app's windows use."""
+    if not app.binary_path:
+        return
+    targets = resolve_wrapper_targets(app.binary_path)
+    keys = match_exe_keys(app.binary_path, app.binary_name, running_by_exe, wrapper_targets=targets)
+    app.running_pids = [pid for k in keys for pid in running_by_exe[k]]
+    modes = [
+        display_sessions[k]
+        for k in match_exe_keys(app.binary_path, app.binary_name, display_sessions, wrapper_targets=targets)
+    ]
+    app.display_session = next((m for m in ("xwayland", "wayland", "x11") if m in modes), "")
+
+
+def _attach_grants(app: DesktopApp, all_portal_grants: list, all_bg_units: list) -> None:
+    """Saved portal permissions and autostart or background units that belong to the app."""
+    matched_portals = match_portal_grants_for_app(
+        app_id=app.app_id,
+        desktop_filename=app.desktop_filename,
+        binary_name=app.binary_name,
+        all_grants=all_portal_grants,
+    )
+    app.portal_grants = [
+        PortalGrantEntry(
+            table=g.table,
+            table_label=g.display_scope,
+            resource_id=g.resource_id,
+            app_id=g.app_id,
+            permissions=list(g.permissions),
+            sensitive=g.sensitive,
+        )
+        for g in matched_portals
+    ]
+    matched_bg = match_background_units_for_app(
+        app_id=app.app_id, desktop_filename=app.desktop_filename, binary_name=app.binary_name, all_units=all_bg_units
+    )
+    app.background_helpers = [
+        BackgroundHelperEntry(
+            kind=u.kind,
+            name=u.name,
+            source_path=u.source_path,
+            exec_line=u.exec_line,
+            enabled=u.enabled,
+            is_user_owned=u.is_user_owned,
+            bwrap_wrapped=u.bwrap_wrapped,
+        )
+        for u in matched_bg
+    ]
+
+
 def discover_desktop_apps(
     profiles: list[AppArmorProfile],
     ufw_presets: list[UfwAppPreset],
@@ -277,122 +405,22 @@ def discover_desktop_apps(
     all_bg_units = scan_background_units()
     display_sessions = scan_display_sessions_by_exe()
     kmenu_hidden = load_kmenuedit_hidden_desktops()
-
-    desktop_files: dict[str, Path] = {}
-    for sdir in reversed(SYSTEM_APPS_DIRS):  # earlier XDG_DATA_DIRS entries take precedence
-        if sdir.exists():
-            for p in sorted(sdir.glob("*.desktop")):
-                desktop_files[p.name] = p
-
-    user_overrides: dict[str, Path] = {}
-    if USER_APPS_DIR.exists():
-        for p in sorted(USER_APPS_DIR.glob("*.desktop")):
-            user_overrides[p.name] = p
-            if p.name not in desktop_files:
-                desktop_files[p.name] = p
+    desktop_files, user_overrides = _desktop_file_index()
 
     apps: list[DesktopApp] = []
-
     for filename, sys_path in sorted(desktop_files.items(), key=lambda kv: kv[0].lower()):
         if not include_nodisplay and filename in kmenu_hidden:
             continue
-        active_path = user_overrides.get(filename, sys_path)
-        cp = configparser.ConfigParser(interpolation=None, strict=False)
-        try:
-            cp.read(active_path, encoding="utf-8")
-        except (OSError, configparser.Error):
+        app = _read_entry(filename, sys_path, user_overrides.get(filename, sys_path), include_nodisplay)
+        if app is None:
             continue
-
-        if "Desktop Entry" not in cp:
-            continue
-        sec = cp["Desktop Entry"]
-        if sec.get("Type", "Application") != "Application":
-            continue
-        if sec.get("Hidden", "false").lower() == "true":
-            continue
-        if not include_nodisplay and sec.get("NoDisplay", "false").lower() == "true":
-            continue
-
-        try_exec = sec.get("TryExec", "").strip()
-        if try_exec and not _is_valid_executable(try_exec):
-            continue
-
-        is_overridden = sec.get("X-Blocker-Bwrap", "false").lower() == "true"
-        orig_exec = sec.get("X-Blocker-Orig-Exec", "").strip()
-        exec_line = orig_exec if (is_overridden and orig_exec) else sec.get("Exec", "").strip()
-        if not exec_line:
-            continue
-
-        if "flatpak run" in exec_line or "steam://rungameid/" in exec_line:
-            continue
-
-        name = sec.get("Name", filename.removesuffix(".desktop")).strip()
-        app_id = filename.removesuffix(".desktop")
-        bin_path, bin_name = _clean_exec_to_binary(exec_line)
-        if not _is_valid_executable(bin_path):
-            continue
-
-        cats = [c.strip() for c in sec.get("Categories", "").split(";") if c.strip()]
-        mimes = [m.strip() for m in sec.get("MimeType", "").split(";") if m.strip()]
-        bwrap_cfg = BWRAP_CONFIG_DIR / f"{app_id.replace('/', '_')}.json"
-        shares_net, unshares_user = _read_saved_bwrap_flags(bwrap_cfg)
-        policy_sandbox, has_policy, shares_net, unshares_user = _policy_view(
-            app_id, bin_name, shares_net, unshares_user
+        matched_aa = sorted(
+            (p for p in profiles if _profile_matches_app(p, app)),
+            key=lambda p: (not p.is_healthy, not p.is_repo_owned, p.filename),
         )
-        has_saved_bwrap = bwrap_cfg.exists() or has_policy
-
-        app = DesktopApp(
-            app_id=app_id,
-            desktop_filename=filename,
-            desktop_path=str(sys_path),
-            name=name,
-            generic_name=sec.get("GenericName", "").strip(),
-            comment=sec.get("Comment", "").strip(),
-            icon_name=sec.get("Icon", "application-x-executable").strip(),
-            exec_line=exec_line,
-            binary_path=bin_path,
-            binary_name=bin_name,
-            categories=cats,
-            mime_types=mimes,
-            terminal=sec.get("Terminal", "false").lower() == "true",
-            is_bwrap_overridden=is_overridden,
-            has_saved_bwrap=has_saved_bwrap,
-            bwrap_shares_net=shares_net,
-            bwrap_unshares_user=unshares_user,
-            policy_sandbox=policy_sandbox,
-        )
-        if is_overridden or has_saved_bwrap:
-            app.launcher_stale = stale_launcher(
-                wrapped=is_overridden,
-                orig_exec=orig_exec,
-                exec_line=exec_line,
-                system_exec=_main_exec(sys_path) if active_path != sys_path else "",
-                saved_exec=_saved_exec_cmd(bwrap_cfg) if has_saved_bwrap else "",
-            )
-
-        matched_aa = [p for p in profiles if _profile_matches_app(p, app)]
-        matched_aa.sort(key=lambda p: (not p.is_healthy, not p.is_repo_owned, p.filename))
         app.matched_apparmor = [p.filename for p in matched_aa]
         app.matched_ufw_presets = [pr.name for pr in ufw_presets if _preset_matches_app(pr, app)]
-
-        if bin_path:
-            w_targets = resolve_wrapper_targets(bin_path)
-            pids: list[tuple[int, str]] = []
-            for k in match_exe_keys(bin_path, bin_name, running_by_exe, wrapper_targets=w_targets):
-                pids.extend(running_by_exe[k])
-            app.running_pids = pids
-
-            disp_modes = [
-                display_sessions[k]
-                for k in match_exe_keys(bin_path, bin_name, display_sessions, wrapper_targets=w_targets)
-            ]
-            if "xwayland" in disp_modes:
-                app.display_session = "xwayland"
-            elif "wayland" in disp_modes:
-                app.display_session = "wayland"
-            elif "x11" in disp_modes:
-                app.display_session = "x11"
-
+        _attach_runtime(app, running_by_exe, display_sessions)
         app.net_report = analyze_app_network(
             app=app,
             profiles_by_file=profiles_by_file,
@@ -402,46 +430,9 @@ def discover_desktop_apps(
             ebpf_traffic=ebpf_traffic,
         )
         app.priv_report = analyze_app_privilege(
-            app=app,
-            user_ctx=user_ctx,
-            polkit_index=polkit_index,
-            profiles_by_file=profiles_by_file,
+            app=app, user_ctx=user_ctx, polkit_index=polkit_index, profiles_by_file=profiles_by_file
         )
-        matched_portals = match_portal_grants_for_app(
-            app_id=app.app_id,
-            desktop_filename=app.desktop_filename,
-            binary_name=app.binary_name,
-            all_grants=all_portal_grants,
-        )
-        app.portal_grants = [
-            PortalGrantEntry(
-                table=g.table,
-                table_label=g.display_scope,
-                resource_id=g.resource_id,
-                app_id=g.app_id,
-                permissions=list(g.permissions),
-                sensitive=g.sensitive,
-            )
-            for g in matched_portals
-        ]
-        matched_bg = match_background_units_for_app(
-            app_id=app.app_id,
-            desktop_filename=app.desktop_filename,
-            binary_name=app.binary_name,
-            all_units=all_bg_units,
-        )
-        app.background_helpers = [
-            BackgroundHelperEntry(
-                kind=u.kind,
-                name=u.name,
-                source_path=u.source_path,
-                exec_line=u.exec_line,
-                enabled=u.enabled,
-                is_user_owned=u.is_user_owned,
-                bwrap_wrapped=u.bwrap_wrapped,
-            )
-            for u in matched_bg
-        ]
+        _attach_grants(app, all_portal_grants, all_bg_units)
         apps.append(app)
 
     apps.sort(key=lambda a: a.name.lower())

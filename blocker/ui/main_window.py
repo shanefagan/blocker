@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -39,6 +39,7 @@ from blocker.backends.enforce_advisor import (
     update_observed_profile_runs,
 )
 from blocker.backends.firewall import detect_firewall_backend
+from blocker.backends.firewalld import FirewalldState, load_firewalld_state
 from blocker.backends.history_db import ChangeRecord, HistoryDB, read_recent_ufw_blocks
 from blocker.backends.log_tuner import AppArmorLogSuggestion, scan_apparmor_log_suggestions
 from blocker.backends.mac import MacSupport, detect_mac_support
@@ -50,7 +51,9 @@ from blocker.backends.net_intel import (
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.system_posture import SystemPostureReport, collect_system_posture
 from blocker.backends.ufw import load_ufw_state
+from blocker.i18n import tr
 from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwState, format_bytes
+from blocker.ui import theme
 from blocker.ui.app_page import ApplicationsPage
 from blocker.ui.apparmor_page import AppArmorPage
 from blocker.ui.diff_dialog import ReviewChangesDialog
@@ -58,7 +61,6 @@ from blocker.ui.history_page import HistoryPage
 from blocker.ui.posture_page import SystemPosturePage
 from blocker.ui.radar_page import NetworkRadarPage
 from blocker.ui.ufw_page import UfwPage
-from blocker.ui.widgets import is_dark_mode
 
 
 @dataclass
@@ -79,6 +81,7 @@ class _SystemStateSnapshot:
     posture: SystemPostureReport
     aa_d_in_repo: bool
     firewall_backend: str
+    firewalld_state: FirewalldState | None = None
 
 
 class _StateRefreshWorker(QThread):
@@ -123,6 +126,7 @@ class _StateRefreshWorker(QThread):
         posture = collect_system_posture()
         aa_d_in_repo = is_apparmor_d_in_repos() if mac.apparmor else False
         firewall_backend = detect_firewall_backend()
+        firewalld_state = load_firewalld_state() if firewall_backend == "firewalld" else None
 
         self.snapshotReady.emit(
             _SystemStateSnapshot(
@@ -142,6 +146,7 @@ class _StateRefreshWorker(QThread):
                 posture=posture,
                 aa_d_in_repo=aa_d_in_repo,
                 firewall_backend=firewall_backend,
+                firewalld_state=firewalld_state,
             )
         )
 
@@ -181,7 +186,9 @@ class MainWindow(QMainWindow):
     def __init__(self, db: HistoryDB | None = None) -> None:
         super().__init__()
         self._mac = MacSupport(apparmor=True)
-        self.setWindowTitle(f"{APP_NAME} — Application Confinement, Network Radar & Firewall")
+        self.setWindowTitle(
+            tr("{app_name} — Application Confinement, Network Radar & Firewall").format(app_name=APP_NAME)
+        )
         icon_svg = Path(__file__).resolve().parents[1] / "icons" / "blocker.svg"
         if icon_svg.is_file():
             self.setWindowIcon(QIcon(str(icon_svg)))
@@ -219,12 +226,6 @@ class MainWindow(QMainWindow):
         rail = QFrame(central)
         rail.setObjectName("BlockerNavRail")
         rail.setFixedWidth(204)
-        dark = is_dark_mode()
-        rail_bg = "rgba(0, 0, 0, 0.18)" if dark else "rgba(0, 0, 0, 0.045)"
-        rail_border = "rgba(255, 255, 255, 0.09)" if dark else "rgba(0, 0, 0, 0.12)"
-        rail.setStyleSheet(
-            f"QFrame#BlockerNavRail {{ background-color: {rail_bg}; border-right: 1px solid {rail_border}; }}"
-        )
         rl = QVBoxLayout(rail)
         rl.setContentsMargins(10, 14, 10, 12)
         rl.setSpacing(6)
@@ -246,29 +247,21 @@ class MainWindow(QMainWindow):
         brand_row.addStretch(1)
         rl.addLayout(brand_row)
 
-        ver_sub = QLabel(f"v{__version__} · Security Workbench")
+        ver_sub = QLabel(tr("v{version} · Security Workbench").format(version=__version__))
         vf = ver_sub.font()
         vf.setPointSize(max(8, vf.pointSize() - 2))
         ver_sub.setFont(vf)
-        muted = "#8b95a5" if dark else "#5b6472"
-        ver_sub.setStyleSheet(f"color: {muted}; padding-bottom: 8px; background: transparent;")
+        self._ver_sub = ver_sub
         rl.addWidget(ver_sub)
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
-        checked_bg = "rgba(59, 130, 246, 0.22)" if dark else "rgba(37, 99, 235, 0.14)"
-        checked_fg = "#93c5fd" if dark else "#1d4ed8"
-        nav_btn_style = (
-            "QPushButton { text-align: left; padding: 9px 12px; border-radius: 6px; border: 1px solid transparent; }"
-            f"QPushButton:checked {{ font-weight: bold; background-color: {checked_bg}; "
-            f"color: {checked_fg}; border: 1px solid {checked_fg}; }}"
-        )
 
         nav_items = [
             ("Applications", "applications-all", 0),
             ("Network Radar", "network-workgroup", 1),
             ("AppArmor Policies", "security-medium", 2),
-            ("UFW Firewall", "network-firewall", 3),
+            ("Firewall", "network-firewall", 3),
             ("History & Rollback", "edit-undo", 4),
             ("System Posture", "security-high", 5),
         ]
@@ -284,7 +277,6 @@ class MainWindow(QMainWindow):
             btn.setAccessibleName(label)
             if idx == 0:
                 btn.setChecked(True)
-            btn.setStyleSheet(nav_btn_style)
             btn.clicked.connect(lambda _=False, p=idx: self.switch_to_page(p))
             self.nav_group.addButton(btn, idx)
             rl.addWidget(btn)
@@ -297,19 +289,16 @@ class MainWindow(QMainWindow):
 
         telem_frame = QFrame(rail)
         telem_frame.setObjectName("RailTelem")
-        t_bg = "rgba(255, 255, 255, 0.03)" if dark else "rgba(255, 255, 255, 0.6)"
-        telem_frame.setStyleSheet(
-            f"QFrame#RailTelem {{ background-color: {t_bg}; border: 1px solid {rail_border}; border-radius: 6px; }}"
-        )
+        self._telem_frame = telem_frame
         tl = QVBoxLayout(telem_frame)
         tl.setContentsMargins(9, 8, 9, 8)
         tl.setSpacing(3)
 
-        self.rail_lsm_lbl = QLabel("AppArmor: …")
-        self.rail_ufw_lbl = QLabel("UFW: …")
-        self.rail_bwrap_lbl = QLabel("bwrap: …")
-        self.rail_platform_lbl = QLabel("Platform: …")
-        self.rail_ebpf_lbl = QLabel("○ Live Monitor: Idle")
+        self.rail_lsm_lbl = QLabel(tr("AppArmor: …"))
+        self.rail_ufw_lbl = QLabel(tr("UFW: …"))
+        self.rail_bwrap_lbl = QLabel(tr("bwrap: …"))
+        self.rail_platform_lbl = QLabel(tr("Platform: …"))
+        self.rail_ebpf_lbl = QLabel(tr("○ Live Monitor: Idle"))
         for lbl in (
             self.rail_lsm_lbl,
             self.rail_ufw_lbl,
@@ -325,26 +314,28 @@ class MainWindow(QMainWindow):
             tl.addWidget(lbl)
         rl.addWidget(telem_frame)
 
-        self.rail_ebpf_btn = QPushButton("▶ Start eBPF Monitor")
-        self.rail_ebpf_btn.setAccessibleName("Start or stop the live eBPF network monitor")
-        self.rail_ebpf_btn.setToolTip("Optional live per-process network monitor (runs only while Blocker is open)")
+        self.rail_ebpf_btn = QPushButton(tr("▶ Start eBPF Monitor"))
+        self.rail_ebpf_btn.setAccessibleName(tr("Start or stop the live eBPF network monitor"))
+        self.rail_ebpf_btn.setToolTip(tr("Optional live per-process network monitor (runs only while Blocker is open)"))
         self.rail_ebpf_btn.clicked.connect(self.toggle_ebpf_monitor)
         rl.addWidget(self.rail_ebpf_btn)
 
         from blocker.suggestions import mcp_enabled
 
-        self.rail_ai_cb = QCheckBox("AI suggestions (MCP)")
+        self.rail_ai_cb = QCheckBox(tr("AI suggestions (MCP)"))
         self.rail_ai_cb.setToolTip(
-            "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
-            'Its suggestions show up as "✦ AI suggestion" in the Applications list. You review each\n'
-            "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
+            tr(
+                "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
+                'Its suggestions show up as "✦ AI suggestion" in the Applications list. You review each\n'
+                "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
+            )
         )
         self.rail_ai_cb.setChecked(mcp_enabled())
         self.rail_ai_cb.toggled.connect(self._on_ai_toggled)
         rl.addWidget(self.rail_ai_cb)
 
-        self.refresh_btn = QPushButton("↻ Refresh State (F5)")
-        self.refresh_btn.setAccessibleName("Refresh system state")
+        self.refresh_btn = QPushButton(tr("↻ Refresh State (F5)"))
+        self.refresh_btn.setAccessibleName(tr("Refresh system state"))
         self.refresh_btn.clicked.connect(self.reload_system_state)
         rl.addWidget(self.refresh_btn)
 
@@ -361,24 +352,18 @@ class MainWindow(QMainWindow):
 
         self.pending_bar = QFrame(right_col)
         self.pending_bar.setObjectName("PendingBar")
-        p_bg = "#3b2e11" if dark else "#fef3c7"
-        p_fg = "#fde68a" if dark else "#92400e"
-        self.pending_bar.setStyleSheet(
-            f"QFrame#PendingBar {{ background-color: {p_bg}; border-bottom: 1px solid {p_fg}; }}"
-        )
         pb_l = QHBoxLayout(self.pending_bar)
         pb_l.setContentsMargins(14, 7, 14, 7)
         pb_l.setSpacing(10)
 
-        self.pending_lbl = QLabel("0 privileged changes staged")
-        self.pending_lbl.setStyleSheet(f"color: {p_fg}; font-weight: bold; background: transparent;")
+        self.pending_lbl = QLabel(tr("0 privileged changes staged"))
         pb_l.addWidget(self.pending_lbl, stretch=1)
 
-        discard_btn = QPushButton("Discard")
+        discard_btn = QPushButton(tr("Discard"))
         discard_btn.clicked.connect(self.queue.clear)
         pb_l.addWidget(discard_btn)
 
-        review_btn = QPushButton("Review Diff && Apply (pkexec)…")
+        review_btn = QPushButton(tr("Review Diff && Apply (pkexec)…"))
         review_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 14px; }")
         review_btn.clicked.connect(self._open_review_dialog)
         pb_l.addWidget(review_btn)
@@ -413,8 +398,9 @@ class MainWindow(QMainWindow):
         self._apply_mac_support(detect_mac_support())  # before the first snapshot, so nothing flashes
 
         outer_h.addWidget(right_col, stretch=1)
+        self._apply_chrome_style()
 
-        refresh_act = QAction("Refresh", self)
+        refresh_act = QAction(tr("Refresh"), self)
         refresh_act.setShortcut(QKeySequence.StandardKey.Refresh)
         refresh_act.triggered.connect(self.reload_system_state)
         self.addAction(refresh_act)
@@ -442,9 +428,9 @@ class MainWindow(QMainWindow):
 
         set_mcp_enabled(enabled)
         self.statusBar().showMessage(
-            "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
+            tr("MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review")
             if enabled
-            else "MCP suggestions off: blocker-mcp refuses all requests",
+            else tr("MCP suggestions off: blocker-mcp refuses all requests"),
             6000,
         )
         self.app_page._apply_filter()
@@ -459,17 +445,19 @@ class MainWindow(QMainWindow):
         tx_r, rx_r = self.ebpf.total_rates
         self.radar_page.set_ebpf_state(running, msg, tx_r, rx_r)
         if running:
-            self.rail_ebpf_lbl.setText("● Live Monitor: Active")
-            self.rail_ebpf_btn.setText("■ Stop eBPF Monitor")
+            self.rail_ebpf_lbl.setText(tr("● Live Monitor: Active"))
+            self.rail_ebpf_btn.setText(tr("■ Stop eBPF Monitor"))
         else:
-            self.rail_ebpf_lbl.setText("○ Live Monitor: Idle")
-            self.rail_ebpf_btn.setText("▶ Start eBPF Monitor")
+            self.rail_ebpf_lbl.setText(tr("○ Live Monitor: Idle"))
+            self.rail_ebpf_btn.setText(tr("▶ Start eBPF Monitor"))
         self.rail_ebpf_lbl.setToolTip(msg)
 
     def _on_ebpf_tick(self) -> None:
         """Lightweight 1s refresh updating network exposure without re-reading /etc/apparmor.d."""
         tx_r, rx_r = self.ebpf.total_rates
-        self.rail_ebpf_lbl.setText(f"● Live Monitor: ↑{format_bytes(tx_r)}/s ↓{format_bytes(rx_r)}/s")
+        self.rail_ebpf_lbl.setText(
+            tr("● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s").format(tx_r=format_bytes(tx_r), rx_r=format_bytes(rx_r))
+        )
         self.radar_page.set_ebpf_state(True, "Active", tx_r, rx_r)
 
         if not self._cached_apps or self._closing:
@@ -494,6 +482,36 @@ class MainWindow(QMainWindow):
         self.radar_page.set_data(self._cached_apps, self._cached_profiles)
         if self.stack.currentIndex() == 0:
             self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
+
+    def _apply_chrome_style(self) -> None:
+        """Rail, selected page and pending bar in the desktop's own colours (and its accent)."""
+        self._rail.setStyleSheet(
+            f"QFrame#BlockerNavRail {{ background-color: {theme.tint(0.05)}; "
+            f"border-right: 1px solid {theme.hairline()}; }}"
+        )
+        self._telem_frame.setStyleSheet(
+            f"QFrame#RailTelem {{ background-color: {theme.tint(0.03)}; border: 1px solid {theme.hairline()}; "
+            "border-radius: 6px; }"
+        )
+        self._ver_sub.setStyleSheet(f"color: {theme.muted()}; padding-bottom: 8px; background: transparent;")
+        accent = theme.accent_text()
+        nav_css = (
+            "QPushButton { text-align: left; padding: 9px 12px; border-radius: 6px; border: 1px solid transparent; }"
+            f"QPushButton:checked {{ font-weight: bold; background-color: {theme.accent_soft()}; "
+            f"color: {accent}; border: 1px solid {accent}; }}"
+        )
+        for btn in self.nav_group.buttons():
+            btn.setStyleSheet(nav_css)
+        p_bg, p_fg = theme.tone("amber")
+        self.pending_bar.setStyleSheet(
+            f"QFrame#PendingBar {{ background-color: {p_bg}; border-bottom: 1px solid {p_fg}; }}"
+        )
+        self.pending_lbl.setStyleSheet(f"color: {p_fg}; font-weight: bold; background: transparent;")
+
+    def changeEvent(self, event) -> None:
+        if event.type() == QEvent.Type.ApplicationPaletteChange:
+            self._apply_chrome_style()  # the KDE colour scheme or accent changed while running
+        super().changeEvent(event)
 
     def _fit_rail(self) -> None:
         """Size the rail to its widest control so labels never clip at larger fonts or display scaling."""
@@ -536,8 +554,8 @@ class MainWindow(QMainWindow):
 
         self._refresh_queued = False
         self.refresh_btn.setEnabled(False)
-        self.refresh_btn.setText("↻ Refreshing…")
-        self.statusBar().showMessage("Refreshing AppArmor, UFW, privileges, and history…")
+        self.refresh_btn.setText(tr("↻ Refreshing…"))
+        self.statusBar().showMessage(tr("Refreshing AppArmor, UFW, privileges, and history…"))
 
         ebpf_map = dict(self.ebpf.traffic_by_exe) if self.ebpf.is_running else None
         worker = _StateRefreshWorker(self.db.path, ebpf_map, parent=self)
@@ -550,7 +568,7 @@ class MainWindow(QMainWindow):
     def _on_refresh_worker_finished(self) -> None:
         self._refresh_worker = None
         self.refresh_btn.setEnabled(True)
-        self.refresh_btn.setText("↻ Refresh State (F5)")
+        self.refresh_btn.setText(tr("↻ Refresh State (F5)"))
         if self._refresh_queued:
             self._refresh_queued = False
             self.reload_system_state()
@@ -569,23 +587,45 @@ class MainWindow(QMainWindow):
         self.app_page.aa_editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
 
         repo_n = sum(1 for p in profiles if p.is_repo_owned)
-        self.rail_lsm_lbl.setText(f"● AppArmor: {'On' if snap.lsm_ok else 'Off'} ({repo_n} repo)")
-        self.rail_lsm_lbl.setToolTip(f"apparmor.service: {snap.svc_state} ({len(profiles)} total files)")
+        self.rail_lsm_lbl.setText(
+            tr("● AppArmor: {value} ({repo_n} repo)").format(value="On" if snap.lsm_ok else "Off", repo_n=repo_n)
+        )
+        self.rail_lsm_lbl.setToolTip(
+            tr("apparmor.service: {svc_state} ({n_profiles} total files)").format(
+                svc_state=snap.svc_state, n_profiles=len(profiles)
+            )
+        )
 
         ufw_on = ufw_state.service_active and ufw_state.enabled_in_conf
-        self.rail_ufw_lbl.setText(f"● UFW: {'Active' if ufw_on else 'Off'} ({len(ufw_state.rules)} rules)")
-        self.rail_bwrap_lbl.setText(f"● bwrap: {'Ready' if snap.bwrap_ok else 'Missing'}")
+        fwd = snap.firewalld_state
+        if fwd is not None and fwd.running:
+            self.rail_ufw_lbl.setText(tr("● firewalld: {default_zone}").format(default_zone=fwd.default_zone))
+        else:
+            self.rail_ufw_lbl.setText(
+                tr("● UFW: {value} ({n_rules} rules)").format(
+                    value="Active" if ufw_on else "Off", n_rules=len(ufw_state.rules)
+                )
+            )
+        self.rail_bwrap_lbl.setText(tr("● bwrap: {value}").format(value="Ready" if snap.bwrap_ok else "Missing"))
         sb_dot = "●" if snap.posture.secure_boot_variant == "green" else "○"
-        self.rail_platform_lbl.setText(f"{sb_dot} SB: {snap.posture.secure_boot_state} · {snap.posture.tpm_state}")
-        self.rail_platform_lbl.setToolTip(f"Lockdown: {snap.posture.lockdown_state} · Boot: {snap.posture.boot_mode}")
+        self.rail_platform_lbl.setText(
+            tr("{sb_dot} SB: {secure_boot_state} · {tpm_state}").format(
+                sb_dot=sb_dot, secure_boot_state=snap.posture.secure_boot_state, tpm_state=snap.posture.tpm_state
+            )
+        )
+        self.rail_platform_lbl.setToolTip(
+            tr("Lockdown: {lockdown_state} · Boot: {boot_mode}").format(
+                lockdown_state=snap.posture.lockdown_state, boot_mode=snap.posture.boot_mode
+            )
+        )
 
         self.history_page.apply_history_snapshot(changes, snap.ufw_blocks)
         prob_n = sum(1 for c in changes if c.status == "problematic" and c.can_revert)
         if self._history_nav_btn is not None:
             if prob_n > 0:
-                self._history_nav_btn.setText(f"  History && Rollback ({prob_n}⚠)")
+                self._history_nav_btn.setText(tr("  History && Rollback ({prob_n}⚠)").format(prob_n=prob_n))
             else:
-                self._history_nav_btn.setText("  History && Rollback")
+                self._history_nav_btn.setText(tr("  History && Rollback"))
             self._fit_rail()
 
         self.app_page.set_data(
@@ -605,15 +645,23 @@ class MainWindow(QMainWindow):
         )
         self.ufw_page.set_ufw_state(ufw_state)
         self.ufw_page.set_firewall_backend(snap.firewall_backend)
+        if snap.firewalld_state is not None:
+            self.ufw_page.set_firewalld_state(snap.firewalld_state)
         self.posture_page.set_report(snap.posture)
 
         net_n = sum(1 for a in apps if a.net_report.uses_network)
         live_n = sum(1 for a in apps if a.net_report.active_sockets > 0 or a.net_report.listening_ports)
         self.statusBar().showMessage(
-            f"{len(apps)} native apps ({net_n} network-capable, {live_n} live sockets) · "
-            + (f"{len(profiles)} AppArmor profiles · " if snap.mac.apparmor else "")
-            + f"{len(ufw_state.rules)} UFW rules · "
-            f"{len(changes)} DB history entries"
+            tr("{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · ").format(
+                n_apps=len(apps), net_n=net_n, live_n=live_n
+            )
+            + (tr("{n_profiles} AppArmor profiles · ").format(n_profiles=len(profiles)) if snap.mac.apparmor else "")
+            + (
+                tr("firewalld zone {default_zone} · ").format(default_zone=snap.firewalld_state.default_zone)
+                if snap.firewalld_state is not None and snap.firewalld_state.running
+                else tr("{n_rules} UFW rules · ").format(n_rules=len(ufw_state.rules))
+            )
+            + tr("{n_changes} DB history entries").format(n_changes=len(changes))
         )
 
     def _on_queue_updated(self) -> None:
@@ -622,7 +670,9 @@ class MainWindow(QMainWindow):
         if count > 0:
             plural = "s" if count != 1 else ""
             self.pending_lbl.setText(
-                f"⚡ {count} privileged change{plural} staged — review unified diff & apply via Polkit"
+                tr("⚡ {count} privileged change{plural} staged — review unified diff & apply via Polkit").format(
+                    count=count, plural=plural
+                )
             )
 
     def _open_review_dialog(self) -> None:
