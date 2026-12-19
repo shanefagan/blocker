@@ -4,6 +4,14 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.3] - 2026-12-19
+
+More from dogfooding: wrapping KTorrent's launcher and enforcing four apparmor.d profiles on a real desktop.
+
+### Changed
+- After a plan wraps the launcher of an app that is running, `--apply` and the plan dialog say to quit and restart it: the running copy stays outside the sandbox until then.
+- `blockerctl --cat-policy` also lists the keys no policy file sets, with Blocker's built-in value, so it shows the whole policy the app gets rather than only the overrides.
+
 ## [0.16.2] - 2026-12-19
 
 Found by running Blocker on a real CachyOS desktop with apparmor.d.

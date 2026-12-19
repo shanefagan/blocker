@@ -187,6 +187,7 @@ class PlanDialog(QDialog):
         self.applied = True
         lines = [res.message]
         lines += [tr("✗ {change}: {err}").format(change=i.change, err=err) for i, err in res.failed]
+        lines += res.notes
         if res.verify:
             lines.append(tr("\nAfter applying, the kernel does not match the files:"))
             lines += [f"⚠ {v}" for v in res.verify]

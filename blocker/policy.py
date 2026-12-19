@@ -756,8 +756,11 @@ def _plain(obj: Any) -> Any:
     return obj
 
 
-def cat_policy(res: Resolved, facts: Facts | None = None) -> str:
-    """The merged policy as YAML, each value commented with the file (and line) that set it."""
+def cat_policy(res: Resolved, facts: Facts | None = None, defaults: dict[str, Any] | None = None) -> str:
+    """The merged policy as YAML, each value commented with the file (and line) that set it.
+
+    `defaults` are Blocker's built-in values for the app; keys no file sets are listed with them.
+    """
     facts = facts or host_facts()
     lines = [
         f"# Effective policy for {res.app_id}",
@@ -773,4 +776,7 @@ def cat_policy(res: Resolved, facts: Facts | None = None) -> str:
         extra = f" enforce={s.enforce}" if s.enforce is not None else ""
         lock = f" locked by {res.locked[key]}" if key in res.locked else ""
         lines.append(f"{key}: {value}  # {s.origin}{extra}{lock}")
+    for key in sorted(set(defaults or {}) - set(res.settings)):
+        value = yaml.safe_dump(_plain(defaults[key]), default_flow_style=True).strip().removesuffix("...").strip()
+        lines.append(f"{key}: {value}  # built-in default")
     return "\n".join(lines)

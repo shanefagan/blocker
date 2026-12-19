@@ -368,15 +368,16 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
 
 
 def _cat_policy(app_id: str) -> int:
-    from blocker import policy
+    from blocker import policy, policy_render
+    from blocker.backends.bwrap import profile_path_for
     from blocker.backends.desktop_apps import find_desktop_entry
 
     store = policy.load_store()
     entry = find_desktop_entry(app_id)
     res = store.resolve(app_id, entry.binary_name if entry else "")
-    print(policy.cat_policy(res))
-    from blocker import policy_render
-    from blocker.backends.bwrap import profile_path_for
+    defaults = policy_render.policy_from_bwrap(policy_render.app_defaults(app_id))
+    defaults.setdefault("sandbox", "on-demand")
+    print(policy.cat_policy(res, defaults=defaults))
 
     if not policy_render.user_policy_path(app_id).exists() and profile_path_for(app_id).exists():
         print(
@@ -487,6 +488,8 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
             return 1
     result = apply_plan(plan, apps)
     print(result.message)
+    for note in result.notes:
+        print(f"note: {note}")
     for item, err in result.failed:
         sys.stderr.write(f"failed: {item.change}: {err}\n")
     for problem in result.verify:

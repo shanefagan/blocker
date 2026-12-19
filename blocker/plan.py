@@ -366,6 +366,7 @@ class ApplyResult:
     failed: list[tuple[PlanItem, str]] = field(default_factory=list)
     txid: str = ""
     verify: list[str] = field(default_factory=list)  # loaded-mode mismatches
+    notes: list[str] = field(default_factory=list)  # what the user still has to do
 
 
 def apply_root(items: list[PlanItem], queue: ChangeQueue) -> tuple[bool, str, list[dict], list]:
@@ -447,6 +448,11 @@ def finish_apply(
         except (OSError, ValueError) as exc:
             result.failed.append((item, str(exc)))
     result.verify = verify_loaded(helper)
+    result.notes = [
+        f"{app.name} is running outside its new sandbox; quit and start it again to use it."
+        for item in result.applied
+        if item.op in ("install", "refresh") and (app := by_id.get(item.subject)) is not None and app.running_pids
+    ]
     result.ok = not result.failed
     done, bad = len(result.applied), len(result.failed)
     result.message = f"Applied {count(done, 'change')}" + (f"; {bad} failed" if bad else "") + "."

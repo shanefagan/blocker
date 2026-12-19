@@ -260,3 +260,28 @@ def test_cli_status(_isolated_policy_layers, tmp_path, monkeypatch, capsys):
     assert cli.main(["--status", "--json"]) == 2
     data = json.loads(capsys.readouterr().out)
     assert data["plan"]["changes"] == 1 and data["layers"]["apparmor"] is False
+
+
+def test_wrapping_a_running_app_says_to_restart_it(_isolated_policy_layers, monkeypatch):
+    monkeypatch.setattr(bwrap, "install_desktop_override", lambda app, prof, **k: None)
+
+    class _Queue:
+        last_result = None
+
+        def commit_applied_batch(self, paired):
+            pass
+
+    item = plan.PlanItem("launcher", "org.example.A", "wrap", "why", op="install")
+    running = _app("org.example.A", name="Alpha", running_pids=[(42, "unconfined")])
+    res = plan.finish_apply([item], [running], _Queue(), (True, "", [], []))
+    assert res.notes == ["Alpha is running outside its new sandbox; quit and start it again to use it."]
+    assert plan.finish_apply([item], [_app("org.example.A")], _Queue(), (True, "", [], [])).notes == []
+
+
+def test_cat_policy_lists_built_in_defaults(_isolated_policy_layers, capsys):
+    _policy(_isolated_policy_layers, "org.example.App", "app: org.example.App\npermissions: {camera: allow}\n")
+    assert cli.main(["--cat-policy", "org.example.App"]) == 0
+    out = capsys.readouterr().out
+    assert "camera: allow  # " in out and "org.example.App.yaml" in out
+    assert "sandbox: on-demand  # built-in default" in out
+    assert "camera: block  # built-in default" not in out
