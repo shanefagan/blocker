@@ -527,6 +527,7 @@ class PrivilegedAction:
         "unload_apparmor",
         "ufw_cmd",
         "firewalld_cmd",
+        "audit_log_group",
         "service_cmd",
         "pacman_install",
     ]

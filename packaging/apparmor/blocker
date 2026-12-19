@@ -168,6 +168,10 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /var/lib/blocker/transactions/{,**} r,
   /var/log/journal/{,**} r,
   /run/log/journal/{,**} r,
+  # AppArmor's messages while auditd runs (readable only if auditd's log_group lets you)
+  /var/log/audit/{,**} r,
+  /etc/audit/auditd.conf r,
+  @{run}/auditd.pid r,
 
   # Privilege elevation (Polkit) and launching user apps inside Bubblewrap sandboxes.
   # The sandbox runner keeps Blocker's profile; bwrap and pasta leave it because the apps they

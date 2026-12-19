@@ -17,12 +17,14 @@ unprivileged caller (or from the user-writable history database).
 from __future__ import annotations
 
 import contextlib
+import grp
 import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -53,6 +55,13 @@ UFW_STATE_FILES = (
     Path("/etc/default/ufw"),
     Path("/etc/ufw/ufw.conf"),
 )
+# auditd's log_group: which group may read /var/log/audit (where AppArmor logs while auditd runs)
+AUDITD_CONF = Path("/etc/audit/auditd.conf")
+AUDIT_DIR = Path("/var/log/audit")
+AUDITD_PID = Path("/run/auditd.pid")
+AUDIT_LOG_GROUPS = ("root", "wheel", "sudo", "adm")
+_AUDIT_FILE_RE = re.compile(r"^audit\.log(?:\.\d{1,3})?$")
+_LOG_GROUP_RE = re.compile(r"^[ \t]*log_group[ \t]*=.*$", re.MULTILINE)
 FIREWALLD_ZONES_DIR = Path("/etc/firewalld/zones")
 FIREWALLD_ZONE_RE = re.compile(r"^[A-Za-z0-9_+-]{1,17}$")
 FIREWALLD_ITEM_RE = re.compile(
@@ -128,6 +137,8 @@ def validate_action(act: dict) -> None:
             raise ValueError(f"Disallowed ufw subcommand in argv: {argv}")
     elif kind == "firewalld_cmd":
         _firewalld_zone(_clean_argv(act.get("argv", [])))
+    elif kind == "audit_log_group":
+        _audit_group(act)
     elif kind == "service_cmd":
         argv = _clean_argv(act.get("argv", []))
         if len(argv) != 3 or argv[0] != "systemctl":
@@ -158,6 +169,61 @@ def _firewalld_zone(argv: list[str]) -> str:
         if not 1 <= lo <= hi <= 65535:
             raise ValueError(f"Port out of range in firewall-cmd argv: {argv}")
     return zone
+
+
+def _audit_group(act: dict) -> str:
+    """Validate an audit_log_group action (argv = [group]); return the group."""
+    argv = _clean_argv(act.get("argv", []))
+    if len(argv) != 1 or argv[0] not in AUDIT_LOG_GROUPS:
+        raise ValueError(f"auditd log_group must be one of {', '.join(AUDIT_LOG_GROUPS)}: {argv}")
+    try:
+        grp.getgrnam(argv[0])
+    except KeyError as exc:
+        raise ValueError(f"No group named {argv[0]!r} on this system") from exc
+    return argv[0]
+
+
+def set_log_group_text(text: str, group: str) -> str:
+    """auditd.conf text with `log_group = group` (replacing the setting, or added at the end)."""
+    line = f"log_group = {group}"
+    if _LOG_GROUP_RE.search(text):
+        return _LOG_GROUP_RE.sub(line, text, count=1)
+    return text + ("" if not text or text.endswith("\n") else "\n") + line + "\n"
+
+
+def log_group_in(text: str) -> str:
+    m = _LOG_GROUP_RE.search(text)
+    return m.group(0).split("=", 1)[1].strip() if m else "root"
+
+
+def _set_owner_mode(path: Path, gid: int, mode: int) -> None:
+    """chown root:gid + chmod without following a symlink planted in the log directory."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+    try:
+        os.fchown(fd, 0, gid)
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
+def apply_audit_log_group(group: str) -> str:
+    """Give `group` read access to auditd's logs now (auditd does the same at its next start), then
+    ask auditd to reload its configuration. Returns a note for the result."""
+    gid = grp.getgrnam(group).gr_gid
+    if AUDIT_DIR.is_dir() and not AUDIT_DIR.is_symlink():
+        _set_owner_mode(AUDIT_DIR, gid, 0o750 if gid else 0o700)
+        for f in AUDIT_DIR.iterdir():
+            if _AUDIT_FILE_RE.match(f.name) and f.is_file() and not f.is_symlink():
+                _set_owner_mode(f, gid, 0o640 if gid else 0o600)
+    try:
+        pid = int(AUDITD_PID.read_text(encoding="ascii").strip())
+        comm = Path(f"/proc/{pid}/comm").read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return "auditd is not running; it uses the new group when it starts"
+    if comm != "auditd":
+        return "auditd's pid file is stale; it uses the new group when it starts"
+    os.kill(pid, signal.SIGHUP)
+    return "auditd reloaded its configuration"
 
 
 def _tool(name: str) -> str:
@@ -331,6 +397,8 @@ class Transaction:
                 self.snapshot_file(f)
         elif kind == "firewalld_cmd":
             self.snapshot_file(FIREWALLD_ZONES_DIR / f"{_firewalld_zone(act['argv'])}.xml")
+        elif kind == "audit_log_group":
+            self.snapshot_file(AUDITD_CONF)
         elif kind == "service_cmd":
             self.snapshot_service(act["argv"][2])
         elif kind == "pacman_install":
@@ -346,7 +414,7 @@ class Transaction:
     # -- restore -----------------------------------------------------------
     def restore(self) -> list[str]:
         errors: list[str] = []
-        touched_ufw = touched_firewalld = False
+        touched_ufw = touched_firewalld = touched_audit = False
         for key, entry in self.manifest["files"].items():
             path = Path(key)
             try:
@@ -359,8 +427,14 @@ class Transaction:
                     _atomic_write_nofollow(path, data, entry.get("mode", 0o644))
                 touched_ufw = touched_ufw or path in UFW_STATE_FILES
                 touched_firewalld = touched_firewalld or path.parent == FIREWALLD_ZONES_DIR
+                touched_audit = touched_audit or path == AUDITD_CONF
             except OSError as exc:
                 errors.append(f"{key}: {exc}")
+        if touched_audit:
+            try:
+                apply_audit_log_group(log_group_in(AUDITD_CONF.read_text(encoding="utf-8")))
+            except (OSError, KeyError) as exc:
+                errors.append(f"auditd log permissions: {exc}")
         if self.manifest["services"]:
             systemctl = _tool("systemctl")
             for svc, state in self.manifest["services"].items():
@@ -552,6 +626,16 @@ def _act_pacman_install(act: dict) -> tuple[bool, str]:
     return _run_checked([_tool("pacman"), "-S", "--noconfirm", "--needed", *pkgs], timeout=300)
 
 
+def _act_audit_log_group(act: dict) -> tuple[bool, str]:
+    group = _audit_group(act)
+    if not AUDITD_CONF.is_file():
+        return False, f"{AUDITD_CONF} not found; is auditd installed?"
+    mode = AUDITD_CONF.stat().st_mode & 0o7777
+    _atomic_write_nofollow(AUDITD_CONF, set_log_group_text(AUDITD_CONF.read_text(encoding="utf-8"), group), mode)
+    note = apply_audit_log_group(group)
+    return True, f"auditd log_group = {group}; {note}"
+
+
 _HANDLERS = {
     "write_file": _act_write_file,
     "delete_file": _act_delete_file,
@@ -561,6 +645,7 @@ _HANDLERS = {
     "unload_apparmor": _act_unload_apparmor,
     "ufw_cmd": _act_ufw_cmd,
     "firewalld_cmd": _act_firewalld_cmd,
+    "audit_log_group": _act_audit_log_group,
     "service_cmd": _act_service_cmd,
     "pacman_install": _act_pacman_install,
 }

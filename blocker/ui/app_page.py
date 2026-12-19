@@ -194,10 +194,21 @@ class ApplicationsPage(QWidget):
         self.app_table.setWordWrap(False)
         thdr = self.app_table.horizontalHeader()
         thdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        thdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        thdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        for glyph_col in (1, 2):
+            thdr.setSectionResizeMode(glyph_col, QHeaderView.ResizeMode.Fixed)
+            thdr.resizeSection(glyph_col, max(36, self.fontMetrics().horizontalAdvance("Priv") + 14))
         thdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        # Risk and Protection read first, right after the name; Priv and Net are one glyph each
+        thdr.moveSection(thdr.visualIndex(4), 1)
+        thdr.moveSection(thdr.visualIndex(3), 2)
+        for col, tip in (
+            (1, tr("▲ runs as root · ◆ extra privileges (capabilities, Polkit) · ○ your user · ● host groups dropped")),
+            (2, tr("● live connections · ◉ uses the network · ⊘ network cut · ○ no network seen")),
+            (3, tr("What confines the app: its sandbox, AppArmor, both, or nothing")),
+            (4, tr("Low, medium or high risk; hover a row for the reasons")),
+        ):
+            self.app_table.horizontalHeaderItem(col).setToolTip(tip)
         thdr.setSectionsClickable(True)
         thdr.setSortIndicatorShown(True)
         thdr.setSortIndicator(0, Qt.SortOrder.AscendingOrder)
@@ -368,9 +379,9 @@ class ApplicationsPage(QWidget):
         left.setMinimumWidth(300)  # keeps app names readable next to Priv / Net / Protection
         splitter.addWidget(left)
         splitter.addWidget(right)
-        splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 5)
-        splitter.setSizes([410, 790])
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([460, 740])
 
     # ------------------------------------------------------------------
     # Tab 1: Bubblewrap Container Workbench (2-Column Grid)
@@ -1353,41 +1364,37 @@ class ApplicationsPage(QWidget):
         if has_ai:
             self.app_table.resizeRowToContents(idx)
 
-        # Column 1: Privilege Level
+        # Column 1: Privilege Level, as one glyph (the header and tooltip explain it)
         pr = app.priv_report
         if pr.tier == PrivilegeTier.ROOT:
-            ptxt, pvar = "▲ Root", "red"
+            pglyph, plabel, pvar = "▲", tr("Runs as root"), "red"
         elif pr.tier == PrivilegeTier.ELEVATED:
-            ptxt = "◆ Caps" if pr.file_caps else "◆ Polkit"
-            pvar = "amber"
+            plabel = tr("File capabilities") if pr.file_caps else tr("Polkit helper")
+            pglyph, pvar = "◆", "amber"
         elif pr.groups_isolated_by_bwrap:
-            ptxt, pvar = "● Isolated", "green"
+            pglyph, plabel, pvar = "●", tr("Your user, host groups dropped"), "green"
         else:
-            # Same login on nearly every row: a short label keeps the name column readable
-            ptxt = "○ User" if pr.run_user == getpass.getuser() else f"○ {pr.run_user}"
-            pvar = "gray"
-
-        priv_item = QTableWidgetItem(ptxt)
+            user = pr.run_user or getpass.getuser()
+            pglyph, plabel, pvar = "○", tr("Runs as {user}").format(user=user), "gray"
+        priv_item = QTableWidgetItem(pglyph)
+        priv_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         priv_item.setForeground(qcolor_for_variant(pvar))
-        if pr.tier != PrivilegeTier.USER:
-            priv_item.setFont(bold)
-        priv_item.setToolTip("\n".join(pr.reasons))
+        priv_item.setToolTip("\n".join([plabel, *pr.reasons]))
         self.app_table.setItem(idx, 1, priv_item)
 
-        # Column 2: Network Exposure Flag
+        # Column 2: Network Exposure, as one glyph
         nr = app.net_report
         net_map = {
-            NetExposure.LIVE: ("● Live", "teal"),
-            NetExposure.KNOWN: ("◉ Net", "blue"),
-            NetExposure.BLOCKED: ("⊘ Blocked", "red"),
-            NetExposure.LOCAL: ("○ —", "gray"),
+            NetExposure.LIVE: ("●", tr("Live connections"), "teal"),
+            NetExposure.KNOWN: ("◉", tr("Uses the network"), "blue"),
+            NetExposure.BLOCKED: ("⊘", tr("Network cut"), "red"),
+            NetExposure.LOCAL: ("○", tr("No network use seen"), "gray"),
         }
-        ntxt, nvar = net_map[nr.exposure]
-        net_item = QTableWidgetItem(ntxt)
+        nglyph, nlabel, nvar = net_map[nr.exposure]
+        net_item = QTableWidgetItem(nglyph)
+        net_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         net_item.setForeground(qcolor_for_variant(nvar))
-        if nr.exposure != NetExposure.LOCAL:
-            net_item.setFont(bold)
-        net_item.setToolTip("\n".join(nr.signals) if nr.signals else tr("No network usage detected"))
+        net_item.setToolTip("\n".join([nlabel, *nr.signals]))
         self.app_table.setItem(idx, 2, net_item)
 
         # Column 3: Protection, in plain words

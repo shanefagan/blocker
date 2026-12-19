@@ -30,6 +30,7 @@ from blocker.backends.apparmor import (
     load_all_profiles,
     scan_running_processes,
 )
+from blocker.backends.audit_log import AuditLogState, audit_log_state
 from blocker.backends.bwrap import is_bwrap_available
 from blocker.backends.coverage import apply_coverage
 from blocker.backends.desktop_apps import discover_desktop_apps
@@ -85,6 +86,7 @@ class _SystemStateSnapshot:
     aa_d_in_repo: bool
     firewall_backend: str
     firewalld_state: FirewalldState | None = None
+    audit_state: AuditLogState | None = None
     plan: Plan | None = None  # None: the plan could not be worked out
 
 
@@ -131,6 +133,7 @@ class _StateRefreshWorker(QThread):
         aa_d_in_repo = is_apparmor_d_in_repos() if mac.apparmor else False
         firewall_backend = detect_firewall_backend()
         firewalld_state = load_firewalld_state() if firewall_backend == "firewalld" else None
+        audit_state = audit_log_state() if mac.apparmor else None
         try:
             view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state)
             plan = build_plan(apps, {p.filename: p for p in profiles}, bwrap_ok=bwrap_ok, firewall=view)
@@ -157,6 +160,7 @@ class _StateRefreshWorker(QThread):
                 aa_d_in_repo=aa_d_in_repo,
                 firewall_backend=firewall_backend,
                 firewalld_state=firewalld_state,
+                audit_state=audit_state,
                 plan=plan,
             )
         )
@@ -670,6 +674,8 @@ class MainWindow(QMainWindow):
             log_suggestions=snap.log_suggestions,
         )
         self.radar_page.set_data(apps, profiles)
+        if snap.audit_state is not None:
+            self.apparmor_page.set_audit_state(snap.audit_state)
         self.apparmor_page.set_profiles(
             profiles,
             complain_activity=snap.complain_activity,

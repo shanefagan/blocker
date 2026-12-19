@@ -65,6 +65,7 @@ def status_report(
         "health": {
             "broken_profiles": sorted(p.filename for p in enabled if not p.is_healthy),
             "stale_copies": sorted(p.filename for p in profiles.values() if p.copy_of and p.copy_stale),
+            "apparmor_log": "",
         },
         "last_change": None,
     }
@@ -77,6 +78,10 @@ def status_report(
             "low": levels.get("low", 0),
         }
     if apparmor_ok:
+        from blocker.backends.audit_log import audit_log_state
+
+        audit = audit_log_state()
+        report["health"]["apparmor_log"] = "unreadable" if audit.blind else "auditd" if audit.running else "journal"
         report["layers"]["apparmor_profiles"] = {
             "enforce": modes.get(AppArmorMode.ENFORCE.value, 0),
             "complain": modes.get(AppArmorMode.COMPLAIN.value, 0),
@@ -153,6 +158,11 @@ def format_status(report: dict[str, Any]) -> str:
             lines.append("Health:    every enabled profile has its includes")
         if health["stale_copies"]:
             lines.append("           copies behind their packaged profile: " + _few(health["stale_copies"]))
+        if health.get("apparmor_log") == "unreadable":
+            lines.append(
+                "           ⚠ AppArmor's log is in /var/log/audit, readable only by root: Blocker can't tell "
+                "whether a profile is ready to enforce (fix it on the AppArmor page)"
+            )
 
     risk = report.get("risk")
     if risk is not None:

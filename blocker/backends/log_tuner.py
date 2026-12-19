@@ -1,12 +1,10 @@
-"""AppArmor journalctl denial/complaint parser and safe local/ allow-rule suggester."""
+"""AppArmor log denial/complaint parser and safe local/ allow-rule suggester."""
 
 from __future__ import annotations
 
 import contextlib
 import os
 import re
-import shutil
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -209,27 +207,7 @@ def parse_apparmor_log_suggestions(lines: list[str]) -> dict[str, list[AppArmorL
 
 
 def scan_apparmor_log_suggestions(window_days: int = 7) -> dict[str, list[AppArmorLogSuggestion]]:
-    """Query journalctl for recent AppArmor DENIED/ALLOWED events and generate rule suggestions."""
-    if not shutil.which("journalctl"):
-        return {}
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        res = subprocess.run(
-            [
-                "journalctl",
-                "--since",
-                f"{window_days} days ago",
-                "-g",
-                'apparmor="(DENIED|ALLOWED)"',
-                "-n",
-                "500",
-                "--no-pager",
-                "-o",
-                "short-unix",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=4,
-            check=False,
-        )
-        return parse_apparmor_log_suggestions(res.stdout.splitlines())
-    return {}
+    """Recent AppArmor DENIED/ALLOWED events (journal and auditd's log) turned into rule suggestions."""
+    from blocker.backends.audit_log import apparmor_log_lines
+
+    return parse_apparmor_log_suggestions(apparmor_log_lines(window_days))

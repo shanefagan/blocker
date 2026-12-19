@@ -7,22 +7,24 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
+from blocker.backends.audit_log import AuditLogState, admin_group, log_group_action
 from blocker.backends.enforce_advisor import ProfileComplaintStats, assess_promotion, scan_complain_activity
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
 from blocker.i18n import tr
 from blocker.models import AppArmorMode, AppArmorProfile, ProfileOrigin
 from blocker.ui.apparmor_editor import AppArmorProfileEditor
+from blocker.ui.widgets import BannerBox
 
 
 class AppArmorPage(QWidget):
@@ -37,11 +39,20 @@ class AppArmorPage(QWidget):
         self._observed_runs: dict[str, float] = {}
         self._log_suggestions: dict[str, list[AppArmorLogSuggestion]] = {}
 
-        layout = QHBoxLayout(self)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
 
+        # auditd keeps AppArmor's log root-only: say so, and offer to let the admin group read it
+        self._audit_state = AuditLogState(running=False, readable=False)
+        self.audit_banner = BannerBox("", "amber", self)
+        self.audit_fix_btn = QPushButton(self.audit_banner)
+        self.audit_fix_btn.clicked.connect(self._stage_audit_log_group)
+        self.audit_banner.add_action_widget(self.audit_fix_btn)
+        self.audit_banner.setVisible(False)
+        layout.addWidget(self.audit_banner)
+
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
-        layout.addWidget(splitter)
+        layout.addWidget(splitter, stretch=1)
 
         # Left sidebar
         sidebar = QWidget(splitter)
@@ -111,6 +122,35 @@ class AppArmorPage(QWidget):
         self.editor.set_observed_runs(self._observed_runs)
         self.editor.set_log_suggestions(self._log_suggestions)
         self._apply_filter(restore_filename=prev_file)
+
+    def set_audit_state(self, state: AuditLogState) -> None:
+        """Show the banner while Blocker can't read AppArmor's log."""
+        self._audit_state = state
+        group = admin_group()
+        if not state.blind:
+            self.audit_banner.setVisible(False)
+            return
+        text = tr(
+            "AppArmor's log is kept by auditd in /var/log/audit, which only root can read, so Blocker can't "
+            "see what profiles block or would block. Until it can, no profile counts as ready to enforce."
+        )
+        self.audit_banner.set_text(text)
+        self.audit_fix_btn.setVisible(group is not None)
+        if group is not None:
+            self.audit_fix_btn.setText(tr("Let {group} Read It…").format(group=group))
+            self.audit_fix_btn.setToolTip(
+                tr("Sets log_group = {group} in /etc/audit/auditd.conf; you review the change first").format(
+                    group=group
+                )
+            )
+        self.audit_banner.setVisible(True)
+
+    def _stage_audit_log_group(self) -> None:
+        group = admin_group()
+        if group is None:
+            return
+        self.queue.stage(log_group_action(group, previous=self._audit_state.log_group))
+        self.editor.reviewRequested.emit()
 
     def select_profile_by_filename(self, filename: str) -> None:
         # Ensure filter allows finding it

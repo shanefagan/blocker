@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-19
+
+### Fixed
+- **Blocker called profiles ready to enforce without seeing their log.** While auditd runs, AppArmor's messages go to `/var/log/audit/audit.log` (root-only by default), not the journal, and Blocker read only the journal: no complaints looked like a quiet profile. Enforcing Ghostty on that advice broke `ghostty -e` launchers such as CachyOS's arch-update, which its profile doesn't allow. Blocker now reads auditd's log (including rotated files) as well as the journal. While it can't, the AppArmor page and `blockerctl --status` say so, and no profile counts as ready to enforce.
+- The app list was too narrow on smaller windows: names shrank to two letters and the new Risk column fell off the edge. Risk and Protection now sit next to the name, Priv and Net are single glyphs (explained in their header tooltips), and the list gets more room by default.
+
+### Added
+- **Let your admin group read AppArmor's log.** One reviewed root change on the AppArmor page sets auditd's `log_group` to wheel, sudo or adm (whichever you're in), gives that group read access to `/var/log/audit`, and asks auditd to reload. It warns that the group can then read the whole audit log, and rolls back like every other change.
+
 ## [0.17.0] - 2026-12-19
 
 Incoming connections per app, and a risk rating for every app.

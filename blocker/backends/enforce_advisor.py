@@ -1,4 +1,4 @@
-"""Complain-to-Enforce promotion advisor using journalctl logs, profile age, and observed runs."""
+"""Complain-to-Enforce promotion advisor using AppArmor's log, profile age, and observed runs."""
 
 from __future__ import annotations
 
@@ -6,8 +6,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -124,30 +122,10 @@ def parse_allowed_journal_lines(lines: list[str]) -> dict[str, ProfileComplaintS
 
 
 def scan_complain_activity(window_days: int = 7) -> dict[str, ProfileComplaintStats]:
-    """Scan systemd journal for AppArmor ALLOWED events over the last `window_days` days."""
-    if not shutil.which("journalctl"):
-        return {}
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        res = subprocess.run(
-            [
-                "journalctl",
-                "--since",
-                f"{window_days} days ago",
-                "-g",
-                'apparmor="ALLOWED"',
-                "-n",
-                "400",
-                "--no-pager",
-                "-o",
-                "short-unix",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=4,
-            check=False,
-        )
-        return parse_allowed_journal_lines(res.stdout.splitlines())
-    return {}
+    """AppArmor ALLOWED events over the last `window_days` days, from the journal and auditd's log."""
+    from blocker.backends.audit_log import apparmor_log_lines
+
+    return parse_allowed_journal_lines(apparmor_log_lines(window_days, ("ALLOWED",)))
 
 
 def assess_promotion(
@@ -158,6 +136,7 @@ def assess_promotion(
     observed_runs: dict[str, float] | None = None,
     now: float | None = None,
     profile_mtime: float | None = None,
+    log_blind: bool | None = None,
 ) -> PromotionAssessment:
     """Evaluate whether a Complain-mode profile has soaked >= window_days AND been observed running quietly."""
     if profile.mode != AppArmorMode.COMPLAIN:
@@ -198,6 +177,22 @@ def assess_promotion(
                 "keep it in Complain mode until they are resolved."
             ),
             samples=list(matched.samples),
+        )
+
+    if log_blind is None:
+        from blocker.backends.audit_log import audit_log_state
+
+        log_blind = audit_log_state().blind
+    if log_blind:
+        return PromotionAssessment(
+            ready=False,
+            complaint_count=0,
+            window_days=window_days,
+            summary=(
+                "Blocker can't read AppArmor's log: auditd keeps it in /var/log/audit, which only root can "
+                "read, so no complaints here proves nothing. Let your admin group read it from the AppArmor "
+                "page before enforcing."
+            ),
         )
 
     # Determine profile age (how long it has soaked since last modified)

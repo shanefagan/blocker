@@ -88,8 +88,11 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   otherwise Blocker's own copy (`blocker.<name>`), which it flags when a package update changes
   the original. Where `aa-install` manages modes, choices are kept in
   `/etc/apparmor/flags.d/99-blocker.conf` so updates don't reset them.
-- Turns recent denials from the journal into `local/` allow rules, with warnings for sensitive
-  paths, and suggests Enforce only after a profile has run quietly in Complain for 7 days.
+- Turns recent denials into `local/` allow rules, with warnings for sensitive paths, and suggests
+  Enforce only after a profile has run quietly in Complain for 7 days. It reads the journal and,
+  where auditd runs, `/var/log/audit/audit.log`. That file is root-only by default; until your
+  admin group may read it (one reviewed change on the AppArmor page), Blocker says it can't see
+  the log and never calls a profile ready to enforce.
 - For apps without a profile, suggests similar confined profiles to adapt, keeping the original
   copyright and licence header.
 - Checks every staged change with `apparmor_parser` before asking for your password.

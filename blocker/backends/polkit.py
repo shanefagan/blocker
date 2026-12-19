@@ -44,6 +44,11 @@ def collect_batch_warnings(actions: list[PrivilegedAction]) -> list[str]:
                 _add(f"Removing the firewalld service '{svc}' can cut off remote sessions that use it.")
         elif act.kind == "service_cmd" and len(act.argv) == 3 and act.argv[1] in ("stop", "disable"):
             _add(f"Stopping or disabling {act.argv[2]}.service turns off that security layer immediately.")
+        elif act.kind == "audit_log_group" and act.argv and act.argv[0] != "root":
+            _add(
+                f"Members of {act.argv[0]} will be able to read the whole audit log, which records more than "
+                "AppArmor: logins, sudo use and other security events."
+            )
 
     return warnings
 
@@ -108,6 +113,10 @@ def format_actions_diff(actions: list[PrivilegedAction]) -> str:
             blocks.append(f"{header}\n{cmd_str}")
         elif act.kind == "firewalld_cmd":
             blocks.append(f"{header}\n" + "\n".join(_firewalld_lines(act.argv)))
+        elif act.kind == "audit_log_group":
+            from blocker.backends.audit_log import audit_shell_lines
+
+            blocks.append(f"{header}\n" + "\n".join(audit_shell_lines(act.argv[0])))
 
     return "\n\n".join(blocks)
 
@@ -217,6 +226,10 @@ class ChangeQueue:
                 lines.append(" ".join(shlex.quote(a) for a in act.argv))
             elif act.kind == "firewalld_cmd":
                 lines.extend(_firewalld_lines(act.argv))
+            elif act.kind == "audit_log_group":
+                from blocker.backends.audit_log import audit_shell_lines
+
+                lines.extend(audit_shell_lines(act.argv[0]))
             lines.append("")
         return "\n".join(lines)
 

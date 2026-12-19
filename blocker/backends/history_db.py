@@ -285,6 +285,14 @@ def build_inverse_privileged_actions(actions: list[PrivilegedAction]) -> list[tu
                     )
                 )
 
+        elif act.kind == "audit_log_group" and act.argv:
+            from blocker.backends.audit_log import log_group_action
+
+            before_txt, after_txt = f"log_group = {act.old_content or 'root'}", f"log_group = {act.argv[0]}"
+            inv = log_group_action(act.old_content or "root", previous=act.argv[0])
+            inv.description = f"Undo: {act.description}"
+            inv_actions.append(dataclasses.asdict(inv))
+
         elif act.kind == "pacman_install":
             after_txt = " ".join(shlex.quote(x) for x in act.argv)
 
@@ -447,6 +455,9 @@ class HistoryDB:
             elif act.kind == "firewalld_cmd":
                 layers.add("firewalld")
                 subjects.append(act.argv[2].removeprefix("--zone=") if len(act.argv) > 2 else "firewalld")
+            elif act.kind == "audit_log_group":
+                layers.add("auditd")
+                subjects.append("auditd")
             else:
                 layers.add("apparmor")
                 if act.target_path:
