@@ -147,6 +147,41 @@ A user value that is looser than a locked one is ignored with a warning; a stric
 applies. Locks in user files are ignored. The Permissions tab shows locked rows without a choice, and
 names the file that locks them.
 
+## Plan, apply and status
+
+Policy files describe how things should be; Blocker's plan lists what it would change to make the
+machine match. An empty plan means in sync. The plan covers:
+
+| Layer | Desired state comes from | A change when |
+| --- | --- | --- |
+| Launcher | `sandbox:` in the app's policy | `every-launch` but the launcher isn't wrapped (or the reverse), a package update changed the launch command, or a launcher wrapped before policy files existed is not in a policy yet |
+| Kernel rules | keys with `enforce: [..., kernel]` | the app's AppArmor profile lacks the deny rules, or Blocker's section of its `local/` file was edited by hand |
+| AppArmor mode | `/etc/apparmor/flags.d/99-blocker.conf` (written where `aa-install` manages modes) | a profile is in another mode than the one you chose in Blocker |
+| Profile copy | the packaged profile a `blocker.<name>` copy was made from | a package update changed the original |
+
+AppArmor rows only appear where AppArmor is available. What the plan cannot do by itself (for example
+`sandbox: every-launch` without `bwrap` installed) is listed as a note.
+
+```bash
+blockerctl --status                     # layers, policy files, plan, coverage and health (exit 2 / 3)
+blockerctl --plan [--diff] [--json]     # every change with the reason for it (exit 2 if any)
+blockerctl --plan --out plan.json       # save it to review or apply later
+blockerctl --apply [plan.json] [--yes]  # apply (a saved plan only if nothing changed since)
+```
+
+`--apply` makes every change to system files in one transaction (one password prompt, rolled back
+whole if any step fails, listed in History), then the launcher changes. Afterwards it checks that
+each reloaded profile is loaded in the mode its file says and plans again; anything still different
+is reported and the exit status is 4. A saved plan carries a digest of the exact changes and file
+contents, so it is refused if a policy file or a system file changed after it was made.
+
+In the app, the rail shows **Policy: in sync** or the number of changes with a **Review** link,
+which lists each change and its reason, previews the diff, and applies the ones you leave ticked.
+
+`--status` exits 2 when the plan is not empty and 3 when something needs attention (an instance
+outside its sandbox, a stale launcher, a policy error or an enabled profile with missing
+includes), so a systemd timer or monitoring check can watch it.
+
 ## Checking and debugging
 
 ```bash

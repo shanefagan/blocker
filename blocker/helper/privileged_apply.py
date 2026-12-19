@@ -38,6 +38,9 @@ XDG_TUNABLE_FILE = APPARMOR_ROOT / "tunables" / "xdg-user-dirs.d" / "blocker"
 DISABLE_DIR = APPARMOR_ROOT / "disable"
 FORCE_COMPLAIN_DIR = APPARMOR_ROOT / "force-complain"
 AA_ENABLED_PARAM = Path("/sys/module/apparmor/parameters/enabled")
+AA_PROFILES_LIST = Path("/sys/kernel/security/apparmor/profiles")
+# Top-level profiles only: a line starting in column 0 with `profile NAME` or an absolute path
+_TOP_PROFILE_RE = re.compile(r'^(?:profile\s+("[^"\n]+"|\S+)|(/[^\s{]+))[^\n]*\{', re.MULTILINE)
 LINK_KINDS = ("set_disable_symlink", "set_force_complain_symlink")
 AA_KINDS = {"write_file", "delete_file", *LINK_KINDS, "reload_apparmor", "unload_apparmor"}
 STAGING_DIRNAME = ".blocker-staging"
@@ -395,6 +398,32 @@ def _load_argv(parser: str, prof: Path) -> list[str]:
     return [parser, "-r", *(["-C"] if fc.exists() or fc.is_symlink() else []), str(prof)]
 
 
+def loaded_modes(paths: list[str]) -> dict[str, dict[str, str]]:
+    """{profile file: {profile name: mode in the kernel}} for the top-level profiles each file defines.
+
+    Only root can read the kernel's list, so the helper reports it for the files a transaction
+    touched and the client checks each loaded in the mode its file says ("not loaded" if absent).
+    """
+    try:
+        listing = AA_PROFILES_LIST.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    kernel: dict[str, str] = {}
+    for line in listing.splitlines():
+        name, sep, mode = line.rpartition(" (")
+        if sep and mode.endswith(")"):
+            kernel[name] = mode[:-1]
+    out: dict[str, dict[str, str]] = {}
+    for raw in paths:
+        try:
+            text = Path(raw).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        names = [(m.group(1) or m.group(2)).strip('"') for m in _TOP_PROFILE_RE.finditer(text)]
+        out[raw] = {n: kernel.get(n, "not loaded") for n in names if "@{" not in n}
+    return out
+
+
 def _reload_profiles(paths: list[str]) -> list[str]:
     errors: list[str] = []
     if not paths or not shutil.which("apparmor_parser", path=SAFE_PATH) or not apparmor_running():
@@ -623,7 +652,14 @@ def apply_plan(actions: list[dict], uid: str, tx_root: Path | None = None) -> di
     )
     prune_transactions(tx.dir.parent)
     touched_aa = any(a.get("kind") in AA_KINDS for a in actions)
-    return {"ok": True, "results": results, "txid": tx.txid, "apparmor_inactive": touched_aa and not apparmor_running()}
+    inactive = touched_aa and not apparmor_running()
+    return {
+        "ok": True,
+        "results": results,
+        "txid": tx.txid,
+        "apparmor_inactive": inactive,
+        "loaded": {} if inactive else loaded_modes(tx.manifest["reload_profiles"]),
+    }
 
 
 def rollback_transaction(txid: str, uid: str, *, force: bool = False, tx_root: Path | None = None) -> dict:

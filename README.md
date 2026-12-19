@@ -143,6 +143,9 @@ blockerctl --import-rules <src> --yes [--allowed-signers FILE] [--allow-dangerou
 blockerctl --lint-bwrap <APP_ID>          # flag settings that weaken a saved sandbox
 blockerctl --permissions <APP_ID> [--json] # what an app can reach and which layer enforces each limit
 blockerctl --coverage [--json]            # wrapped apps running outside their sandbox, stale launchers (exit 3)
+blockerctl --status [--json]              # layers, policy, plan, coverage and health in one summary (exit 2/3)
+blockerctl --plan [--diff] [--out FILE]   # changes that make the system match its policy (exit 2 if any)
+blockerctl --apply [FILE] [--yes]         # apply the plan as one transaction, then verify it (docs/policy.md)
 blockerctl --cat-policy <APP_ID>          # an app's merged policy, with the file and line of each value
 blockerctl --check-policy                 # validate every policy file and preset
 blockerctl --check-install                # verify imports and offscreen Qt6 initialization

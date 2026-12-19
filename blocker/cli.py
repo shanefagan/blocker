@@ -40,8 +40,25 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
     act.add_argument(
         "--coverage", action="store_true", help="list sandboxed apps running outside their sandbox (exit 3 if any)"
     )
-    p.add_argument("--json", action="store_true", help="with --coverage or --permissions: print JSON")
-    p.add_argument("--yes", action="store_true", help="with --import-rules: apply instead of a dry run")
+    act.add_argument(
+        "--status", action="store_true", help="summarise layers, policy, plan, coverage and health (exit 2/3)"
+    )
+    act.add_argument(
+        "--plan", action="store_true", help="list the changes that make the system match its policy (exit 2 if any)"
+    )
+    act.add_argument(
+        "--apply",
+        nargs="?",
+        const="",
+        metavar="PLAN_JSON",
+        help="apply the plan (or a plan saved with --plan --out, if the system has not changed since)",
+    )
+    p.add_argument("--json", action="store_true", help="with --coverage, --permissions, --plan or --status: print JSON")
+    p.add_argument("--diff", action="store_true", help="with --plan or --apply: show each file change as a diff")
+    p.add_argument("--out", metavar="FILE", help="with --plan: also save the plan as JSON for --apply")
+    p.add_argument(
+        "--yes", action="store_true", help="with --import-rules: apply instead of a dry run; with --apply: don't ask"
+    )
     p.add_argument("--force", action="store_true", help="with --revert*: overwrite files changed since")
     p.add_argument(
         "--allow-dangerous", action="store_true", help="with --import-rules: accept profiles that weaken sandboxes"
@@ -72,6 +89,9 @@ def wants_cli(ns: argparse.Namespace) -> bool:
             ns.permissions,
             ns.cat_policy,
             ns.check_policy,
+            ns.status,
+            ns.plan,
+            ns.apply is not None,
         )
     )
 
@@ -398,6 +418,107 @@ def _coverage(*, as_json: bool) -> int:
     return code
 
 
+def _current_plan() -> tuple[list, dict, object, bool]:
+    from blocker.backends.bwrap import is_bwrap_available
+    from blocker.plan import build_plan
+
+    apps, profiles = _discover()
+    bwrap_ok = is_bwrap_available()
+    return apps, profiles, build_plan(apps, profiles, bwrap_ok=bwrap_ok), bwrap_ok
+
+
+def format_plan(plan, *, diff: bool = False) -> str:
+    """Human-readable plan: one line per change, its reason, and optionally the file diffs."""
+    from blocker.backends.polkit import format_actions_diff
+    from blocker.plan import LAYER_LABELS, count
+
+    if not plan.items:
+        lines = ["In sync: the system matches its policy files and Blocker's records."]
+    else:
+        pw = len(plan.root_items)
+        lines = [count(len(plan.items), "change") + (f", {pw} need your password:" if pw else ":")]
+        for n, item in enumerate(plan.items, start=1):
+            lines.append(f"{n:>3}. [{LAYER_LABELS[item.layer]}] {item.change}")
+            lines.append(f"     why: {item.reason}")
+            if diff and item.detail:
+                lines.append(f"     does: {item.detail}")
+        if diff and plan.root_items:
+            lines += ["", format_actions_diff([a for i in plan.root_items for a in i.actions])]
+    lines += [f"note: {n}" for n in plan.notes]
+    if plan.items:
+        lines.append(f"digest: {plan.digest}")
+    return "\n".join(lines)
+
+
+def _plan(*, as_json: bool, diff: bool, out: str | None) -> int:
+    _apps, _profiles, plan, _ok = _current_plan()
+    if out:
+        Path(out).expanduser().write_text(json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(plan.to_dict(), indent=2) if as_json else format_plan(plan, diff=diff))
+    return 2 if plan.items else 0
+
+
+def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
+    from blocker.plan import apply_plan, build_plan, count, still_planned
+
+    apps, _profiles, plan, bwrap_ok = _current_plan()
+    if saved:
+        try:
+            want = json.loads(Path(saved).expanduser().read_text(encoding="utf-8")).get("digest", "")
+        except (OSError, ValueError, AttributeError) as exc:
+            sys.stderr.write(f"Could not read the saved plan {saved}: {exc}\n")
+            return 1
+        if want != plan.digest:
+            sys.stderr.write(
+                "The system or its policy files changed since that plan was made, so it was not applied. "
+                "Run blockerctl --plan again.\n"
+            )
+            return 1
+    print(format_plan(plan, diff=diff))
+    if not plan.items:
+        return 0
+    if not assume_yes:
+        if not sys.stdin.isatty():
+            sys.stderr.write("Not applied: add --yes to apply without a terminal to confirm in.\n")
+            return 2
+        if input(f"Apply {count(len(plan.items), 'change')}? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing changed.")
+            return 1
+    result = apply_plan(plan, apps)
+    print(result.message)
+    for item, err in result.failed:
+        sys.stderr.write(f"failed: {item.change}: {err}\n")
+    for problem in result.verify:
+        sys.stderr.write(f"verify: {problem}\n")
+    if not result.ok:
+        return 1
+    apps2, profiles2 = _discover()
+    left = still_planned(result.applied, build_plan(apps2, profiles2, bwrap_ok=bwrap_ok))
+    for item in left:
+        sys.stderr.write(f"verify: still differs after applying: {item.change}\n")
+    return 4 if result.verify or left else 0
+
+
+def _status(*, as_json: bool) -> int:
+    from blocker.backends.firewall import detect_firewall_backend
+    from blocker.backends.mac import detect_mac_support
+    from blocker.status import exit_code, format_status, status_report
+
+    apps, profiles, plan, bwrap_ok = _current_plan()
+    changes = HistoryDB().list_changes(limit=1)
+    report = status_report(
+        apps,
+        profiles,
+        plan,
+        bwrap_ok=bwrap_ok,
+        apparmor_ok=detect_mac_support().apparmor,
+        firewall=detect_firewall_backend(),
+        last_change=changes[0] if changes else None,
+    )
+    print(json.dumps(report, indent=2) if as_json else format_status(report))
+    return exit_code(report)
+
+
 def run(ns: argparse.Namespace) -> int:
     if ns.version:
         print(f"blocker {selfcheck.blocker_version()}")
@@ -428,6 +549,12 @@ def run(ns: argparse.Namespace) -> int:
         return _cat_policy(ns.cat_policy)
     if ns.check_policy:
         return _check_policy()
+    if ns.status:
+        return _status(as_json=ns.json)
+    if ns.plan:
+        return _plan(as_json=ns.json, diff=ns.diff, out=ns.out)
+    if ns.apply is not None:
+        return _apply(ns.apply, assume_yes=ns.yes, diff=ns.diff)
     return 2
 
 

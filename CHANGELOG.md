@@ -4,6 +4,18 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-19
+
+### Added
+- **Plan, apply, status.** Policy files and Blocker's own records now describe how the machine should be, and Blocker works out what differs. `blockerctl --plan` lists each change with the reason for it: a launcher to wrap or unwrap because of an app's `sandbox:` setting, a launcher a package update made stale, deny rules a policy asks the kernel to hold, Blocker's section of a `local/` file edited by hand, an AppArmor mode that differs from the one you chose (where `aa-install` manages modes), or a profile copy behind its packaged original. An empty plan means in sync. `--diff` shows the file changes, `--json` the data, and `--out FILE` saves the plan.
+- `blockerctl --apply [FILE]` applies the plan: system file changes as one transaction (one password prompt, rolled back whole on failure, listed in History), then launcher changes. A saved plan carries a digest of the exact changes and file contents and is refused if anything changed after it was made.
+- **Verify after applying.** The root helper now reports which mode the kernel loaded each touched profile in. After a plan is applied Blocker checks those modes against the files and plans again, and reports anything that still differs (exit status 4).
+- `blockerctl --status` sums up layers, policy files, the plan, sandbox coverage, profile health and the last change in a few lines (`--json` too). It exits 2 when the plan is not empty and 3 when something needs attention, for timers and monitoring.
+- In the app, the rail shows **Policy: in sync** or the number of changes with a **Review** link. The plan dialog lists every change and its reason, previews the diff, and applies the ones you leave ticked.
+
+### Changed
+- Where a policy file sets `sandbox:`, the reported origin now includes the line number.
+
 ## [0.14.1] - 2026-12-19
 
 ### Fixed

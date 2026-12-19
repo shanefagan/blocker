@@ -34,6 +34,7 @@ class HelperResult:
     details: str = ""  # raw tool output for a "Show Details" box; never the headline
     apparmor_inactive: bool = False  # saved, but the running kernel has AppArmor off
     restore_errors: list[str] = field(default_factory=list)
+    loaded: dict[str, dict[str, str]] = field(default_factory=dict)  # profile file -> {name: kernel mode}
 
 
 APPARMOR_OFF_SENTENCE = "AppArmor isn't running in this kernel, so the profile could not be loaded."
@@ -116,6 +117,14 @@ def helper_command() -> list[str]:
     )
 
 
+def _loaded(raw: object) -> dict[str, dict[str, str]]:
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(path): {str(n): str(m) for n, m in modes.items()} for path, modes in raw.items() if isinstance(modes, dict)
+    }
+
+
 def run_helper(payload: dict, *, timeout: int = 180) -> HelperResult:
     try:
         cmd = helper_command()
@@ -166,6 +175,7 @@ def run_helper(payload: dict, *, timeout: int = 180) -> HelperResult:
                 details=details,
                 apparmor_inactive=inactive,
                 restore_errors=restore,
+                loaded=_loaded(parsed.get("loaded")),
             )
     combined = "\n".join(x for x in (stdout, res.stderr.strip()) if x)
     if not combined:

@@ -597,7 +597,7 @@ class PolicyStore:
                 for key, value in flatten_launcher(src["launcher"], pf).items():
                     out[key] = Setting(value, f"{pf.where()}{where_tag}")
             if "sandbox" in src:
-                out["sandbox"] = Setting(src["sandbox"], f"{pf.where()}{where_tag}")
+                out["sandbox"] = Setting(src["sandbox"], f"{pf.where('sandbox', src)}{where_tag}")
             if "enforce" in src:
                 enforce = src["enforce"]
 

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from blocker.backends.history_db import HistoryDB, build_inverse_privileged_actions
-from blocker.backends.privileged_client import run_helper
+from blocker.backends.privileged_client import HelperResult, run_helper
 from blocker.models import PrivilegedAction
 
 
@@ -55,6 +55,63 @@ def _firewalld_lines(argv: list[str]) -> list[str]:
     return [perm, runtime]
 
 
+def format_actions_diff(actions: list[PrivilegedAction]) -> str:
+    """Unified diffs and the equivalent commands for privileged actions."""
+    if not actions:
+        return "# No pending privileged changes."
+
+    blocks: list[str] = []
+    for idx, act in enumerate(actions, start=1):
+        header = f"=== [{idx}] {act.description} ==="
+        if act.kind == "write_file":
+            diff_lines = list(
+                difflib.unified_diff(
+                    act.old_content.splitlines(keepends=True),
+                    act.new_content.splitlines(keepends=True),
+                    fromfile=f"{act.target_path} (current)",
+                    tofile=f"{act.target_path} (staged)",
+                )
+            )
+            diff_body = "".join(diff_lines) if diff_lines else "(File content unchanged)"
+            blocks.append(f"{header}\n{diff_body.rstrip()}")
+        elif act.kind == "delete_file":
+            blocks.append(f"{header}\nrm -f {shlex.quote(act.target_path)}")
+        elif act.kind == "set_disable_symlink":
+            prof_name = Path(act.target_path).name
+            if act.enabled and act.keep_loaded:
+                cmd = f"ln -sf ../{shlex.quote(prof_name)} /etc/apparmor.d/disable/{shlex.quote(prof_name)}"
+            elif act.enabled:
+                cmd = (
+                    f"ln -sf ../{shlex.quote(prof_name)} /etc/apparmor.d/disable/{shlex.quote(prof_name)}\n"
+                    f"apparmor_parser -R {shlex.quote(act.target_path)}"
+                )
+            else:
+                cmd = (
+                    f"rm -f /etc/apparmor.d/disable/{shlex.quote(prof_name)}\n"
+                    f"apparmor_parser -r {shlex.quote(act.target_path)}"
+                )
+            blocks.append(f"{header}\n{cmd}")
+        elif act.kind == "set_force_complain_symlink":
+            q, qp = shlex.quote(Path(act.target_path).name), shlex.quote(act.target_path)
+            cmd = (
+                f"ln -sf ../{q} /etc/apparmor.d/force-complain/{q}\napparmor_parser -r -C {qp}"
+                if act.enabled
+                else f"rm -f /etc/apparmor.d/force-complain/{q}\napparmor_parser -r {qp}"
+            )
+            blocks.append(f"{header}\n{cmd}")
+        elif act.kind == "reload_apparmor":
+            blocks.append(f"{header}\napparmor_parser -r {shlex.quote(act.target_path)}")
+        elif act.kind == "unload_apparmor":
+            blocks.append(f"{header}\napparmor_parser -R {shlex.quote(act.target_path)}")
+        elif act.kind in ("ufw_cmd", "service_cmd", "pacman_install"):
+            cmd_str = " ".join(shlex.quote(a) for a in act.argv)
+            blocks.append(f"{header}\n{cmd_str}")
+        elif act.kind == "firewalld_cmd":
+            blocks.append(f"{header}\n" + "\n".join(_firewalld_lines(act.argv)))
+
+    return "\n\n".join(blocks)
+
+
 class ChangeQueue:
     """Tracks staged AppArmor and UFW actions before atomic Polkit execution."""
 
@@ -62,6 +119,7 @@ class ChangeQueue:
         self.db = db or HistoryDB()
         self._actions: list[PrivilegedAction] = []
         self._listeners: list[Callable[[], None]] = []
+        self.last_result: HelperResult | None = None  # the helper's answer to the last apply
 
     @property
     def actions(self) -> list[PrivilegedAction]:
@@ -109,59 +167,7 @@ class ChangeQueue:
 
     def format_diff_preview(self) -> str:
         """Render unified diffs and CLI commands for all queued actions."""
-        if not self._actions:
-            return "# No pending privileged changes."
-
-        blocks: list[str] = []
-        for idx, act in enumerate(self._actions, start=1):
-            header = f"=== [{idx}] {act.description} ==="
-            if act.kind == "write_file":
-                diff_lines = list(
-                    difflib.unified_diff(
-                        act.old_content.splitlines(keepends=True),
-                        act.new_content.splitlines(keepends=True),
-                        fromfile=f"{act.target_path} (current)",
-                        tofile=f"{act.target_path} (staged)",
-                    )
-                )
-                diff_body = "".join(diff_lines) if diff_lines else "(File content unchanged)"
-                blocks.append(f"{header}\n{diff_body.rstrip()}")
-            elif act.kind == "delete_file":
-                blocks.append(f"{header}\nrm -f {shlex.quote(act.target_path)}")
-            elif act.kind == "set_disable_symlink":
-                prof_name = Path(act.target_path).name
-                if act.enabled and act.keep_loaded:
-                    cmd = f"ln -sf ../{shlex.quote(prof_name)} /etc/apparmor.d/disable/{shlex.quote(prof_name)}"
-                elif act.enabled:
-                    cmd = (
-                        f"ln -sf ../{shlex.quote(prof_name)} /etc/apparmor.d/disable/{shlex.quote(prof_name)}\n"
-                        f"apparmor_parser -R {shlex.quote(act.target_path)}"
-                    )
-                else:
-                    cmd = (
-                        f"rm -f /etc/apparmor.d/disable/{shlex.quote(prof_name)}\n"
-                        f"apparmor_parser -r {shlex.quote(act.target_path)}"
-                    )
-                blocks.append(f"{header}\n{cmd}")
-            elif act.kind == "set_force_complain_symlink":
-                q, qp = shlex.quote(Path(act.target_path).name), shlex.quote(act.target_path)
-                cmd = (
-                    f"ln -sf ../{q} /etc/apparmor.d/force-complain/{q}\napparmor_parser -r -C {qp}"
-                    if act.enabled
-                    else f"rm -f /etc/apparmor.d/force-complain/{q}\napparmor_parser -r {qp}"
-                )
-                blocks.append(f"{header}\n{cmd}")
-            elif act.kind == "reload_apparmor":
-                blocks.append(f"{header}\napparmor_parser -r {shlex.quote(act.target_path)}")
-            elif act.kind == "unload_apparmor":
-                blocks.append(f"{header}\napparmor_parser -R {shlex.quote(act.target_path)}")
-            elif act.kind in ("ufw_cmd", "service_cmd", "pacman_install"):
-                cmd_str = " ".join(shlex.quote(a) for a in act.argv)
-                blocks.append(f"{header}\n{cmd_str}")
-            elif act.kind == "firewalld_cmd":
-                blocks.append(f"{header}\n" + "\n".join(_firewalld_lines(act.argv)))
-
-        return "\n\n".join(blocks)
+        return format_actions_diff(self._actions)
 
     def export_shell_script(self) -> str:
         """Export queued actions as an auditable standalone root shell script."""
@@ -229,6 +235,7 @@ class ChangeQueue:
         # Package installs (e.g. apparmor.d + post-install profile compilation) need a generous timeout
         has_pkg_install = any(a.kind == "pacman_install" for a in batch)
         res = run_helper(payload, timeout=600 if has_pkg_install else 180)
+        self.last_result = res
         if not res.ok:
             return False, res.message, res.results, []  # run_helper already says whether it rolled back
         for _act, meta in paired:

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -51,8 +52,9 @@ from blocker.backends.net_intel import (
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.system_posture import SystemPostureReport, collect_system_posture
 from blocker.backends.ufw import load_ufw_state
-from blocker.i18n import tr
+from blocker.i18n import tr, trn
 from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwState, format_bytes
+from blocker.plan import LAYER_LABELS, Plan, build_plan
 from blocker.ui import theme
 from blocker.ui.app_page import ApplicationsPage
 from blocker.ui.apparmor_page import AppArmorPage
@@ -82,6 +84,7 @@ class _SystemStateSnapshot:
     aa_d_in_repo: bool
     firewall_backend: str
     firewalld_state: FirewalldState | None = None
+    plan: Plan | None = None  # None: the plan could not be worked out
 
 
 class _StateRefreshWorker(QThread):
@@ -127,6 +130,11 @@ class _StateRefreshWorker(QThread):
         aa_d_in_repo = is_apparmor_d_in_repos() if mac.apparmor else False
         firewall_backend = detect_firewall_backend()
         firewalld_state = load_firewalld_state() if firewall_backend == "firewalld" else None
+        try:
+            plan = build_plan(apps, {p.filename: p for p in profiles}, bwrap_ok=bwrap_ok)
+        except Exception:
+            logging.getLogger(__name__).exception("Could not work out the plan")
+            plan = None
 
         self.snapshotReady.emit(
             _SystemStateSnapshot(
@@ -147,6 +155,7 @@ class _StateRefreshWorker(QThread):
                 aa_d_in_repo=aa_d_in_repo,
                 firewall_backend=firewall_backend,
                 firewalld_state=firewalld_state,
+                plan=plan,
             )
         )
 
@@ -210,6 +219,7 @@ class MainWindow(QMainWindow):
         self._cached_profiles: list[AppArmorProfile] = []
         self._cached_ufw = UfwState()
         self._cached_apps: list[DesktopApp] = []
+        self._cached_plan: Plan | None = None
         self._restyle_pending = False
         self._elf_cache: dict[str, tuple[list[str], bool]] = {}
         self._net_worker: _NetTickWorker | None = None
@@ -300,7 +310,11 @@ class MainWindow(QMainWindow):
         self.rail_bwrap_lbl = QLabel(tr("bwrap: …"))
         self.rail_platform_lbl = QLabel(tr("Platform: …"))
         self.rail_ebpf_lbl = QLabel(tr("○ Live Monitor: Idle"))
+        self.rail_plan_lbl = QLabel(tr("Policy: …"))
+        self.rail_plan_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.rail_plan_lbl.linkActivated.connect(lambda _href: self._open_plan_dialog())
         for lbl in (
+            self.rail_plan_lbl,
             self.rail_lsm_lbl,
             self.rail_ufw_lbl,
             self.rail_bwrap_lbl,
@@ -595,6 +609,8 @@ class MainWindow(QMainWindow):
         self._cached_profiles = profiles
         self._cached_ufw = ufw_state
         self._cached_apps = apps
+        self._cached_plan = snap.plan
+        self._show_plan_state(snap.plan)
         self._apply_mac_support(snap.mac)
         self.apparmor_page.editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
         self.app_page.aa_editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
@@ -687,6 +703,36 @@ class MainWindow(QMainWindow):
                     count=count, plural=plural
                 )
             )
+
+    def _show_plan_state(self, plan: Plan | None) -> None:
+        if plan is None:
+            self.rail_plan_lbl.setText(tr("○ Policy: could not check"))
+            self.rail_plan_lbl.setToolTip(tr("Working out the plan failed; see the log."))
+        elif not plan.items:
+            self.rail_plan_lbl.setText(tr("● Policy: in sync"))
+            self.rail_plan_lbl.setToolTip(tr("The system matches its policy files and Blocker's records."))
+        else:
+            self.rail_plan_lbl.setText(
+                trn(
+                    '▲ Policy: {n} change · <a href="plan">Review</a>',
+                    '▲ Policy: {n} changes · <a href="plan">Review</a>',
+                    len(plan.items),
+                ).format(n=len(plan.items))
+            )
+            layers = ", ".join(f"{n} {tr(LAYER_LABELS[k]).lower()}" for k, n in plan.by_layer().items())
+            self.rail_plan_lbl.setToolTip(
+                tr("Changes that bring the system in line with policy: {layers}").format(layers=layers)
+            )
+        self._fit_rail()
+
+    def _open_plan_dialog(self) -> None:
+        from blocker.ui.plan_dialog import PlanDialog
+
+        if self._cached_plan is None:
+            return
+        dlg = PlanDialog(self._cached_plan, self._cached_apps, self.db, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.applied:
+            self.reload_system_state()
 
     def _open_review_dialog(self) -> None:
         dlg = ReviewChangesDialog(self.queue, self)

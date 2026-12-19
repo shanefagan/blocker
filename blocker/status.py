@@ -1,0 +1,151 @@
+"""One summary of where this machine stands: layers, policy files, the plan, coverage and health.
+
+`blockerctl --status` prints it; `--status --json` gives the same data to scripts and timers.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+from typing import Any
+
+from blocker.models import AppArmorMode, AppArmorProfile, DesktopApp
+from blocker.plan import LAYER_LABELS, Plan, count, recorded_modes
+
+EXIT_OK = 0
+EXIT_CHANGES = 2  # the plan is not empty
+EXIT_PROBLEMS = 3  # instances outside their sandbox, stale launchers, broken profiles
+
+
+def status_report(
+    apps: list[DesktopApp],
+    profiles: dict[str, AppArmorProfile],
+    plan: Plan,
+    *,
+    bwrap_ok: bool,
+    apparmor_ok: bool,
+    firewall: str,
+    last_change: Any = None,
+) -> dict[str, Any]:
+    from blocker import policy, policy_render
+    from blocker.selfcheck import blocker_version
+
+    store = policy_render.get_store() if policy_render.policy_enabled() else None
+    by_layer = Counter(pf.layer for pf in store.files) if store is not None else Counter()
+    enabled = [p for p in profiles.values() if not p.is_disabled]
+    modes = Counter(p.mode.value for p in enabled)
+    report: dict[str, Any] = {
+        "version": blocker_version(),
+        "layers": {
+            "bubblewrap": bwrap_ok,
+            "apparmor": apparmor_ok,
+            "firewall": firewall,
+        },
+        "policy": {
+            "enabled": store is not None,
+            "files": dict(by_layer),
+            "errors": list(store.errors) if store is not None else [],
+            "directory": str(policy.user_policy_dir()),
+            "every_launch": sum(1 for a in apps if a.policy_sandbox == "every-launch"),
+        },
+        "plan": {
+            "changes": len(plan.items),
+            "needs_password": len(plan.root_items),
+            "by_layer": plan.by_layer(),
+            "digest": plan.digest,
+            "notes": list(plan.notes),
+        },
+        "coverage": {
+            "wrapped": sum(1 for a in apps if a.is_bwrap_overridden),
+            "outside_sandbox": {a.app_id: len(a.outside_sandbox) for a in apps if a.outside_sandbox},
+            "stale_launchers": {a.app_id: a.launcher_stale for a in apps if a.launcher_stale},
+        },
+        "health": {
+            "broken_profiles": sorted(p.filename for p in enabled if not p.is_healthy),
+            "stale_copies": sorted(p.filename for p in profiles.values() if p.copy_of and p.copy_stale),
+        },
+        "last_change": None,
+    }
+    if apparmor_ok:
+        report["layers"]["apparmor_profiles"] = {
+            "enforce": modes.get(AppArmorMode.ENFORCE.value, 0),
+            "complain": modes.get(AppArmorMode.COMPLAIN.value, 0),
+            "unconfined": modes.get(AppArmorMode.UNCONFINED.value, 0),
+            "disabled": len(profiles) - len(enabled),
+            "modes_recorded": len(recorded_modes()),
+        }
+    if last_change is not None:
+        report["last_change"] = {
+            "id": last_change.id,
+            "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(last_change.created_at)),
+            "title": last_change.title,
+            "status": last_change.status,
+            "txid": last_change.txid or "",
+        }
+    return report
+
+
+def exit_code(report: dict[str, Any]) -> int:
+    cov, health = report["coverage"], report["health"]
+    if cov["outside_sandbox"] or cov["stale_launchers"] or health["broken_profiles"] or report["policy"]["errors"]:
+        return EXIT_PROBLEMS
+    return EXIT_CHANGES if report["plan"]["changes"] else EXIT_OK
+
+
+def _few(names: list[str], n: int = 4) -> str:
+    return ", ".join(names[:n]) + (f" and {len(names) - n} more" if len(names) > n else "")
+
+
+def format_status(report: dict[str, Any]) -> str:
+    lay, pol, plan, cov, health = (report[k] for k in ("layers", "policy", "plan", "coverage", "health"))
+    lines = [f"Blocker {report['version']}"]
+
+    parts = [f"Bubblewrap {'ready' if lay['bubblewrap'] else 'missing'}"]
+    if lay["apparmor"]:
+        aa = lay["apparmor_profiles"]
+        recorded = f", {aa['modes_recorded']} modes recorded" if aa["modes_recorded"] else ""
+        parts.append(f"AppArmor ({aa['enforce']} enforce, {aa['complain']} complain{recorded})")
+    parts.append(f"firewall: {lay['firewall']}")
+    lines.append("Layers:    " + " · ".join(parts))
+
+    if not pol["enabled"]:
+        lines.append("Policy:    off (BLOCKER_NO_POLICY is set)")
+    else:
+        files = pol["files"]
+        counted = ", ".join(f"{n} {layer}" for layer, n in sorted(files.items())) or "none yet"
+        lines.append(f"Policy:    files: {counted} · {count(pol['every_launch'], 'app')} set to sandbox every launch")
+        lines += [f"           ⚠ {e}" for e in pol["errors"]]
+
+    if not plan["changes"]:
+        lines.append("Plan:      in sync")
+    else:
+        layers = ", ".join(f"{n} {LAYER_LABELS.get(k, k).lower()}" for k, n in plan["by_layer"].items())
+        pw = f"; {plan['needs_password']} need your password" if plan["needs_password"] else ""
+        lines.append(f"Plan:      {count(plan['changes'], 'change')} ({layers}{pw}). See blockerctl --plan")
+    lines += [f"           note: {n}" for n in plan["notes"]]
+
+    if not cov["wrapped"]:
+        lines.append("Coverage:  no launchers wrapped")
+    elif not cov["outside_sandbox"] and not cov["stale_launchers"]:
+        lines.append(f"Coverage:  {count(cov['wrapped'], 'wrapped app')}, every running instance inside its sandbox")
+    else:
+        lines.append(f"Coverage:  {count(cov['wrapped'], 'wrapped app')}. See blockerctl --coverage")
+        lines += [f"           ⚠ {app}: {count(n, 'instance')} outside" for app, n in cov["outside_sandbox"].items()]
+        lines += [f"           ⚠ {app}: launch command out of date" for app in cov["stale_launchers"]]
+
+    if lay["apparmor"]:
+        if health["broken_profiles"]:
+            lines.append(
+                f"Health:    {count(len(health['broken_profiles']), 'enabled profile')} with missing include files: "
+                + _few(health["broken_profiles"])
+            )
+        else:
+            lines.append("Health:    every enabled profile has its includes")
+        if health["stale_copies"]:
+            lines.append("           copies behind their packaged profile: " + _few(health["stale_copies"]))
+
+    last = report["last_change"]
+    if last:
+        tx = f" (transaction {last['txid']})" if last["txid"] else ""
+        lines.append(f"Last:      #{last['id']} {last['when']} {last['title']} [{last['status']}]{tx}")
+    return "\n".join(lines)

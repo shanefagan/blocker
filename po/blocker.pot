@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-19 12:41+0000\n"
+"POT-Creation-Date: 2026-12-19 13:05+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -2185,6 +2185,7 @@ msgid "Timestamp"
 msgstr ""
 
 #: blocker/ui/history_page.py:138
+#: blocker/ui/plan_dialog.py:65
 msgid "Layer"
 msgstr ""
 
@@ -2319,190 +2320,284 @@ msgstr ""
 msgid "Revert {n_prob_list} flagged problematic change(s) in reverse chronological order?"
 msgstr ""
 
-#: blocker/ui/main_window.py:190
+#: blocker/ui/main_window.py:199
 #, python-brace-format
 msgid "{app_name} — Application Confinement, Network Radar & Firewall"
 msgstr ""
 
-#: blocker/ui/main_window.py:251
+#: blocker/ui/main_window.py:261
 #, python-brace-format
 msgid "v{version} · Security Workbench"
 msgstr ""
 
-#: blocker/ui/main_window.py:298
+#: blocker/ui/main_window.py:308
 msgid "AppArmor: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:299
+#: blocker/ui/main_window.py:309
 msgid "UFW: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:300
+#: blocker/ui/main_window.py:310
 msgid "bwrap: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:301
+#: blocker/ui/main_window.py:311
 msgid "Platform: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:302
-#: blocker/ui/main_window.py:452
+#: blocker/ui/main_window.py:312
+#: blocker/ui/main_window.py:466
 msgid "○ Live Monitor: Idle"
 msgstr ""
 
-#: blocker/ui/main_window.py:318
-#: blocker/ui/main_window.py:453
+#: blocker/ui/main_window.py:313
+msgid "Policy: …"
+msgstr ""
+
+#: blocker/ui/main_window.py:332
+#: blocker/ui/main_window.py:467
 #: blocker/ui/radar_page.py:86
 #: blocker/ui/radar_page.py:239
 msgid "▶ Start eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:319
+#: blocker/ui/main_window.py:333
 msgid "Start or stop the live eBPF network monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:320
+#: blocker/ui/main_window.py:334
 msgid "Optional live per-process network monitor (runs only while Blocker is open)"
 msgstr ""
 
-#: blocker/ui/main_window.py:326
+#: blocker/ui/main_window.py:340
 msgid "AI suggestions (MCP)"
 msgstr ""
 
-#: blocker/ui/main_window.py:328
+#: blocker/ui/main_window.py:342
 msgid ""
 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
 "Its suggestions show up as \"✦ AI suggestion\" in the Applications list. You review each\n"
 "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
 msgstr ""
 
-#: blocker/ui/main_window.py:338
-#: blocker/ui/main_window.py:584
+#: blocker/ui/main_window.py:352
+#: blocker/ui/main_window.py:598
 msgid "↻ Refresh State (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:339
+#: blocker/ui/main_window.py:353
 msgid "Refresh system state"
 msgstr ""
 
-#: blocker/ui/main_window.py:360
+#: blocker/ui/main_window.py:374
 msgid "0 privileged changes staged"
 msgstr ""
 
-#: blocker/ui/main_window.py:363
+#: blocker/ui/main_window.py:377
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:367
+#: blocker/ui/main_window.py:381
 msgid "Review Diff && Apply (pkexec)…"
 msgstr ""
 
-#: blocker/ui/main_window.py:404
+#: blocker/ui/main_window.py:418
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:432
+#: blocker/ui/main_window.py:446
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:434
+#: blocker/ui/main_window.py:448
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:449
+#: blocker/ui/main_window.py:463
 msgid "● Live Monitor: Active"
 msgstr ""
 
-#: blocker/ui/main_window.py:450
+#: blocker/ui/main_window.py:464
 #: blocker/ui/radar_page.py:232
 msgid "■ Stop eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:460
+#: blocker/ui/main_window.py:474
 #, python-brace-format
 msgid "● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s"
 msgstr ""
 
-#: blocker/ui/main_window.py:570
+#: blocker/ui/main_window.py:584
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:571
+#: blocker/ui/main_window.py:585
 msgid "Refreshing AppArmor, UFW, privileges, and history…"
 msgstr ""
 
-#: blocker/ui/main_window.py:604
+#: blocker/ui/main_window.py:620
 #, python-brace-format
 msgid "● AppArmor: {value} ({repo_n} repo)"
 msgstr ""
 
-#: blocker/ui/main_window.py:607
+#: blocker/ui/main_window.py:623
 #, python-brace-format
 msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
 msgstr ""
 
-#: blocker/ui/main_window.py:615
+#: blocker/ui/main_window.py:631
 #, python-brace-format
 msgid "● firewalld: {default_zone}"
 msgstr ""
 
-#: blocker/ui/main_window.py:618
+#: blocker/ui/main_window.py:634
 #, python-brace-format
 msgid "● UFW: {value} ({n_rules} rules)"
 msgstr ""
 
-#: blocker/ui/main_window.py:622
+#: blocker/ui/main_window.py:638
 #, python-brace-format
 msgid "● bwrap: {value}"
 msgstr ""
 
-#: blocker/ui/main_window.py:625
+#: blocker/ui/main_window.py:641
 #, python-brace-format
 msgid "{sb_dot} SB: {secure_boot_state} · {tpm_state}"
 msgstr ""
 
-#: blocker/ui/main_window.py:630
+#: blocker/ui/main_window.py:646
 #, python-brace-format
 msgid "Lockdown: {lockdown_state} · Boot: {boot_mode}"
 msgstr ""
 
-#: blocker/ui/main_window.py:639
+#: blocker/ui/main_window.py:655
 #, python-brace-format
 msgid "  History && Rollback ({prob_n}⚠)"
 msgstr ""
 
-#: blocker/ui/main_window.py:641
+#: blocker/ui/main_window.py:657
 msgid "  History && Rollback"
 msgstr ""
 
-#: blocker/ui/main_window.py:668
+#: blocker/ui/main_window.py:684
 #, python-brace-format
 msgid "{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · "
 msgstr ""
 
-#: blocker/ui/main_window.py:671
+#: blocker/ui/main_window.py:687
 #, python-brace-format
 msgid "{n_profiles} AppArmor profiles · "
 msgstr ""
 
-#: blocker/ui/main_window.py:673
+#: blocker/ui/main_window.py:689
 #, python-brace-format
 msgid "firewalld zone {default_zone} · "
 msgstr ""
 
-#: blocker/ui/main_window.py:675
+#: blocker/ui/main_window.py:691
 #, python-brace-format
 msgid "{n_rules} UFW rules · "
 msgstr ""
 
-#: blocker/ui/main_window.py:677
+#: blocker/ui/main_window.py:693
 #, python-brace-format
 msgid "{n_changes} DB history entries"
 msgstr ""
 
-#: blocker/ui/main_window.py:686
+#: blocker/ui/main_window.py:702
 #, python-brace-format
 msgid "⚡ {count} privileged change{plural} staged — review unified diff & apply via Polkit"
+msgstr ""
+
+#: blocker/ui/main_window.py:709
+msgid "○ Policy: could not check"
+msgstr ""
+
+#: blocker/ui/main_window.py:710
+msgid "Working out the plan failed; see the log."
+msgstr ""
+
+#: blocker/ui/main_window.py:712
+msgid "● Policy: in sync"
+msgstr ""
+
+#: blocker/ui/main_window.py:713
+msgid "The system matches its policy files and Blocker's records."
+msgstr ""
+
+#: blocker/ui/main_window.py:716
+#, python-brace-format
+msgid "▲ Policy: {n} change · <a href=\"plan\">Review</a>"
+msgid_plural "▲ Policy: {n} changes · <a href=\"plan\">Review</a>"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/main_window.py:724
+#, python-brace-format
+msgid "Changes that bring the system in line with policy: {layers}"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:45
+msgid "Plan"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:53
+msgid "These changes make the system match its policy files and the choices recorded in Blocker. Untick any you want to leave as they are. Changes to system files ask for your password once and apply as one transaction you can roll back."
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:65
+msgid "Change"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:65
+msgid "Why"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:94
+msgid "<b>Not covered by this plan:</b><br>"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:109
+msgid "Close"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:112
+#: blocker/ui/plan_dialog.py:140
+msgid "Apply"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:121
+msgid "In sync: the system matches its policy files and Blocker's records."
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:139
+#, python-brace-format
+msgid "Authenticate && Apply {n}"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:139
+#, python-brace-format
+msgid "Apply {n}"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:184
+msgid "Plan Not Applied"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:188
+#, python-brace-format
+msgid "✗ {change}: {err}"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:190
+msgid ""
+"\n"
+"After applying, the kernel does not match the files:"
+msgstr ""
+
+#: blocker/ui/plan_dialog.py:193
+msgid "Plan Applied"
 msgstr ""
 
 #: blocker/ui/posture_page.py:43
