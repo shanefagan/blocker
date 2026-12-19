@@ -47,6 +47,7 @@ def mcp_without_apparmor(tmp_path, monkeypatch):
         mime_types=[],
         matched_apparmor=["viewer"],
         is_bwrap_overridden=False,
+        has_saved_bwrap=False,
         net_report=SimpleNamespace(uses_network=False, signals=[]),
     )
     monkeypatch.setattr(mcp_server, "_apps", lambda: [app])
@@ -61,6 +62,7 @@ def test_mcp_never_mentions_or_accepts_apparmor_when_unusable(mcp_without_apparm
     assert "apparmor_profiles" not in srv.list_apps()[0]
     conf = srv.get_app_confinement("org.example.Viewer")
     assert "apparmor" not in conf
+    assert conf["permissions"] and not any("kernel" in r["enforced_by"] for r in conf["permissions"])
     assert not any(k.startswith("apparmor") for k in conf["suggestable_settings"])
     with pytest.raises(ValueError, match="Only Bubblewrap"):
         srv.suggest_confinement("org.example.Viewer", "x", apparmor={"deny_network_ipv4": True})

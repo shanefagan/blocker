@@ -32,10 +32,11 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
     act.add_argument("--import-rules", metavar="DIR_OR_JSON", help="show (and with --yes apply) a ruleset")
     act.add_argument("--lint-bwrap", metavar="APP_ID", help="check a saved Bubblewrap profile for weak settings")
     act.add_argument("--probe", metavar="APP_ID", help="run the escape probe inside an app's saved sandbox")
+    act.add_argument("--permissions", metavar="APP_ID", help="list an app's permissions and what enforces each")
     act.add_argument(
         "--coverage", action="store_true", help="list sandboxed apps running outside their sandbox (exit 3 if any)"
     )
-    p.add_argument("--json", action="store_true", help="with --coverage: print JSON")
+    p.add_argument("--json", action="store_true", help="with --coverage or --permissions: print JSON")
     p.add_argument("--yes", action="store_true", help="with --import-rules: apply instead of a dry run")
     p.add_argument("--force", action="store_true", help="with --revert*: overwrite files changed since")
     p.add_argument(
@@ -64,6 +65,7 @@ def wants_cli(ns: argparse.Namespace) -> bool:
             ns.lint_bwrap,
             ns.probe,
             ns.coverage,
+            ns.permissions,
         )
     )
 
@@ -259,7 +261,8 @@ def coverage_report(apps: list, *, as_json: bool = False) -> tuple[str, int]:
     """Text (or JSON) for --coverage and its exit code: 0 all covered, 3 an instance is outside."""
     wrapped = [a for a in apps if a.is_bwrap_overridden]
     gaps = [a for a in wrapped if a.outside_sandbox]
-    code = 3 if gaps else 0
+    stale = [a for a in apps if a.launcher_stale]
+    code = 3 if gaps or stale else 0
     if as_json:
         data = {
             "wrapped_apps": [a.app_id for a in wrapped],
@@ -267,20 +270,27 @@ def coverage_report(apps: list, *, as_json: bool = False) -> tuple[str, int]:
                 a.app_id: [{"pid": g.pid, "started_by": g.started_by, "unit": g.unit} for g in a.outside_sandbox]
                 for a in gaps
             },
+            "stale_launchers": {a.app_id: a.launcher_stale for a in stale},
         }
         return json.dumps(data, indent=2), code
-    if not wrapped:
+    if not wrapped and not stale:
         return "No app launchers are wrapped by Blocker, so there is nothing to check.", code
     lines = [f"{len(wrapped)} app(s) launch through Blocker's sandbox."]
-    if not gaps:
+    if not gaps and not stale:
         lines.append("Every running instance of them is inside its sandbox.")
+    lines += [
+        f"⚠ {a.name} ({a.app_id}): Blocker's copy of its launch command is out of date; the system now runs "
+        f"{a.launcher_stale}"
+        for a in stale
+    ]
     for a in gaps:
         lines.append(f"⚠ {a.name} ({a.app_id}): {len(a.outside_sandbox)} instance(s) outside its sandbox")
         lines += [f"    PID {g.pid}, started from {g.started_by}" for g in a.outside_sandbox]
     return "\n".join(lines), code
 
 
-def _coverage(*, as_json: bool) -> int:
+def _discover() -> tuple[list, dict]:
+    """Installed apps (with sandbox coverage) and AppArmor profiles by file, when AppArmor is usable."""
     from blocker.backends.apparmor import load_all_profiles, scan_running_processes
     from blocker.backends.coverage import apply_coverage
     from blocker.backends.desktop_apps import discover_desktop_apps
@@ -290,6 +300,39 @@ def _coverage(*, as_json: bool) -> int:
     profiles = load_all_profiles() if detect_mac_support().apparmor else []
     apps = discover_desktop_apps(profiles, load_ufw_state().app_presets, scan_running_processes())
     apply_coverage(apps)
+    return apps, {p.filename: p for p in profiles}
+
+
+def _permissions(app_id: str, *, as_json: bool) -> int:
+    from blocker.backends.bwrap import load_bwrap_profile
+    from blocker.permissions import as_dicts, enforced_label, launch_mode, launch_summary, permission_rows
+    from blocker.suggestion_apply import target_profile
+
+    apps, profiles = _discover()
+    app = next((a for a in apps if a.app_id == app_id), None)
+    if app is None:
+        sys.stderr.write(f"Unknown app {app_id}; app IDs are desktop file names without .desktop\n")
+        return 1
+    launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
+    aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))])
+    rows = permission_rows(load_bwrap_profile(app), launch, aa)
+    summary = launch_summary(app.name, launch, aa, len(app.outside_sandbox))
+    if as_json:
+        print(json.dumps({"app_id": app.app_id, "summary": summary, "permissions": as_dicts(rows)}, indent=2))
+        return 0
+    print(summary)
+    group = ""
+    for r in rows:
+        if r.group != group:
+            group = r.group
+            print(f"\n{group}")
+        note = f"  ({r.note})" if r.note else ""
+        print(f"  {r.label:<44} {r.access:<24} {enforced_label(r)}{note}")
+    return 0
+
+
+def _coverage(*, as_json: bool) -> int:
+    apps, _profiles = _discover()
     text, code = coverage_report(apps, as_json=as_json)
     print(text)
     return code
@@ -319,6 +362,8 @@ def run(ns: argparse.Namespace) -> int:
         return _probe(ns.probe)
     if ns.coverage:
         return _coverage(as_json=ns.json)
+    if ns.permissions:
+        return _permissions(ns.permissions, as_json=ns.json)
     return 2
 
 

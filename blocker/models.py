@@ -502,6 +502,9 @@ class DesktopApp:
     matched_ufw_presets: list[str] = field(default_factory=list)
     running_pids: list[tuple[int, str]] = field(default_factory=list)
     outside_sandbox: list[SandboxGap] = field(default_factory=list)  # see backends/coverage.py
+    # The system launcher's current command when Blocker's copy (wrapped launcher or saved sandbox
+    # profile) still holds an older one, typically after a package update. Empty when current.
+    launcher_stale: str = ""
     net_report: AppNetworkReport = field(default_factory=AppNetworkReport)
     priv_report: AppPrivilegeReport = field(default_factory=AppPrivilegeReport)
     portal_grants: list[PortalGrantEntry] = field(default_factory=list)

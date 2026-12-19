@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.9.1
+Version:        0.10.0
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -85,6 +85,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.10.0-1
+- Permissions tab (one list per app, with what enforces each limit), stale sandboxed launcher detection, and a rail that no longer clips labels.
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.9.1-1
 - Package check() no longer fails under apparmor.d's makepkg profile (live coverage test skips when ptrace read is denied).
 

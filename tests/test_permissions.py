@@ -1,0 +1,80 @@
+"""The per-app permission list: honest about which layer enforces each limit."""
+
+from __future__ import annotations
+
+from blocker.models import AppArmorManagedOverrides, AppArmorProfile, BwrapProfile
+from blocker.permissions import (
+    KERNEL,
+    LAUNCH_NONE,
+    LAUNCH_ON_DEMAND,
+    LAUNCH_WRAPPED,
+    LAUNCHER,
+    enforced_label,
+    launch_mode,
+    launch_summary,
+    permission_rows,
+)
+
+
+def _aa(flags=None, **deny) -> AppArmorProfile:
+    return AppArmorProfile(
+        filename="ktorrent",
+        file_path="/etc/apparmor.d/ktorrent",
+        profile_name="ktorrent",
+        attachment="/usr/bin/ktorrent",
+        flags=flags or [],
+        managed_overrides=AppArmorManagedOverrides(**deny),
+    )
+
+
+def _row(rows, label):
+    return next(r for r in rows if r.label == label)
+
+
+def test_no_sandbox_and_no_kernel_profile_restricts_nothing() -> None:
+    rows = permission_rows(BwrapProfile(app_id="x", share_net=False), LAUNCH_NONE)
+    assert all(not r.restricted and r.access == "Allowed" for r in rows)
+    assert enforced_label(_row(rows, "Network access")) == "Nothing"
+
+
+def test_launcher_limits_apply_through_the_sandbox() -> None:
+    rows = permission_rows(BwrapProfile(app_id="x", share_net=False), LAUNCH_WRAPPED)
+    net = _row(rows, "Network access")
+    assert net.access == "Blocked" and net.enforced_by == (LAUNCHER,)
+    assert _row(rows, "X11 (XWayland)").access == "Blocked"
+    assert _row(rows, "Downloads").access == "Allowed"
+    assert _row(rows, "Documents").access == "Hidden"
+    assert _row(rows, "SSH, GPG and cloud keys").access == "Hidden"
+    on_demand = _row(permission_rows(BwrapProfile(app_id="x", share_net=False), LAUNCH_ON_DEMAND), "Network access")
+    assert on_demand.restricted and on_demand.enforced_by == (LAUNCHER,)
+    assert "Run in bwrap" in launch_summary("X", LAUNCH_ON_DEMAND, None)
+
+
+def test_kernel_limits_count_only_in_enforce_mode() -> None:
+    deny = {"deny_network_ipv4": True, "deny_network_ipv6": True, "deny_ssh_gpg": True}
+    rows = permission_rows(BwrapProfile(app_id="x"), LAUNCH_NONE, _aa(**deny))
+    assert _row(rows, "Network access").enforced_by == (KERNEL,)
+    assert _row(rows, "SSH, GPG and cloud keys").access == "Blocked"
+    both = _row(
+        permission_rows(BwrapProfile(app_id="x", share_net=False), LAUNCH_WRAPPED, _aa(**deny)), "Network access"
+    )
+    assert enforced_label(both) == "Launcher + Kernel"
+    complain = _row(permission_rows(BwrapProfile(app_id="x"), LAUNCH_NONE, _aa(["complain"], **deny)), "Network access")
+    assert not complain.restricted and "only logs" in complain.note
+
+
+def test_softer_limits_are_named() -> None:
+    pasta = _row(permission_rows(BwrapProfile(app_id="x", network_isolation="pasta"), LAUNCH_WRAPPED), "Network access")
+    assert pasta.access == "Internet only" and "localhost" in pasta.note
+    raw_bus = _row(permission_rows(BwrapProfile(app_id="x", dbus_unfiltered=True), LAUNCH_WRAPPED), "Session bus")
+    assert not raw_bus.restricted and "outside the sandbox" in raw_bus.note
+    real_home = permission_rows(BwrapProfile(app_id="x", home_mode="real_rw", hide_ssh_gpg=False), LAUNCH_WRAPPED)
+    assert _row(real_home, "Home folder").access == "Allowed"
+    assert _row(real_home, "SSH, GPG and cloud keys").access == "Allowed"
+
+
+def test_summary_says_what_the_list_covers() -> None:
+    assert launch_mode(wrapped=False, saved=True) == LAUNCH_ON_DEMAND
+    text = launch_summary("KTorrent", LAUNCH_WRAPPED, _aa(["complain"]), outside=2)
+    assert "every time KTorrent starts" in text and "only logs" in text and "2 running instances are" in text
+    assert "no sandbox" in launch_summary("Kate", LAUNCH_NONE, None)

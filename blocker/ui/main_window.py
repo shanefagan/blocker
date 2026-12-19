@@ -348,6 +348,9 @@ class MainWindow(QMainWindow):
         self.refresh_btn.clicked.connect(self.reload_system_state)
         rl.addWidget(self.refresh_btn)
 
+        self._rail = rail
+        self._rail_layout = rl
+        self._fit_rail()
         outer_h.addWidget(rail)
 
         # ================= RIGHT CONTENT COLUMN =================
@@ -492,6 +495,13 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex() == 0:
             self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
 
+    def _fit_rail(self) -> None:
+        """Size the rail to its widest control so labels never clip at larger fonts or display scaling."""
+        m = self._rail_layout.contentsMargins()
+        controls = [self.rail_ai_cb, self.refresh_btn, self.rail_ebpf_btn, *self.nav_group.buttons()]
+        widest = max(w.sizeHint().width() for w in controls)
+        self._rail.setFixedWidth(max(204, widest + m.left() + m.right()))
+
     def _apply_mac_support(self, mac: MacSupport) -> None:
         """Show AppArmor features only where AppArmor is usable; Bubblewrap and UFW always stay."""
         self._mac = mac
@@ -576,6 +586,7 @@ class MainWindow(QMainWindow):
                 self._history_nav_btn.setText(f"  History && Rollback ({prob_n}⚠)")
             else:
                 self._history_nav_btn.setText("  History && Rollback")
+            self._fit_rail()
 
         self.app_page.set_data(
             apps,

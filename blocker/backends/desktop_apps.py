@@ -166,6 +166,38 @@ def _preset_matches_app(preset: UfwAppPreset, app: DesktopApp) -> bool:
     return any(len(h) >= 4 and (h in (p_name, p_title) or h in p_name or p_name in h) for h in haystacks)
 
 
+def _norm_exec(cmd: str) -> str:
+    return " ".join(cmd.split())
+
+
+def _main_exec(desktop_path: Path) -> str:
+    """Exec= of a desktop file's main entry, or "" when unreadable."""
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cp.read(desktop_path, encoding="utf-8")
+        return cp["Desktop Entry"].get("Exec", "").strip()
+    except (OSError, KeyError, configparser.Error):
+        return ""
+
+
+def _saved_exec_cmd(cfg_path: Path) -> str:
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return str(data.get("exec_cmd", "") or "") if isinstance(data, dict) else ""
+    except (OSError, json.JSONDecodeError):
+        return ""
+
+
+def stale_launcher(*, wrapped: bool, orig_exec: str, exec_line: str, system_exec: str, saved_exec: str) -> str:
+    """The current system command when Blocker's copy of it is out of date, else ""."""
+    current = system_exec if wrapped and system_exec else exec_line
+    if wrapped and system_exec and orig_exec and _norm_exec(system_exec) != _norm_exec(orig_exec):
+        return current
+    if saved_exec and current and _norm_exec(saved_exec) != _norm_exec(current):
+        return current
+    return ""
+
+
 def _read_saved_bwrap_flags(cfg_path: Path) -> tuple[bool, bool]:
     if not cfg_path.exists():
         return True, False
@@ -275,6 +307,14 @@ def discover_desktop_apps(
             bwrap_shares_net=shares_net,
             bwrap_unshares_user=unshares_user,
         )
+        if is_overridden or has_saved_bwrap:
+            app.launcher_stale = stale_launcher(
+                wrapped=is_overridden,
+                orig_exec=orig_exec,
+                exec_line=exec_line,
+                system_exec=_main_exec(sys_path) if active_path != sys_path else "",
+                saved_exec=_saved_exec_cmd(bwrap_cfg) if has_saved_bwrap else "",
+            )
 
         matched_aa = [p for p in profiles if _profile_matches_app(p, app)]
         matched_aa.sort(key=lambda p: (not p.is_healthy, not p.is_repo_owned, p.filename))

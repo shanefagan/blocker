@@ -117,7 +117,8 @@ def get_app_confinement(app_id: str) -> dict:
 
     _require_enabled()
     app = _find(app_id)
-    bw = dataclasses.asdict(load_bwrap_profile(app))
+    bw_profile = load_bwrap_profile(app)
+    bw = dataclasses.asdict(bw_profile)
     for private in ("exec_cmd", "extra_binds", "custom_args", "desktop_filename"):
         bw.pop(private, None)
     profiles = _cache.get("profiles", {})
@@ -146,12 +147,19 @@ def get_app_confinement(app_id: str) -> dict:
         "bwrap_enum": {k: list(v) for k, v in inbox.BWRAP_ENUM_KEYS.items()},
         "bwrap_xdg_folders": "map of Downloads/Documents/Pictures/Music/Videos/Desktop to none|ro|rw",
     }
+    from blocker.permissions import as_dicts, launch_mode, launch_summary, permission_rows
+    from blocker.suggestion_apply import target_profile
+
+    launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
+    aa_target = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))]) if _apparmor() else None
     out = {
         "app_id": app.app_id,
         "name": app.name,
         "categories": app.categories,
         "mime_types": app.mime_types[:20],
         "network_signals": app.net_report.signals[:10],
+        "permissions_summary": launch_summary(app.name, launch, aa_target),
+        "permissions": as_dicts(permission_rows(bw_profile, launch, aa_target)),
         "bubblewrap": bw,
         "suggestable_settings": settings,
     }

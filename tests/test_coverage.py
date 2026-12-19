@@ -86,3 +86,44 @@ def test_live_bubblewrap_instance_is_inside() -> None:
         for proc in (outside, inside):
             proc.kill()
             proc.wait()
+
+
+def test_stale_launcher_rules() -> None:
+    from blocker.backends.desktop_apps import stale_launcher
+
+    new, old = "/usr/bin/ktorrent %U", "/opt/ktorrent/bin/ktorrent %U"
+    # wrapped launcher still points at the old command
+    assert stale_launcher(wrapped=True, orig_exec=old, exec_line=old, system_exec=new, saved_exec=old) == new
+    # saved sandbox (no wrapped launcher) launches an old command
+    assert stale_launcher(wrapped=False, orig_exec="", exec_line=new, system_exec="", saved_exec=old) == new
+    # whitespace differences are not drift
+    assert stale_launcher(wrapped=True, orig_exec=new, exec_line=new, system_exec=new + "  ", saved_exec=new) == ""
+
+
+def test_discovery_flags_a_stale_wrapped_launcher(tmp_path, monkeypatch) -> None:
+    import json
+    import sys
+
+    from blocker.backends import desktop_apps
+
+    sys_dir, user_dir, cfg = tmp_path / "share", tmp_path / "user", tmp_path / "bwrap"
+    for d in (sys_dir, user_dir, cfg):
+        d.mkdir()
+    new_exec, old_exec = f"{sys.executable} -V", f"{sys.executable} -c pass"
+    (sys_dir / "org.example.Tool.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName=Tool\nExec={new_exec}\n"
+    )
+    (user_dir / "org.example.Tool.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Tool\nExec=blocker-bwrap-exec --app-id org.example.Tool --\n"
+        f"X-Blocker-Bwrap=true\nX-Blocker-Orig-Exec={old_exec}\n"
+    )
+    (cfg / "org.example.Tool.json").write_text(json.dumps({"app_id": "org.example.Tool", "exec_cmd": old_exec}))
+    monkeypatch.setattr(desktop_apps, "SYSTEM_APPS_DIRS", (sys_dir,))
+    monkeypatch.setattr(desktop_apps, "USER_APPS_DIR", user_dir)
+    monkeypatch.setattr(desktop_apps, "BWRAP_CONFIG_DIR", cfg)
+    monkeypatch.setattr(desktop_apps, "KMENUEDIT_MENU_FILE", tmp_path / "none.menu")
+    apps = desktop_apps.discover_desktop_apps([], [])
+    tool = next(a for a in apps if a.app_id == "org.example.Tool")
+    assert tool.is_bwrap_overridden and tool.launcher_stale == new_exec
+    text, code = cli.coverage_report(apps)
+    assert code == 3 and "out of date" in text

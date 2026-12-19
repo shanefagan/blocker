@@ -38,6 +38,12 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
 
 ## What It Does
 
+- **One Permission List per App**
+  - The **Permissions** tab lists what an app can reach, grouped like Flatseal (Network, Display, Audio and video, Devices, Files, Session bus, Isolation), and says for each limit which layer enforces it: the launcher (Bubblewrap), the kernel (AppArmor, Enforce mode only), both, or nothing. It also says when launcher limits apply at all: every launch from a wrapped launcher, or only via **Run in bwrap**.
+- **Sandbox Coverage**
+  - Flags wrapped apps running outside their sandbox and says how each instance was started (a terminal, autostart, D-Bus activation, its system launcher, another app).
+  - Flags a stale sandboxed launcher when a package update changed the app's system launch command, with a one-click refresh.
+
 - **Network Radar & Per-App Network Flagging**
   - Flags installed applications that are actively using or known to use network access across six local signals (no root daemon required):
     1. **Live `/proc/net` TCP & UDP sockets** mapped to user process file descriptors (active remote endpoints and local listening ports).
@@ -130,6 +136,8 @@ blockerctl --export-rules <dir|.json> [--sign-key ~/.ssh/id_ed25519]
 blockerctl --import-rules <dir|.json>     # dry run: show diffs and lint findings
 blockerctl --import-rules <src> --yes [--allowed-signers FILE] [--allow-dangerous]
 blockerctl --lint-bwrap <APP_ID>          # flag settings that weaken a saved sandbox
+blockerctl --permissions <APP_ID> [--json] # what an app can reach and which layer enforces each limit
+blockerctl --coverage [--json]            # wrapped apps running outside their sandbox, stale launchers (exit 3)
 blockerctl --check-install                # verify imports and offscreen Qt6 initialization
 blockerctl --version                      # print installed version
 blocker-mcp                               # optional MCP suggestion server (stdio; see above)

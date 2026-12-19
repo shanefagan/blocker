@@ -1,3 +1,11 @@
+blocker (0.10.0-1) unstable; urgency=medium
+
+  * Permissions tab (one list per app, with what enforces each limit),
+    stale sandboxed launcher detection, and a rail that no longer clips
+    labels.
+
+ -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 01:18:52 +0000
+
 blocker (0.9.1-1) unstable; urgency=medium
 
   * Package check() no longer fails under apparmor.d's makepkg profile

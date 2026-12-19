@@ -29,6 +29,8 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -283,6 +285,14 @@ class ApplicationsPage(QWidget):
         self.prob_banner.setVisible(False)
         right_l.addWidget(self.prob_banner)
 
+        # Blocker's copy of the launch command is older than the system launcher (package update)
+        self.stale_banner = BannerBox("", variant="amber")
+        self.stale_refresh_btn = QPushButton("Refresh Sandboxed Launcher")
+        self.stale_refresh_btn.clicked.connect(self._refresh_stale_launcher)
+        self.stale_banner.add_action_widget(self.stale_refresh_btn)
+        self.stale_banner.setVisible(False)
+        right_l.addWidget(self.stale_banner)
+
         # Wrapped app running outside its sandbox (started from a terminal, autostart, D-Bus...)
         self.coverage_banner = BannerBox("", variant="red")
         self.coverage_banner.setVisible(False)
@@ -318,6 +328,7 @@ class ApplicationsPage(QWidget):
         self.detail_tabs = QTabWidget()
         right_l.addWidget(self.detail_tabs, stretch=1)
 
+        self._build_permissions_tab()
         self._build_bwrap_tab()
         self._build_apparmor_tab()
         self._build_privilege_tab()
@@ -333,6 +344,85 @@ class ApplicationsPage(QWidget):
     # ------------------------------------------------------------------
     # Tab 1: Bubblewrap Container Workbench (2-Column Grid)
     # ------------------------------------------------------------------
+    def _build_permissions_tab(self) -> None:
+        """One read-only list of what the app can reach and which layer enforces each limit."""
+        tab = QWidget()
+        lay = QVBoxLayout(tab)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(8)
+        self.perm_summary_lbl = QLabel("")
+        self.perm_summary_lbl.setWordWrap(True)
+        lay.addWidget(self.perm_summary_lbl)
+        self.perm_tree = QTreeWidget()
+        self.perm_tree.setHeaderLabels(["Permission", "Access", "Enforced by", "Notes"])
+        self.perm_tree.setRootIsDecorated(False)
+        self.perm_tree.setIndentation(14)
+        self.perm_tree.setSelectionMode(QTreeWidget.SelectionMode.NoSelection)
+        self.perm_tree.setAccessibleName("Permissions of the selected app")
+        self.perm_tree.setStyleSheet("QTreeWidget::item { padding: 3px 2px; }")
+        phdr = self.perm_tree.header()
+        for col in (0, 1, 2):
+            phdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        phdr.setStretchLastSection(True)
+        self.perm_tree.headerItem().setToolTip(
+            2,
+            "Launcher: the Bubblewrap sandbox, for launches that go through it.\n"
+            "Kernel: AppArmor deny rules Blocker manages (Enforce mode only); "
+            "a profile's own rules may restrict more.\nNothing: no layer limits it.",
+        )
+        lay.addWidget(self.perm_tree, stretch=1)
+        self.perm_hint_lbl = QLabel("")
+        self.perm_hint_lbl.setWordWrap(True)
+        self.perm_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.perm_hint_lbl)
+        self.detail_tabs.addTab(tab, "Permissions")
+
+    def _refresh_permissions(self, app: DesktopApp) -> None:
+        from blocker.permissions import (
+            GROUPS,
+            KERNEL,
+            enforced_label,
+            launch_mode,
+            launch_summary,
+            permission_rows,
+        )
+        from blocker.suggestion_apply import target_profile
+
+        launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
+        aa = None
+        if self._aa_available:
+            aa = target_profile(
+                [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file]
+            )
+        rows = permission_rows(load_bwrap_profile(app), launch, aa)
+        self.perm_summary_lbl.setText(launch_summary(app.name, launch, aa, len(app.outside_sandbox)))
+        self.perm_hint_lbl.setText(
+            "Change these on the Bubblewrap Container"
+            + (" and AppArmor Policy tabs." if self._aa_available else " tab.")
+        )
+        self.perm_tree.clear()
+        bold = QFont()
+        bold.setWeight(QFont.Weight.DemiBold)
+        for group in GROUPS:
+            group_rows = [r for r in rows if r.group == group]
+            if not group_rows:
+                continue
+            head = QTreeWidgetItem([group])
+            head.setFont(0, bold)
+            self.perm_tree.addTopLevelItem(head)
+            head.setFirstColumnSpanned(True)
+            for r in group_rows:
+                item = QTreeWidgetItem([r.label, r.access, enforced_label(r), r.note])
+                if r.restricted:
+                    item.setForeground(1, qcolor_for_variant("green"))
+                    item.setForeground(2, qcolor_for_variant("green" if KERNEL in r.enforced_by else "purple"))
+                else:
+                    item.setForeground(2, qcolor_for_variant("gray"))
+                if r.note:
+                    item.setToolTip(3, r.note)
+                head.addChild(item)
+        self.perm_tree.expandAll()
+
     def _build_bwrap_tab(self) -> None:
         tab = QWidget()
         outer = QVBoxLayout(tab)
@@ -1201,6 +1291,8 @@ class ApplicationsPage(QWidget):
         self._populate_app_ufw_tab(app)
         self._refresh_app_problem_banner(app)
         self._refresh_coverage_banner(app)
+        self._refresh_stale_banner(app)
+        self._refresh_permissions(app)
         self._refresh_ai_banner(app)
 
     def _populate_privilege_tab(self, app: DesktopApp) -> None:
@@ -1494,6 +1586,34 @@ class ApplicationsPage(QWidget):
             self.refreshRequested.emit()
         self._refresh_ai_banner(app)
         self._apply_filter(restore_app_id=app.app_id)
+
+    def _refresh_stale_banner(self, app: DesktopApp) -> None:
+        if not app.launcher_stale:
+            self.stale_banner.setVisible(False)
+            return
+        where = "wrapped launcher" if app.is_bwrap_overridden else "saved sandbox"
+        self.stale_banner.set_text(
+            f"<b>{html.escape(app.name)}'s system launcher changed</b>, probably in a package update, but its "
+            f"{where} still starts the old command. Refresh it so the sandbox starts "
+            f"<code>{html.escape(app.launcher_stale)}</code>."
+        )
+        self.stale_banner.setVisible(True)
+
+    def _refresh_stale_launcher(self) -> None:
+        app = self._current_app
+        if app is None or not app.launcher_stale:
+            return
+        new_exec = app.launcher_stale
+        profile = dataclasses.replace(load_bwrap_profile(app), exec_cmd=new_exec)
+        try:
+            if app.is_bwrap_overridden:
+                install_desktop_override(dataclasses.replace(app, exec_line=new_exec), profile)
+            else:
+                save_bwrap_profile(profile, title=f"Refreshed launch command for {app.name}")
+        except OSError as exc:
+            QMessageBox.warning(self, "Could Not Refresh Launcher", str(exc))
+            return
+        self.refreshRequested.emit()
 
     def _refresh_coverage_banner(self, app: DesktopApp) -> None:
         gaps = app.outside_sandbox

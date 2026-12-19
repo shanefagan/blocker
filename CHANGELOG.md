@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-19
+
+### Added
+- **Permissions tab: one list per app.** What an app can reach, grouped like Flatseal (Network, Display, Audio and video, Devices, Files, Session bus, Isolation). Each limit says which layer enforces it: the launcher (Bubblewrap), the kernel (AppArmor, Enforce mode only), both, or nothing. A line above the list says when launcher limits apply (every launch from a wrapped launcher, or only through **Run in bwrap**), and Complain-mode rules are marked as logged only. Read-only for now; settings are still changed on the Bubblewrap and AppArmor tabs. Also `blockerctl --permissions APP_ID [--json]`, and in `blocker-mcp`'s `get_app_confinement`.
+- **Stale sandboxed launchers.** When a package update changes an app's system launch command, Blocker flags a wrapped launcher or saved sandbox that still starts the old one, with **Refresh Sandboxed Launcher**. `blockerctl --coverage` reports them too.
+
+### Fixed
+- The left rail sizes itself to its widest control, so labels such as **AI suggestions (MCP)** no longer clip at larger fonts or display scaling.
+
 ## [0.9.1] - 2026-12-19
 
 ### Fixed
