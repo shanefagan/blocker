@@ -521,6 +521,11 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
     home_path = Path.home()
     home = str(home_path)
     argv: list[str] = []
+    if home_path.parent != Path("/") and os.path.ismount(home_path.parent):
+        # /home is its own filesystem on most installs. Keep it a mount point inside the sandbox
+        # (holding only this user's folder), or apps that check where their files live, such as
+        # KTorrent through KIO, decide the volume is unplugged and refuse to start downloads.
+        argv += ["--tmpfs", str(home_path.parent)]
     if profile.home_mode in ("sandbox", "tmpfs"):
         if profile.home_mode == "sandbox":
             sbox_home = SANDBOX_HOMES_DIR / _sanitize_app_id(profile.app_id)

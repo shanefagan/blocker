@@ -324,3 +324,20 @@ def test_wrapped_launcher_quotes_exec_arguments_per_the_desktop_spec(arg):
     quoted = desktop_exec_arg(arg)
     assert _posix_word(_keyfile_unescape(quoted)).replace("%%", "%") == arg
     assert "'" not in quoted or quoted.startswith('"')  # never shell single quotes, which the spec lacks
+
+
+def test_home_parent_stays_a_mount_point_when_it_is_one_on_the_host(monkeypatch):
+    import os
+    from pathlib import Path
+
+    parent = str(Path.home().parent)
+    monkeypatch.setattr(os.path, "ismount", lambda p: str(p) == parent)
+    argv = build_bwrap_argv(_profile())
+    i = argv.index("--tmpfs", argv.index("--proc"))
+    while argv[i + 1] != parent:
+        i = argv.index("--tmpfs", i + 1)
+    home_bind = next(n for n, a in enumerate(argv) if a == str(Path.home()) and argv[n - 2] in ("--bind", "--tmpfs"))
+    assert i < home_bind  # the tmpfs on /home comes before the home itself is mounted
+
+    monkeypatch.setattr(os.path, "ismount", lambda p: False)
+    assert parent not in build_bwrap_argv(_profile())

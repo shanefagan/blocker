@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.4] - 2026-12-19
+
+### Fixed
+- **Sandboxed KTorrent refused to start downloads** ("One or more storage volumes are not mounted"). KTorrent remembers the mount point each download lives on and checks it through KIO; where `/home` is its own filesystem (most installs), the sandbox only had `/home/<you>` mounted, so `/home` looked unplugged. When `/home` is a mount point on the host, the sandbox now mounts an empty `/home` holding only your folder.
+
 ## [0.16.3] - 2026-12-19
 
 More from dogfooding: wrapping KTorrent's launcher and enforcing four apparmor.d profiles on a real desktop.
