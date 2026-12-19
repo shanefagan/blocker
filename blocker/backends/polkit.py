@@ -79,6 +79,7 @@ class ChangeQueue:
             "write_file",
             "delete_file",
             "set_disable_symlink",
+            "set_force_complain_symlink",
             "reload_apparmor",
             "unload_apparmor",
         )
@@ -127,6 +128,14 @@ class ChangeQueue:
                         f"apparmor_parser -r {shlex.quote(act.target_path)}"
                     )
                 blocks.append(f"{header}\n{cmd}")
+            elif act.kind == "set_force_complain_symlink":
+                q, qp = shlex.quote(Path(act.target_path).name), shlex.quote(act.target_path)
+                cmd = (
+                    f"ln -sf ../{q} /etc/apparmor.d/force-complain/{q}\napparmor_parser -r -C {qp}"
+                    if act.enabled
+                    else f"rm -f /etc/apparmor.d/force-complain/{q}\napparmor_parser -r {qp}"
+                )
+                blocks.append(f"{header}\n{cmd}")
             elif act.kind == "reload_apparmor":
                 blocks.append(f"{header}\napparmor_parser -r {shlex.quote(act.target_path)}")
             elif act.kind == "unload_apparmor":
@@ -167,6 +176,14 @@ class ChangeQueue:
                     lines.append(f"apparmor_parser -R {shlex.quote(act.target_path)} || true")
                 else:
                     lines.append(f"rm -f /etc/apparmor.d/disable/{q_prof}")
+                    lines.append(f"apparmor_parser -r {shlex.quote(act.target_path)}")
+            elif act.kind == "set_force_complain_symlink":
+                q_prof = shlex.quote(Path(act.target_path).name)
+                if act.enabled:
+                    lines.append(f"ln -sf ../{q_prof} /etc/apparmor.d/force-complain/{q_prof}")
+                    lines.append(f"apparmor_parser -r -C {shlex.quote(act.target_path)}")
+                else:
+                    lines.append(f"rm -f /etc/apparmor.d/force-complain/{q_prof}")
                     lines.append(f"apparmor_parser -r {shlex.quote(act.target_path)}")
             elif act.kind == "reload_apparmor":
                 lines.append(f"apparmor_parser -r {shlex.quote(act.target_path)}")

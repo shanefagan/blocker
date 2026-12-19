@@ -30,6 +30,7 @@ from blocker.backends.apparmor import (
     scan_running_processes,
 )
 from blocker.backends.bwrap import is_bwrap_available
+from blocker.backends.coverage import apply_coverage
 from blocker.backends.desktop_apps import discover_desktop_apps
 from blocker.backends.ebpf_client import EbpfMonitorClient
 from blocker.backends.enforce_advisor import (
@@ -112,6 +113,7 @@ class _StateRefreshWorker(QThread):
             running_map,
             ebpf_traffic=self._ebpf_traffic,
         )
+        apply_coverage(apps)  # instances of wrapped apps running outside their sandbox
         bwrap_ok = is_bwrap_available()
         complain_activity = scan_complain_activity(window_days=7) if mac.apparmor else {}
         observed_runs = update_observed_profile_runs(running_map, profiles) if mac.apparmor else {}

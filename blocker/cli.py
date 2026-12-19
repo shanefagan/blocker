@@ -32,6 +32,10 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
     act.add_argument("--import-rules", metavar="DIR_OR_JSON", help="show (and with --yes apply) a ruleset")
     act.add_argument("--lint-bwrap", metavar="APP_ID", help="check a saved Bubblewrap profile for weak settings")
     act.add_argument("--probe", metavar="APP_ID", help="run the escape probe inside an app's saved sandbox")
+    act.add_argument(
+        "--coverage", action="store_true", help="list sandboxed apps running outside their sandbox (exit 3 if any)"
+    )
+    p.add_argument("--json", action="store_true", help="with --coverage: print JSON")
     p.add_argument("--yes", action="store_true", help="with --import-rules: apply instead of a dry run")
     p.add_argument("--force", action="store_true", help="with --revert*: overwrite files changed since")
     p.add_argument(
@@ -59,6 +63,7 @@ def wants_cli(ns: argparse.Namespace) -> bool:
             ns.import_rules,
             ns.lint_bwrap,
             ns.probe,
+            ns.coverage,
         )
     )
 
@@ -250,6 +255,46 @@ def _probe(app_id: str) -> int:
     return 1 if any(r.status == "fail" for r in results) else 0
 
 
+def coverage_report(apps: list, *, as_json: bool = False) -> tuple[str, int]:
+    """Text (or JSON) for --coverage and its exit code: 0 all covered, 3 an instance is outside."""
+    wrapped = [a for a in apps if a.is_bwrap_overridden]
+    gaps = [a for a in wrapped if a.outside_sandbox]
+    code = 3 if gaps else 0
+    if as_json:
+        data = {
+            "wrapped_apps": [a.app_id for a in wrapped],
+            "outside_sandbox": {
+                a.app_id: [{"pid": g.pid, "started_by": g.started_by, "unit": g.unit} for g in a.outside_sandbox]
+                for a in gaps
+            },
+        }
+        return json.dumps(data, indent=2), code
+    if not wrapped:
+        return "No app launchers are wrapped by Blocker, so there is nothing to check.", code
+    lines = [f"{len(wrapped)} app(s) launch through Blocker's sandbox."]
+    if not gaps:
+        lines.append("Every running instance of them is inside its sandbox.")
+    for a in gaps:
+        lines.append(f"⚠ {a.name} ({a.app_id}): {len(a.outside_sandbox)} instance(s) outside its sandbox")
+        lines += [f"    PID {g.pid}, started from {g.started_by}" for g in a.outside_sandbox]
+    return "\n".join(lines), code
+
+
+def _coverage(*, as_json: bool) -> int:
+    from blocker.backends.apparmor import load_all_profiles, scan_running_processes
+    from blocker.backends.coverage import apply_coverage
+    from blocker.backends.desktop_apps import discover_desktop_apps
+    from blocker.backends.mac import detect_mac_support
+    from blocker.backends.ufw import load_ufw_state
+
+    profiles = load_all_profiles() if detect_mac_support().apparmor else []
+    apps = discover_desktop_apps(profiles, load_ufw_state().app_presets, scan_running_processes())
+    apply_coverage(apps)
+    text, code = coverage_report(apps, as_json=as_json)
+    print(text)
+    return code
+
+
 def run(ns: argparse.Namespace) -> int:
     if ns.version:
         print(f"blocker {selfcheck.blocker_version()}")
@@ -272,6 +317,8 @@ def run(ns: argparse.Namespace) -> int:
         return _lint(ns.lint_bwrap)
     if ns.probe:
         return _probe(ns.probe)
+    if ns.coverage:
+        return _coverage(as_json=ns.json)
     return 2
 
 

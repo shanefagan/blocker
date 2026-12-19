@@ -4,6 +4,20 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-19
+
+### Added
+- **Sandbox coverage.** Wrapping an app's launcher only covers launches through that launcher. Blocker now spots a wrapped app running outside its sandbox and says how it was started: a terminal, autostart, D-Bus activation, its system launcher, another app or a login session. It shows **⚠ Outside** in the Posture column, a red banner with the instances, a **⚠ Running Outside Its Sandbox** filter, and `blockerctl --coverage [--json]` (exit 3 when anything is outside).
+
+### Changed
+- **Package-owned AppArmor profiles are no longer edited to change mode.** Complain and Enforce switch through `/etc/apparmor.d/force-complain/` links, so package updates no longer leave `.pacnew`/`.rpmnew` files or raise dpkg prompts, and upstream fixes keep arriving. Blocker's helper loads linked profiles with `-C`, like the boot-time loader. Hosts with apparmor.d's `aa-install` keep using `flags.d`.
+
+### Security
+- **Blocker's own AppArmor profile writes much less in your home.** It may write only to its own folders, toolkit caches, the launchers and autostart entries it manages, and exports you save (top-level files and Documents, Downloads, Desktop). Previously it could write anywhere except a short deny list.
+
+### Fixed
+- With AppArmor off in the kernel, the process scan dropped every process because it could not read an AppArmor label, so "Running Now" and per-app network attribution came up empty.
+
 ## [0.8.0] - 2026-12-19
 
 ### Changed

@@ -17,6 +17,7 @@ from blocker.backends.apparmor import (
     AA_INSTALL_FLAGS_FILE,
     APPARMOR_DIR,
     has_aa_install,
+    mode_switch_by_link,
     serialize_local_override,
     update_blocker_flags_conf_text,
     update_profile_mode_in_text,
@@ -84,13 +85,26 @@ def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list
     new_local = serialize_local_override(profile.local_unmanaged_content, ov)
 
     mode = AppArmorMode(sug.apparmor["mode"]) if "mode" in sug.apparmor else profile.mode
-    new_base = update_profile_mode_in_text(profile, mode) if mode != profile.mode else profile.raw_content
+    link = mode_switch_by_link(profile, mode) if mode != profile.mode else None
+    if link is not None or mode == profile.mode:
+        new_base = profile.raw_content  # package-owned file stays untouched; a link sets the mode
+    else:
+        new_base = update_profile_mode_in_text(profile, mode)
 
     ok, err = validate_profile_text(new_base, staged_rel_files={local_rel: new_local})
     if not ok:
         raise ValueError(f"The suggested AppArmor policy does not compile: {err.splitlines()[0] if err else ''}")
 
     tag = f"(AI suggestion {sug.id})"
+    if link is not None:
+        actions.append(
+            PrivilegedAction(
+                kind="set_force_complain_symlink",
+                description=f"Load {profile.filename} in {mode.value} mode by force-complain/ link {tag}",
+                target_path=profile.file_path,
+                enabled=link,
+            )
+        )
     if new_base != profile.raw_content:
         actions.append(
             PrivilegedAction(
@@ -175,6 +189,14 @@ def plan_diff(plan: SuggestionPlan) -> str:
     for act in plan.apparmor_actions:
         if act.kind == "write_file":
             blocks.append(f"=== {act.description} ===\n" + _udiff(act.old_content, act.new_content, act.target_path))
+        elif act.kind == "set_force_complain_symlink":
+            name = Path(act.target_path).name
+            cmd = (
+                f"ln -s ../{name} /etc/apparmor.d/force-complain/{name}\napparmor_parser -r -C {act.target_path}"
+                if act.enabled
+                else f"rm /etc/apparmor.d/force-complain/{name}\napparmor_parser -r {act.target_path}"
+            )
+            blocks.append(f"=== {act.description} ===\n{cmd}\n")
         else:
             blocks.append(f"=== {act.description} ===\napparmor_parser -r {act.target_path}\n")
     if plan.notes:

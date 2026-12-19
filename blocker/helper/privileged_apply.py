@@ -36,8 +36,10 @@ APPARMOR_ROOT = Path("/etc/apparmor.d")
 AA_INSTALL_FLAGS_FILE = Path("/etc/apparmor/flags.d/99-blocker.conf")
 XDG_TUNABLE_FILE = APPARMOR_ROOT / "tunables" / "xdg-user-dirs.d" / "blocker"
 DISABLE_DIR = APPARMOR_ROOT / "disable"
+FORCE_COMPLAIN_DIR = APPARMOR_ROOT / "force-complain"
 AA_ENABLED_PARAM = Path("/sys/module/apparmor/parameters/enabled")
-AA_KINDS = {"write_file", "delete_file", "set_disable_symlink", "reload_apparmor", "unload_apparmor"}
+LINK_KINDS = ("set_disable_symlink", "set_force_complain_symlink")
+AA_KINDS = {"write_file", "delete_file", *LINK_KINDS, "reload_apparmor", "unload_apparmor"}
 STAGING_DIRNAME = ".blocker-staging"
 PROTECTED_APPARMOR_SUBDIRS = {"abstractions", "tunables", "abi", "cache", ".blocker-backups", STAGING_DIRNAME}
 STATE_DIR = Path("/var/lib/blocker")
@@ -105,7 +107,7 @@ def _clean_argv(argv: object) -> list[str]:
 def validate_action(act: dict) -> None:
     """Raise ValueError if an action is malformed or outside the helper's allowlists."""
     kind = act.get("kind", "")
-    if kind in ("write_file", "delete_file", "set_disable_symlink", "reload_apparmor", "unload_apparmor"):
+    if kind in AA_KINDS:
         _assert_inside_apparmor(str(act.get("target_path", "")))
         if kind == "write_file" and not isinstance(act.get("new_content", ""), str):
             raise ValueError("new_content must be text")
@@ -292,10 +294,12 @@ class Transaction:
             self.snapshot_file(target)
             if (tp := _top_level_profile(target)) is not None:
                 self.note_reload(tp)
-        elif kind in ("set_disable_symlink", "reload_apparmor", "unload_apparmor"):
+        elif kind in (*LINK_KINDS, "reload_apparmor", "unload_apparmor"):
             prof = _assert_inside_apparmor(act["target_path"])
             if kind == "set_disable_symlink":
                 self.snapshot_file(DISABLE_DIR / prof.name)
+            elif kind == "set_force_complain_symlink":
+                self.snapshot_file(FORCE_COMPLAIN_DIR / prof.name)
             self.note_reload(prof)
         elif kind == "ufw_cmd":
             for f in UFW_STATE_FILES:
@@ -356,6 +360,12 @@ def apparmor_running() -> bool:
         return False
 
 
+def _load_argv(parser: str, prof: Path) -> list[str]:
+    """apparmor_parser -r, in complain mode when a force-complain/ link exists (like the init loader)."""
+    fc = FORCE_COMPLAIN_DIR / prof.name
+    return [parser, "-r", *(["-C"] if fc.exists() or fc.is_symlink() else []), str(prof)]
+
+
 def _reload_profiles(paths: list[str]) -> list[str]:
     errors: list[str] = []
     if not paths or not shutil.which("apparmor_parser", path=SAFE_PATH) or not apparmor_running():
@@ -365,7 +375,7 @@ def _reload_profiles(paths: list[str]) -> list[str]:
         prof = Path(raw)
         disabled = (DISABLE_DIR / prof.name).exists() or (DISABLE_DIR / prof.name).is_symlink()
         if prof.is_file() and not disabled:
-            ok, msg = _run_checked([parser, "-r", str(prof)])
+            ok, msg = _run_checked(_load_argv(parser, prof))
             if not ok:
                 errors.append(f"reload {prof.name}: {msg}")
         else:
@@ -413,14 +423,30 @@ def execute_action(act: dict) -> tuple[bool, str]:
             link_path.unlink()
         if not apparmor_running():
             return True, f"Enabled {prof_path.name}; it loads at the next boot with AppArmor"
-        ok, msg = _run_checked([parser, "-r", str(prof_path)])
+        ok, msg = _run_checked(_load_argv(parser, prof_path))
         return ok, msg or f"Enabled and loaded {prof_path.name}"
+
+    if kind == "set_force_complain_symlink":
+        prof_path = _assert_inside_apparmor(act["target_path"])
+        FORCE_COMPLAIN_DIR.mkdir(parents=True, exist_ok=True)
+        link_path = FORCE_COMPLAIN_DIR / prof_path.name
+        if bool(act.get("enabled", False)):
+            if not link_path.exists() and not link_path.is_symlink():
+                link_path.symlink_to(f"../{prof_path.name}")
+        elif link_path.is_symlink() or link_path.exists():
+            link_path.unlink()
+        state = "complain" if act.get("enabled") else "its own mode"
+        disabled = (DISABLE_DIR / prof_path.name).exists() or (DISABLE_DIR / prof_path.name).is_symlink()
+        if disabled or not apparmor_running():
+            return True, f"{prof_path.name} set to {state}; it loads that way at the next boot with AppArmor"
+        ok, msg = _run_checked(_load_argv(_tool("apparmor_parser"), prof_path))
+        return ok, msg or f"Loaded {prof_path.name} in {state}"
 
     if kind == "reload_apparmor":
         prof_path = _assert_inside_apparmor(act["target_path"])
         if not apparmor_running():
             return True, f"Saved {prof_path.name}; AppArmor is off in this kernel, so it loads at the next boot with it"
-        return _run_checked([_tool("apparmor_parser"), "-r", str(prof_path)])
+        return _run_checked(_load_argv(_tool("apparmor_parser"), prof_path))
 
     if kind == "unload_apparmor":
         prof_path = _assert_inside_apparmor(act["target_path"])

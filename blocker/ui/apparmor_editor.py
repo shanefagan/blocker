@@ -33,6 +33,7 @@ from blocker.backends.apparmor import (
     APPARMOR_DIR,
     build_confined_desktop_profile,
     has_aa_install,
+    mode_switch_by_link,
     serialize_local_override,
     update_blocker_flags_conf_text,
     update_profile_mode_in_text,
@@ -820,7 +821,9 @@ class AppArmorProfileEditor(QWidget):
 
         base_path = Path(p.file_path)
         old_disk_raw = base_path.read_text(encoding="utf-8", errors="replace") if base_path.exists() else ""
-        new_base_raw = update_profile_mode_in_text(p, target_mode)
+        link = mode_switch_by_link(p, target_mode)
+        # A package-owned profile keeps its file: Complain/Enforce flip a force-complain/ link instead
+        new_base_raw = update_profile_mode_in_text(p, p.file_mode if link is not None else target_mode)
 
         if target_mode != AppArmorMode.DISABLED:
             valid, err = run_off_gui_thread(validate_profile_text, new_base_raw, {local_rel: new_local})
@@ -890,6 +893,20 @@ class AppArmorProfileEditor(QWidget):
                 f"'{p.filename}' is owned by a package: this edits a vendor file. Package updates will keep "
                 "your copy (.pacnew/.rpmnew) or ask on Debian, and you may miss upstream fixes until you merge them."
             )
+        if link is not None:
+            self.queue.stage(
+                PrivilegedAction(
+                    kind="set_force_complain_symlink",
+                    description=(
+                        f"{'Load' if link else 'Stop loading'} {p.filename} in Complain mode "
+                        "(force-complain/ link; the packaged file is not edited)"
+                    ),
+                    target_path=p.file_path,
+                    enabled=link,
+                    warnings=action_warnings,
+                )
+            )
+            staged_any = True
         if new_base_raw != old_disk_raw:
             cur_target_raw = (
                 Path(base_target).read_text(encoding="utf-8", errors="replace")
@@ -910,7 +927,7 @@ class AppArmorProfileEditor(QWidget):
 
         # Persist mode in /etc/apparmor/flags.d/99-blocker.conf so apparmor.d's pacman hook
         # (aa-install) does not reset the profile back to complain on package updates/reinstalls.
-        if has_aa_install() and (new_base_raw != old_disk_raw or target_mode != p.mode):
+        if link is None and has_aa_install() and (new_base_raw != old_disk_raw or target_mode != p.mode):
             flags_path_str = str(AA_INSTALL_FLAGS_FILE)
             disk_flags_raw = (
                 AA_INSTALL_FLAGS_FILE.read_text(encoding="utf-8", errors="replace")

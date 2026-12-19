@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import getpass
+import html
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -89,6 +90,11 @@ from blocker.ui.widgets import (
 )
 
 
+def _gap_places(app: DesktopApp) -> str:
+    """Where a wrapped app's unsandboxed instances came from, without repeats."""
+    return ", ".join(dict.fromkeys(g.started_by for g in app.outside_sandbox))
+
+
 class ApplicationsPage(QWidget):
     """Master-detail application security, privilege, and network workbench."""
 
@@ -143,6 +149,7 @@ class ApplicationsPage(QWidget):
         self.filter_cb.addItem("Running under XWayland", "xwayland")
         self.filter_cb.addItem("✦ AI Suggestions to Review", "ai")
         self.filter_cb.addItem("Running Now", "running")
+        self.filter_cb.addItem("⚠ Running Outside Its Sandbox", "outside")
         self.filter_cb.currentIndexChanged.connect(self._apply_filter)
         filter_row.addWidget(self.filter_cb, stretch=1)
 
@@ -275,6 +282,11 @@ class ApplicationsPage(QWidget):
         self.prob_banner.add_action_widget(self.prob_revert_btn)
         self.prob_banner.setVisible(False)
         right_l.addWidget(self.prob_banner)
+
+        # Wrapped app running outside its sandbox (started from a terminal, autostart, D-Bus...)
+        self.coverage_banner = BannerBox("", variant="red")
+        self.coverage_banner.setVisible(False)
+        right_l.addWidget(self.coverage_banner)
 
         # Pending AI suggestion (opt-in MCP inbox): review-only, never applied from here
         self.ai_banner = BannerBox("", variant="blue")
@@ -906,6 +918,8 @@ class ApplicationsPage(QWidget):
                 }[p0.mode]
         elif app.has_saved_bwrap:
             posture_rank = 4
+        if app.outside_sandbox:
+            posture_rank = 0  # a wrapped app that is running unsandboxed protects nothing right now
         return (posture_rank, name_low)
 
     def _apply_filter(self, *_args, restore_app_id: str = "") -> None:
@@ -936,6 +950,8 @@ class ApplicationsPage(QWidget):
             if mode == "xwayland" and app.display_session != "xwayland":
                 continue
             if mode == "running" and not app.running_pids:
+                continue
+            if mode == "outside" and not app.outside_sandbox:
                 continue
 
             if q:
@@ -1034,8 +1050,12 @@ class ApplicationsPage(QWidget):
             elif app.has_saved_bwrap:
                 posture_txt, posture_var = "bwrap", "blue"
 
+            if app.outside_sandbox:
+                posture_txt, posture_var = "⚠ Outside", "red"
             pos_item = QTableWidgetItem(posture_txt)
             pos_item.setForeground(qcolor_for_variant(posture_var))
+            if app.outside_sandbox:
+                pos_item.setToolTip(f"Running outside its sandbox: {_gap_places(app)}")
             self.app_table.setItem(idx, 3, pos_item)
 
             if restore_app_id and app.app_id == restore_app_id:
@@ -1180,6 +1200,7 @@ class ApplicationsPage(QWidget):
         self._populate_privilege_tab(app)
         self._populate_app_ufw_tab(app)
         self._refresh_app_problem_banner(app)
+        self._refresh_coverage_banner(app)
         self._refresh_ai_banner(app)
 
     def _populate_privilege_tab(self, app: DesktopApp) -> None:
@@ -1473,6 +1494,22 @@ class ApplicationsPage(QWidget):
             self.refreshRequested.emit()
         self._refresh_ai_banner(app)
         self._apply_filter(restore_app_id=app.app_id)
+
+    def _refresh_coverage_banner(self, app: DesktopApp) -> None:
+        gaps = app.outside_sandbox
+        if not gaps:
+            self.coverage_banner.setVisible(False)
+            return
+        n = len(gaps)
+        one = n == 1
+        pids = ", ".join(str(g.pid) for g in gaps[:6]) + ("…" if n > 6 else "")
+        self.coverage_banner.set_text(
+            f"<b>⚠ {n} running instance{'' if one else 's'} of {html.escape(app.name)} "
+            f"{'is' if one else 'are'} outside its sandbox</b>, started from {html.escape(_gap_places(app))} "
+            f"(PID {pids}). Close {'it' if one else 'them'} and start {html.escape(app.name)} from its launcher "
+            "so the sandbox applies."
+        )
+        self.coverage_banner.setVisible(True)
 
     def _refresh_app_problem_banner(self, app: DesktopApp) -> None:
         subjects = {app.app_id, app.binary_name, *app.matched_apparmor}

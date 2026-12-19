@@ -20,6 +20,7 @@ from blocker.xdg_dirs import apparmor_dir_expr
 
 APPARMOR_DIR = Path("/etc/apparmor.d")
 DISABLE_DIR = APPARMOR_DIR / "disable"
+FORCE_COMPLAIN_DIR = APPARMOR_DIR / "force-complain"
 LOCAL_DIR = APPARMOR_DIR / "local"
 AA_INSTALL_FLAGS_FILE = Path("/etc/apparmor/flags.d/99-blocker.conf")
 
@@ -124,6 +125,22 @@ def get_repo_owned_profiles() -> tuple[set[str], set[str]]:
 def has_aa_install() -> bool:
     """Return True when apparmor.d-tools' aa-install (and its pacman hook) is installed."""
     return shutil.which("aa-install") is not None
+
+
+def mode_switch_by_link(profile: AppArmorProfile, target_mode: AppArmorMode) -> bool | None:
+    """How to reach Complain/Enforce on a package-owned profile without editing the vendor file.
+
+    Returns True to add a force-complain/ link, False to remove it, None when a link cannot do it
+    (the file itself says complain/unconfined, the profile is ours, or aa-install manages modes
+    through flags.d). The init loader and Blocker's helper both load linked profiles with -C.
+    """
+    if not profile.is_repo_owned or has_aa_install() or profile.file_mode != AppArmorMode.ENFORCE:
+        return None
+    if target_mode == AppArmorMode.COMPLAIN and not profile.force_complain:
+        return True
+    if target_mode == AppArmorMode.ENFORCE and profile.force_complain:
+        return False
+    return None
 
 
 def update_blocker_flags_conf_text(existing_text: str, profile_name: str, mode: AppArmorMode) -> str:
@@ -499,6 +516,8 @@ def parse_profile_file(
     filename = path.name
     dis_link = DISABLE_DIR / filename
     is_disabled = dis_link.exists() or dis_link.is_symlink()
+    fc_link = FORCE_COMPLAIN_DIR / filename
+    force_complain = fc_link.exists() or fc_link.is_symlink()
     is_core = filename in repo_owned if repo_owned is not None else False
     is_aa_d_pkg = filename in apparmor_d_owned if apparmor_d_owned is not None else False
 
@@ -606,6 +625,7 @@ def parse_profile_file(
         attachment=attachment,
         flags=flags,
         is_disabled=is_disabled,
+        force_complain=force_complain,
         is_repo_owned=is_core or is_aa_d_pkg,
         origin=origin,
         readable=True,
@@ -837,11 +857,14 @@ def scan_running_processes() -> dict[str, list[tuple[int, str]]]:
         pid = int(entry.name)
         try:
             exe = str((entry / "exe").readlink()).removesuffix(" (deleted)")
-            attr_path = entry / "attr" / "apparmor" / "current"
-            if not attr_path.exists():
-                attr_path = entry / "attr" / "current"
-            label = attr_path.read_text(encoding="utf-8", errors="replace").strip()
-            by_exe.setdefault(exe, []).append((pid, label))
         except OSError:
             continue
+        label = ""  # no AppArmor in this kernel (or no label): the process still counts as running
+        for attr_path in (entry / "attr" / "apparmor" / "current", entry / "attr" / "current"):
+            try:
+                label = attr_path.read_text(encoding="utf-8", errors="replace").strip()
+                break
+            except OSError:
+                continue
+        by_exe.setdefault(exe, []).append((pid, label))
     return by_exe

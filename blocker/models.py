@@ -149,16 +149,24 @@ class AppArmorProfile:
     managed_overrides: AppArmorManagedOverrides = field(default_factory=AppArmorManagedOverrides)
     raw_content: str = ""
     missing_includes: list[str] = field(default_factory=list)
+    force_complain: bool = False  # /etc/apparmor.d/force-complain/<file> link: loaded in complain mode
 
     @property
-    def mode(self) -> AppArmorMode:
-        if self.is_disabled:
-            return AppArmorMode.DISABLED
+    def file_mode(self) -> AppArmorMode:
+        """The mode written in the profile file itself (ignoring disable/ and force-complain/ links)."""
         if "unconfined" in self.flags:
             return AppArmorMode.UNCONFINED
         if "complain" in self.flags:
             return AppArmorMode.COMPLAIN
         return AppArmorMode.ENFORCE
+
+    @property
+    def mode(self) -> AppArmorMode:
+        if self.is_disabled:
+            return AppArmorMode.DISABLED
+        if self.force_complain and self.file_mode == AppArmorMode.ENFORCE:
+            return AppArmorMode.COMPLAIN
+        return self.file_mode
 
     @property
     def is_healthy(self) -> bool:
@@ -462,6 +470,15 @@ class BackgroundHelperEntry:
     bwrap_wrapped: bool = False
 
 
+@dataclass(frozen=True)
+class SandboxGap:
+    """A running instance of a sandboxed app that is outside its sandbox."""
+
+    pid: int
+    started_by: str  # plain words: "a terminal (Konsole)", "autostart", ...
+    unit: str = ""  # its systemd unit, for details
+
+
 @dataclass
 class DesktopApp:
     app_id: str
@@ -484,6 +501,7 @@ class DesktopApp:
     matched_apparmor: list[str] = field(default_factory=list)
     matched_ufw_presets: list[str] = field(default_factory=list)
     running_pids: list[tuple[int, str]] = field(default_factory=list)
+    outside_sandbox: list[SandboxGap] = field(default_factory=list)  # see backends/coverage.py
     net_report: AppNetworkReport = field(default_factory=AppNetworkReport)
     priv_report: AppPrivilegeReport = field(default_factory=AppPrivilegeReport)
     portal_grants: list[PortalGrantEntry] = field(default_factory=list)
@@ -497,6 +515,7 @@ class PrivilegedAction:
         "write_file",
         "delete_file",
         "set_disable_symlink",
+        "set_force_complain_symlink",
         "reload_apparmor",
         "unload_apparmor",
         "ufw_cmd",

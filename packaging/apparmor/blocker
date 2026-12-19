@@ -4,8 +4,9 @@
 #
 # Defence in depth, not a security boundary: Blocker legitimately talks to the session bus and
 # starts sandboxed apps, and either can be used to run code outside this profile. What it does
-# guarantee is that Blocker itself never opens IP sockets, reads credential stores, or writes
-# shell/login start-up files.
+# guarantee is that Blocker itself never opens IP sockets, reads credential stores, or writes in
+# your home outside its own folders and the files it manages for you (launchers, autostart
+# entries, exports you save).
 
 abi <abi/4.0>,
 
@@ -76,6 +77,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   @{PROC}/[0-9]*/cmdline r,
   @{PROC}/[0-9]*/comm r,
   @{PROC}/[0-9]*/exe r,
+  @{PROC}/[0-9]*/cgroup r,
+  @{PROC}/[0-9]*/ns/mnt r,
   @{PROC}/[0-9]*/fd/ r,
   @{PROC}/[0-9]*/fd/* r,
   @{PROC}/[0-9]*/stat r,
@@ -108,10 +111,28 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   audit deny @{HOME}/.local/share/systemd/user/{,**} wl,
   audit deny @{HOME}/.local/bin/{,**} wl,
 
-  # Blocker's own user config, SQLite WAL history, desktop overrides, and user-chosen sync/backup folders
-  # (Note: sensitive credential & wallet dirs above remain strictly blocked by 'audit deny')
+  # Home: read anywhere (desktop files, user-dirs, configs, folder pickers); write only below.
+  # Credential and wallet folders stay denied above even for reading.
   owner @{HOME}/ r,
-  owner @{HOME}/** rwk,
+  owner @{HOME}/** r,
+  owner @{HOME}/{.cache,.config,.local,.local/share,.local/state}/ w,
+  # Blocker's own config, history database, suggestions, sandbox homes and launch logs
+  owner @{HOME}/.config/blocker/{,**} rwk,
+  owner @{HOME}/.local/share/blocker/{,**} rwk,
+  owner @{HOME}/.local/state/blocker/{,**} rwk,
+  # Toolkit caches (Qt, Mesa shaders, fontconfig, KDE sycoca) and file-dialog state
+  owner @{HOME}/.cache/{,**} rwk,
+  owner @{HOME}/.config/{QtProject.conf,[bB]locker{rc,staterc}}{,.*} rwk,
+  owner @{HOME}/.local/state/[bB]locker{rc,staterc}{,.*} rwk,
+  owner @{HOME}/.local/share/{recently-used,user-places}.xbel{,.*} rwk,
+  # What Blocker manages on your behalf: wrapped app launchers and autostart entries
+  owner @{HOME}/.local/share/applications/{,**} rwk,
+  owner @{HOME}/.config/autostart/{,**} rwk,
+  # Exports you save (review scripts, sync bundles): top-level files and the usual user folders
+  owner @{HOME}/[^.]* rw,
+  owner @{HOME}/@{XDG_DOCUMENTS_DIR}/{,**} rw,
+  owner @{HOME}/@{XDG_DOWNLOAD_DIR}/{,**} rw,
+  owner @{HOME}/@{XDG_DESKTOP_DIR}/{,**} rw,
   owner /run/media/*/{,**} rwk,
   owner /mnt/{,**} rwk,
   owner /tmp/{,**} rwk,

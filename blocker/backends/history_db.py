@@ -226,6 +226,20 @@ def build_inverse_privileged_actions(actions: list[PrivilegedAction]) -> list[tu
                 )
             )
 
+        elif act.kind == "set_force_complain_symlink" and tp is not None:
+            fc_link = Path("/etc/apparmor.d/force-complain") / tp.name
+            existed = fc_link.exists() or fc_link.is_symlink()
+            inv_actions.append(
+                dataclasses.asdict(
+                    PrivilegedAction(
+                        kind="set_force_complain_symlink",
+                        description=f"Restore force-complain state for {tp.name}",
+                        target_path=act.target_path,
+                        enabled=existed,
+                    )
+                )
+            )
+
         elif act.kind == "reload_apparmor" and tp is not None:
             existed = tp.exists()
             if existed:
