@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-19
+
+### Fixed
+- 0.21.0's Debian and Fedora packages didn't build: pybuild installed into a `python3-blocker` folder instead of the shared one the two packages are split from, and the blocker-core summary was too long for rpmlint. Same code otherwise.
+
 ## [0.21.0] - 2026-12-19
 
 ### Added

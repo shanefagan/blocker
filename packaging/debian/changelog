@@ -1,3 +1,9 @@
+blocker (0.21.1-1) unstable; urgency=medium
+
+  * Fix the Debian and Fedora package builds
+
+ -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 19:47:33 +0000
+
 blocker (0.21.0-1) unstable; urgency=medium
 
   * Two packages, blocker-core and blocker; private files hidden in

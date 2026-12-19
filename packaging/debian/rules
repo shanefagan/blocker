@@ -1,7 +1,6 @@
 #!/usr/bin/make -f
 # SPDX-License-Identifier: MIT
 
-export PYBUILD_NAME = blocker
 export PYBUILD_TEST_ARGS = -q -p no:cacheprovider
 export QT_QPA_PLATFORM = offscreen
 

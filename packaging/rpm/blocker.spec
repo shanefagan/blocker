@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.21.0
+Version:        0.21.1
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -33,7 +33,7 @@ every change for rollback. This package is the Qt desktop app; the command line
 and the root helper are in blocker-core.
 
 %package core
-Summary:        Per-app permissions for native Linux apps: command line, sandbox launcher and root helper
+Summary:        Per-app permissions for native Linux apps: command line and root helper
 Requires:       python3dist(pyyaml)
 Requires:       python3dist(jeepney)
 Requires:       bubblewrap
@@ -127,6 +127,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.1-1
+- Fix the Debian and Fedora package builds
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.0-1
 - Two packages, blocker-core and blocker; private files hidden in sandboxes
 

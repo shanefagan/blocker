@@ -8,7 +8,7 @@
 
 pkgbase=blocker
 pkgname=(blocker-core blocker)
-pkgver=0.21.0
+pkgver=0.21.1
 pkgrel=1
 pkgdesc="Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 arch=('any')
