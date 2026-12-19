@@ -24,7 +24,6 @@ import os
 import re
 import secrets
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -58,7 +57,6 @@ UFW_STATE_FILES = (
 # auditd's log_group: which group may read /var/log/audit (where AppArmor logs while auditd runs)
 AUDITD_CONF = Path("/etc/audit/auditd.conf")
 AUDIT_DIR = Path("/var/log/audit")
-AUDITD_PIDS = (Path("/run/audit/auditd.pid"), Path("/run/auditd.pid"))  # audit 4, older
 AUDIT_LOG_GROUPS = ("root", "wheel", "sudo", "adm")
 _AUDIT_FILE_RE = re.compile(r"^audit\.log(?:\.\d{1,3})?$")
 _LOG_GROUP_RE = re.compile(r"^[ \t]*log_group[ \t]*=.*$", re.MULTILINE)
@@ -207,49 +205,17 @@ def _set_owner_mode(path: Path, gid: int, mode: int) -> None:
 
 
 def apply_audit_log_group(group: str) -> str:
-    """Give `group` read access to auditd's logs now, then restart auditd so the files it creates
-    when it rotates get that group too (auditd reads log_group only at start: SIGHUP is not
-    enough). Returns a note for the result."""
+    """Give `group` read access to auditd's current logs. auditd reads log_group only when it
+    starts, so the files it creates when it rotates follow from its next start (normally the next
+    boot). Blocker never restarts or signals auditd: on some systems a restarted auditd cannot set
+    the kernel's audit flag and exits, leaving the machine without its audit daemon."""
     gid = grp.getgrnam(group).gr_gid
     if AUDIT_DIR.is_dir() and not AUDIT_DIR.is_symlink():
         _set_owner_mode(AUDIT_DIR, gid, 0o750 if gid else 0o700)
         for f in AUDIT_DIR.iterdir():
             if _AUDIT_FILE_RE.match(f.name) and f.is_file() and not f.is_symlink():
                 _set_owner_mode(f, gid, 0o640 if gid else 0o600)
-    return _restart_auditd()
-
-
-def _auditd_pid() -> int | None:
-    for pid_file in AUDITD_PIDS:
-        try:
-            pid = int(pid_file.read_text(encoding="ascii").strip())
-            if Path(f"/proc/{pid}/comm").read_text(encoding="ascii").strip() == "auditd":
-                return pid
-        except (OSError, ValueError):
-            continue
-    return None
-
-
-def _restart_auditd(wait: float = 10.0) -> str:
-    """Stop auditd and start it again through systemd (its unit refuses `systemctl restart`).
-
-    Like `service auditd restart`; while the daemon is down the kernel queues audit records."""
-    pid = _auditd_pid()
-    if pid is None:
-        return "auditd is not running; it uses the new group when it starts"
-    if not shutil.which("systemctl", path=SAFE_PATH):
-        os.kill(pid, signal.SIGHUP)
-        return "restart auditd (or reboot) so the log files it rotates get the new group too"
-    os.kill(pid, signal.SIGTERM)
-    deadline = time.monotonic() + wait
-    while Path(f"/proc/{pid}").exists():
-        if time.monotonic() > deadline:
-            raise RuntimeError("auditd did not stop within 10 seconds")
-        time.sleep(0.1)
-    ok, msg = _run_checked([_tool("systemctl"), "start", "auditd"])
-    if not ok:
-        raise RuntimeError(f"auditd did not start again: {msg}")
-    return "auditd restarted with the new group"
+    return "the current log files follow now; files auditd rotates follow from its next start (your next boot)"
 
 
 def _tool(name: str) -> str:
@@ -459,7 +425,7 @@ class Transaction:
         if touched_audit:
             try:
                 apply_audit_log_group(log_group_in(AUDITD_CONF.read_text(encoding="utf-8")))
-            except (OSError, KeyError, RuntimeError) as exc:
+            except (OSError, KeyError) as exc:
                 errors.append(f"auditd log permissions: {exc}")
         if self.manifest["services"]:
             systemctl = _tool("systemctl")
@@ -658,10 +624,7 @@ def _act_audit_log_group(act: dict) -> tuple[bool, str]:
         return False, f"{AUDITD_CONF} not found; is auditd installed?"
     mode = AUDITD_CONF.stat().st_mode & 0o7777
     _atomic_write_nofollow(AUDITD_CONF, set_log_group_text(AUDITD_CONF.read_text(encoding="utf-8"), group), mode)
-    try:
-        note = apply_audit_log_group(group)
-    except RuntimeError as exc:
-        return False, str(exc)
+    note = apply_audit_log_group(group)
     return True, f"auditd log_group = {group}; {note}"
 
 

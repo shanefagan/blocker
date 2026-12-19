@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.5] - 2026-12-19
+
+### Fixed
+- **Don't use 0.18.4's audit log change: it could leave auditd stopped.** 0.18.4 restarted auditd so that rotated log files would get the new group. On some systems a restarted auditd can't set the kernel's audit-enabled flag and exits. On CachyOS with AppArmor stacked beside other security modules, the kernel refused the request (`op=set audit_enabled=1 res=0`). Blocker no longer signals or restarts auditd. Setting `log_group` fixes the current files now; auditd applies the group to files it rotates from its next start, normally the next boot, and the AppArmor page says so. If 0.18.4 left auditd failed, start it with `-s nochange` until you reboot (a runtime drop-in for `auditd.service`), or reboot.
+
 ## [0.18.4] - 2026-12-19
 
 ### Fixed

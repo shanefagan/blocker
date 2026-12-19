@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-19 18:14+0000\n"
+"POT-Creation-Date: 2026-12-19 18:18+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -2158,50 +2158,55 @@ msgstr ""
 msgid "AppArmor's log is kept by auditd in /var/log/audit, which only root can read, so Blocker can't see what profiles block or would block. Until it can, no profile counts as ready to enforce."
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:140
+#: blocker/ui/apparmor_page.py:138
+#, python-brace-format
+msgid "auditd is set to let {group} read it, but applies that to the files it rotates only from its next start: reboot, or use the button to fix the current files until the next rotation."
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:145
 #, python-brace-format
 msgid "Let {group} Read It…"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:142
+#: blocker/ui/apparmor_page.py:147
 #, python-brace-format
 msgid "Sets log_group = {group} in /etc/audit/auditd.conf; you review the change first"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:193
+#: blocker/ui/apparmor_page.py:198
 msgid "⚠ Missing Inc"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:195
+#: blocker/ui/apparmor_page.py:200
 #, python-brace-format
 msgid "↪ {copy}"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:197
+#: blocker/ui/apparmor_page.py:202
 msgid "● Enforce"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:198
+#: blocker/ui/apparmor_page.py:203
 msgid "◐ Complain"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:199
+#: blocker/ui/apparmor_page.py:204
 msgid "○ Stub"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:200
+#: blocker/ui/apparmor_page.py:205
 msgid "✕ Disabled"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:203
+#: blocker/ui/apparmor_page.py:208
 msgid " · stale copy"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:203
+#: blocker/ui/apparmor_page.py:208
 msgid " · copy"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:212
+#: blocker/ui/apparmor_page.py:217
 #, python-brace-format
 msgid "{n_out} of {n_profiles} profiles"
 msgstr ""

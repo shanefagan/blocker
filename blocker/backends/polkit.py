@@ -49,8 +49,11 @@ def collect_batch_warnings(actions: list[PrivilegedAction]) -> list[str]:
                 f"Members of {act.argv[0]} will be able to read the whole audit log, which records more than "
                 "AppArmor: logins, sudo use and other security events."
             )
-        if act.kind == "audit_log_group":
-            _add("auditd restarts to pick up the change; for a moment the kernel queues audit records.")
+        if act.kind == "audit_log_group" and act.argv and act.argv[0] != "root":
+            _add(
+                "auditd applies this to the log files it rotates only from its next start: until you reboot, "
+                "the log becomes root-only again the next time auditd rotates it."
+            )
 
     return warnings
 

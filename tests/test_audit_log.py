@@ -126,7 +126,7 @@ def test_log_group_action_is_reviewable():
     act = audit_log.log_group_action("wheel")
     assert act.kind == "audit_log_group" and act.argv == ["wheel"] and act.old_content == "root"
     shown = polkit.format_actions_diff([act])
-    assert "log_group = wheel" in shown and "systemctl start auditd" in shown
+    assert "log_group = wheel" in shown and "kill" not in shown and "systemctl" not in shown
     assert any("whole audit log" in w for w in polkit.collect_batch_warnings([act]))
     with pytest.raises(ValueError):
         audit_log.log_group_action("users")
@@ -159,7 +159,6 @@ def fake_audit(tmp_path, monkeypatch):
         (logs / name).write_text("")
     monkeypatch.setattr(pa, "AUDITD_CONF", conf)
     monkeypatch.setattr(pa, "AUDIT_DIR", logs)
-    monkeypatch.setattr(pa, "AUDITD_PIDS", (tmp_path / "run" / "auditd.pid",))
     monkeypatch.setattr(pa, "STATE_DIR", tmp_path / "var" / "lib" / "blocker")
     monkeypatch.setattr(pa, "journal_log", lambda *a, **k: None)
     monkeypatch.setattr(pa, "compile_check", lambda actions: None)
@@ -175,7 +174,7 @@ def test_helper_applies_and_rolls_back_log_group(fake_audit):
     assert out["ok"], out
     assert "log_group = root" in conf.read_text() and conf.stat().st_mode & 0o777 == 0o640
     assert sorted(perms) == [("audit", 0, 0o700), ("audit.log", 0, 0o600), ("audit.log.1", 0, 0o600)]
-    assert "not running" in out["results"][0]["message"]
+    assert "next start" in out["results"][0]["message"]
 
     perms.clear()
     conf.write_text(conf.read_text())  # same content: no drift
@@ -266,29 +265,9 @@ def test_short_watch_is_not_a_quiet_week(tmp_path):
     assert res.ready
 
 
-def test_auditd_restarts_so_rotated_logs_get_the_group(monkeypatch, tmp_path):
-    proc_gone = {"n": 0}
-    calls: list = []
-    monkeypatch.setattr(pa, "_auditd_pid", lambda: 4242)
-    monkeypatch.setattr(pa.os, "kill", lambda pid, sig: calls.append(("kill", pid, sig)))
-    real_exists = pa.Path.exists
-
-    def exists(self):
-        if str(self) == "/proc/4242":
-            proc_gone["n"] += 1
-            return proc_gone["n"] < 3  # stops after a couple of polls
-        return real_exists(self)
-
-    monkeypatch.setattr(pa.Path, "exists", exists)
-    monkeypatch.setattr(pa.shutil, "which", lambda name, path=None: f"/usr/bin/{name}")
-    monkeypatch.setattr(pa, "_run_checked", lambda argv, **k: calls.append(("run", argv)) or (True, ""))
-    assert pa._restart_auditd() == "auditd restarted with the new group"
-    assert calls[0][0] == "kill" and calls[0][2] == pa.signal.SIGTERM
-    assert calls[1] == ("run", ["/usr/bin/systemctl", "start", "auditd"])
-
-    monkeypatch.setattr(pa, "_run_checked", lambda argv, **k: (False, "unit failed"))
-    proc_gone["n"] = 0
-    with pytest.raises(RuntimeError, match="did not start again"):
-        pa._restart_auditd()
-    monkeypatch.setattr(pa, "_auditd_pid", lambda: None)
-    assert "not running" in pa._restart_auditd()
+def test_helper_never_signals_or_restarts_auditd(fake_audit, monkeypatch):
+    _conf, perms = fake_audit
+    monkeypatch.setattr(pa.os, "kill", lambda *a: pytest.fail("signalled auditd"))
+    monkeypatch.setattr(pa, "_run_checked", lambda *a, **k: pytest.fail(f"ran {a}"))
+    ok, msg = pa._act_audit_log_group({"kind": "audit_log_group", "argv": ["root"]})
+    assert ok and "next start" in msg and perms

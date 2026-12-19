@@ -134,6 +134,11 @@ class AppArmorPage(QWidget):
             "AppArmor's log is kept by auditd in /var/log/audit, which only root can read, so Blocker can't "
             "see what profiles block or would block. Until it can, no profile counts as ready to enforce."
         )
+        if group is not None and state.log_group == group:
+            text += " " + tr(
+                "auditd is set to let {group} read it, but applies that to the files it rotates only from its "
+                "next start: reboot, or use the button to fix the current files until the next rotation."
+            ).format(group=group)
         self.audit_banner.set_text(text)
         self.audit_fix_btn.setVisible(group is not None)
         if group is not None:
