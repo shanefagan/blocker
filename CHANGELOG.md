@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.3] - 2026-12-19
+
+### Fixed
+- **The Enforce soak now counts only time AppArmor was watching.** An app counted as "observed" whenever its binary ran, even with AppArmor off, and the 7 days ran from the profile file's date. On a machine where AppArmor was off for most of the week, that made a few hours of real Complain-mode use look like a quiet week. Blocker now records the days it sees the kernel applying a profile to the app's processes. The 7 days start at the first of those days (or the profile's last change, if later), and the app must have been used under the profile on at least 3 separate days. Existing records don't have these days, so every profile starts counting from now.
+
 ## [0.18.2] - 2026-12-19
 
 Found by reading the audit log on a real desktop for the first time.

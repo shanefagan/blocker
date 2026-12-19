@@ -93,7 +93,8 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   where auditd runs, `/var/log/audit/audit.log`. That file is root-only by default; until your
   admin group may read it (one reviewed change on the AppArmor page), Blocker says it can't see
   the log and never calls a profile ready to enforce. auditd keeps only the newest part of its
-  log, so Blocker notes what it has read and waits until it has seen the whole 7 days.
+  log, so Blocker notes what it has read and waits until it has seen the whole 7 days, counted
+  from when AppArmor was first seen applying the profile to the app, with use on 3 separate days.
 - For apps without a profile, suggests similar confined profiles to adapt, keeping the original
   copyright and licence header.
 - Checks every staged change with `apparmor_parser` before asking for your password.

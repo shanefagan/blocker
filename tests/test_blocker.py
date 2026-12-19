@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -359,6 +360,11 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         attachment="/usr/bin/quiet_app",
         flags=["complain"],
     )
+
+    def _days(*ago: int) -> list[str]:
+        return [time.strftime("%Y-%m-%d", time.localtime(now - d * 86400)) for d in ago]
+
+    used = {"quiet_app": _days(9, 5, 1)}
     # 1. Newly created profile (< 7 days old) -> NOT ready yet
     adv_young = assess_promotion(
         quiet_prof,
@@ -367,9 +373,36 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         observed_runs={"quiet_app": now - 3600},
         now=now,
         profile_mtime=now - 2 * 86400,
+        confined_days=used,
+        log_blind=False,
     )
     assert adv_young.ready is False
-    assert "In Complain mode for 2.0 of 7 days" in adv_young.summary
+    assert "for 2.0 of 7 days" in adv_young.summary
+
+    # 1b. Old profile, but AppArmor only applied it recently (it was off before) -> NOT ready
+    recent = assess_promotion(
+        quiet_prof,
+        activity,
+        window_days=7,
+        observed_runs={"quiet_app": now - 3600},
+        now=now,
+        profile_mtime=now - 30 * 86400,
+        confined_days={"quiet_app": _days(0)},
+        log_blind=False,
+    )
+    assert recent.ready is False and "of 7 days" in recent.summary
+    # 1c. Long enough, but used on only two days -> NOT ready
+    sparse = assess_promotion(
+        quiet_prof,
+        activity,
+        window_days=7,
+        observed_runs={"quiet_app": now - 3600},
+        now=now,
+        profile_mtime=now - 30 * 86400,
+        confined_days={"quiet_app": _days(9, 1)},
+        log_blind=False,
+    )
+    assert sparse.ready is False and "2 days" in sparse.summary
 
     # 2. Old enough (>= 7 days), 0 complaints, but NEVER observed running -> NOT ready yet
     adv_unseen = assess_promotion(
@@ -379,9 +412,11 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         observed_runs={},
         now=now,
         profile_mtime=now - 10 * 86400,
+        confined_days={},
+        log_blind=False,
     )
     assert adv_unseen.ready is False
-    assert "not been observed running" in adv_unseen.summary
+    assert "hasn't seen this app running under the profile" in adv_unseen.summary
 
     # 3. Old enough (>= 7 days), observed running recently, 0 complaints -> READY
     adv_quiet = assess_promotion(
@@ -391,6 +426,8 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         observed_runs={"quiet_app": now - 3600},
         now=now,
         profile_mtime=now - 10 * 86400,
+        confined_days=used,
+        log_blind=False,
     )
     assert adv_quiet.ready is True
     assert adv_quiet.complaint_count == 0
@@ -1369,3 +1406,10 @@ def test_observed_runs_follow_the_kernel_label(tmp_path) -> None:
     running = {"/opt/brave-bin/brave-browser": [(10, "brave (complain)")], "/usr/bin/bash": [(11, "unconfined")]}
     seen = update_observed_profile_runs(running, [prof], now=1000.0, path=tmp_path / "seen.json")
     assert seen["brave"] == 1000.0 and seen["brave.apparmor.d"] == 1000.0
+    from blocker.backends.enforce_advisor import load_confined_days
+
+    assert load_confined_days(tmp_path / "seen.json")["brave"] == [time.strftime("%Y-%m-%d", time.localtime(1000.0))]
+    # The binary running while AppArmor leaves it unconfined is no evidence for the soak
+    bare = {"/opt/brave-bin/brave-browser": [(10, "unconfined")]}
+    update_observed_profile_runs(bare, [prof], now=1000.0 + 3 * 86400, path=tmp_path / "seen.json")
+    assert len(load_confined_days(tmp_path / "seen.json")["brave"]) == 1

@@ -19,6 +19,8 @@ PROFILE_SEEN_PATH = Path.home() / ".local" / "share" / "blocker" / "profile_seen
 # auditd rotates its log by size (on a busy desktop about a day's worth), so a 7-day quiet
 # check only holds if Blocker read the log often enough to see every part of those 7 days.
 LEDGER_PATH = Path.home() / ".local" / "share" / "blocker" / "complaint_ledger.json"
+MIN_USE_DAYS = 3  # separate days Blocker must see an app in use under its profile before Enforce
+DAYS_KEY = "@confined_days"  # in PROFILE_SEEN_PATH: {profile: [YYYY-MM-DD, ...]} seen applied by the kernel
 LEDGER_GAP = 3600.0  # reads this far apart still count as watching continuously
 LEDGER_KEEP_DAYS = 30
 
@@ -67,6 +69,28 @@ def load_observed_profile_runs(path: Path | None = None) -> dict[str, float]:
     return {}
 
 
+_days_cache: dict[Path, tuple[int, dict[str, list[str]]]] = {}
+
+
+def load_confined_days(path: Path | None = None) -> dict[str, list[str]]:
+    """{profile: [day, ...]}: days Blocker saw a process the kernel had put under the profile."""
+    path = path or PROFILE_SEEN_PATH
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return {}
+    hit = _days_cache.get(path)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    days: dict[str, list[str]] = {}
+    with contextlib.suppress(OSError, ValueError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = data.get(DAYS_KEY, {}) if isinstance(data, dict) else {}
+        days = {str(k): [str(d) for d in v] for k, v in raw.items() if isinstance(v, list)}
+    _days_cache[path] = (stamp, days)
+    return days
+
+
 def update_observed_profile_runs(
     running_by_exe: dict[str, list[tuple[int, str]]],
     profiles: list[AppArmorProfile],
@@ -78,6 +102,9 @@ def update_observed_profile_runs(
     ts = time.time() if now is None else now
     path = path or PROFILE_SEEN_PATH
     seen = load_observed_profile_runs(path)
+    days = load_confined_days(path)
+    today = time.strftime("%Y-%m-%d", time.localtime(ts))
+    oldest = time.strftime("%Y-%m-%d", time.localtime(ts - 30 * 86400))
     changed = False
 
     running_basenames = {Path(exe).name.lower() for exe in running_by_exe if exe}
@@ -99,6 +126,9 @@ def update_observed_profile_runs(
             seen[p.profile_name] = ts
             seen[p.filename] = ts
             changed = True
+        if p.profile_name in applied:  # use that AppArmor actually watched, not just a running binary
+            for key in (p.profile_name, p.filename):
+                days[key] = sorted({d for d in days.get(key, []) if d >= oldest} | {today})
 
     if changed:
         with contextlib.suppress(OSError):
@@ -106,7 +136,7 @@ def update_observed_profile_runs(
             tmp = path.with_suffix(".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(seen, fh, indent=2)
+                json.dump({**seen, DAYS_KEY: days}, fh, indent=2)
                 fh.write("\n")
             tmp.replace(path)
     return seen
@@ -205,6 +235,7 @@ def assess_promotion(
     now: float | None = None,
     profile_mtime: float | None = None,
     log_blind: bool | None = None,
+    confined_days: dict[str, list[str]] | None = None,
 ) -> PromotionAssessment:
     """Evaluate whether a Complain-mode profile has soaked >= window_days AND been observed running quietly."""
     if profile.mode != AppArmorMode.COMPLAIN:
@@ -276,13 +307,27 @@ def assess_promotion(
             ),
         )
 
-    # Determine profile age (how long it has soaked since last modified)
+    # The soak starts when AppArmor was first seen applying the profile to the app (a running
+    # binary proves nothing while AppArmor is off), or when the profile last changed if later
+    days_map = confined_days if confined_days is not None else load_confined_days()
+    use_days = sorted({d for c in candidates for d in days_map.get(c, [])})
+    if not use_days:
+        return PromotionAssessment(
+            ready=False,
+            complaint_count=0,
+            window_days=window_days,
+            summary=(
+                "0 complaints, but Blocker hasn't seen this app running under the profile yet (it counts only "
+                "while AppArmor applies it): use the app in Complain mode before enforcing."
+            ),
+        )
     mtime = profile_mtime
     if mtime is None and profile.file_path:
         with contextlib.suppress(OSError):
-            st = Path(profile.file_path).stat()
-            mtime = st.st_mtime
-    age_days = max(0.0, (cur_ts - mtime) / 86400.0) if mtime is not None else 0.0
+            mtime = Path(profile.file_path).stat().st_mtime
+    first_use = time.mktime(time.strptime(use_days[0], "%Y-%m-%d"))
+    soak_start = max(first_use, mtime) if mtime is not None else first_use
+    age_days = max(0.0, (cur_ts - soak_start) / 86400.0)
 
     # Determine if the app has actually been observed running within the window
     seen_map = observed_runs if observed_runs is not None else load_observed_profile_runs()
@@ -300,8 +345,21 @@ def assess_promotion(
             age_days=age_days,
             observed_recently=observed_recently,
             summary=(
-                f"In Complain mode for {age_days:.1f} of {window_days} days with no complaints so far; "
-                f"Enforce is suggested in {rem:.1f} more days."
+                f"In use under this profile in Complain mode for {age_days:.1f} of {window_days} days with no "
+                f"complaints so far; Enforce is suggested in {rem:.1f} more days."
+            ),
+        )
+
+    if len(use_days) < MIN_USE_DAYS:
+        return PromotionAssessment(
+            ready=False,
+            complaint_count=0,
+            window_days=window_days,
+            age_days=age_days,
+            observed_recently=observed_recently,
+            summary=(
+                f"0 complaints, but Blocker has seen the app in use under this profile on "
+                f"{count(len(use_days), 'day')}; it wants {MIN_USE_DAYS} separate days of use before enforcing."
             ),
         )
 

@@ -110,9 +110,14 @@ def test_blind_logs_never_make_a_profile_ready(tmp_path):
     (tmp_path / "ghostty").write_text("")
     old = NOW - 30 * 86400
     seen = {"ghostty": NOW - 3600}
-    ready = enforce_advisor.assess_promotion(prof, {}, 7, observed_runs=seen, profile_mtime=old, log_blind=False)
+    used = {"ghostty": [time.strftime("%Y-%m-%d", time.localtime(NOW - d * 86400)) for d in (9, 5, 1)]}
+    ready = enforce_advisor.assess_promotion(
+        prof, {}, 7, observed_runs=seen, profile_mtime=old, log_blind=False, confined_days=used
+    )
     assert ready.ready
-    blind = enforce_advisor.assess_promotion(prof, {}, 7, observed_runs=seen, profile_mtime=old, log_blind=True)
+    blind = enforce_advisor.assess_promotion(
+        prof, {}, 7, observed_runs=seen, profile_mtime=old, log_blind=True, confined_days=used
+    )
     assert not blind.ready and "/var/log/audit" in blind.summary
 
 
@@ -254,7 +259,8 @@ def test_short_watch_is_not_a_quiet_week(tmp_path):
     )
     assert not res.ready and "17 hours" in res.summary
     act.watched_since = NOW - 8 * 86400
+    used = {"ghostty": [time.strftime("%Y-%m-%d", time.localtime(NOW - d * 86400)) for d in (9, 5, 1)]}
     res = enforce_advisor.assess_promotion(
-        prof, act, 7, observed_runs=seen, profile_mtime=NOW - 30 * 86400, log_blind=False, now=NOW
+        prof, act, 7, observed_runs=seen, profile_mtime=NOW - 30 * 86400, log_blind=False, now=NOW, confined_days=used
     )
     assert res.ready
