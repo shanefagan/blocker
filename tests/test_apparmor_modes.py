@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from blocker import suggestion_apply
@@ -260,5 +262,6 @@ def test_editor_stages_the_copy_and_the_way_back(packaged, monkeypatch, tmp_path
     from blocker.ui.apparmor_page import AppArmorPage
 
     copies = {"btop": "blocker.btop"}
-    assert AppArmorPage._row_tag(None, original, copies) == "↪ blocker.btop"
-    assert AppArmorPage._row_tag(None, copy, copies) == "● Enforce · copy"
+    healthy = {"missing_includes": []}  # tunables/abstractions may be absent where tests run
+    assert AppArmorPage._row_tag(None, dataclasses.replace(original, **healthy), copies) == "↪ blocker.btop"
+    assert AppArmorPage._row_tag(None, dataclasses.replace(copy, **healthy), copies) == "● Enforce · copy"

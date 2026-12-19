@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.14.0
+Version:        0.14.1
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -89,6 +89,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.14.1-1
+- Ship the 0.14.0 changes
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.14.0-1
 - Packaged profiles stay untouched in every mode
 
