@@ -1,6 +1,6 @@
-.TH BLOCKER-BWRAP-EXEC 1 "2026-12" "blocker 0.15.0"
+.TH BLOCKER-BWRAP-EXEC 1 "2026-12" "blocker 0.16.0"
 .SH NAME
-blocker-bwrap-exec \- launch an application inside its saved Blocker Bubblewrap sandbox
+blocker-bwrap-exec \- start an application inside its Blocker sandbox
 .SH SYNOPSIS
 .B blocker-bwrap-exec
 .BI \-\-app\-id " ID"
@@ -8,16 +8,14 @@ blocker-bwrap-exec \- launch an application inside its saved Blocker Bubblewrap 
 .RI [ ARGS... ]
 .SH DESCRIPTION
 .B blocker-bwrap-exec
-reads the saved Bubblewrap profile
-.I ~/.config/blocker/bwrap/ID.json
-created by
-.BR blocker (1)
-and executes the application inside
-.BR bwrap (1)
-with the configured namespace, socket, device, and home isolation flags. It is
-used by
-.I ~/.local/share/applications/*.desktop
-launcher overrides installed from Blocker.
+starts an application inside its Bubblewrap sandbox, built from the app's policy files
+.RI ( ~/.config/blocker/policy.d/ID.yaml
+and the admin and built-in layers beneath it) on top of the launch command saved in
+.IR ~/.config/blocker/bwrap/ID.json .
+It sets up the filtered session bus, seccomp filter, Landlock scope and optional private
+network, and runs the app in its own systemd scope. Wrapped launchers in
+.I ~/.local/share/applications/
+call it.
 .SH SEE ALSO
 .BR blocker (1),
 .BR bwrap (1)

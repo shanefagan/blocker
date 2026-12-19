@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.15.0
+Version:        0.16.0
 Release:        1%{?dist}
-Summary:        Application confinement, network radar, and firewall workbench
+Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
 
 License:        MIT
@@ -30,15 +30,12 @@ Requires:       hicolor-icon-theme
 Recommends:     ufw
 
 %description
-Blocker is a native Qt6 desktop workbench for inspecting application network
-exposure and managing container and firewall policies on Linux across three
-layers: unprivileged user-namespace containers, AppArmor MAC profiles and local
-overrides, and UFW host firewall rules and application port presets.
-
-Its Network Radar flags applications known or observed to use the network via
-live kernel socket inspection, ELF shared library linkage, desktop URI
-metadata, and an optional ephemeral BPF live socket monitor that runs only
-while Blocker is open.
+Blocker gives native Linux apps Flatseal-style permissions. It shows what each
+app can reach and enforces your choices with Bubblewrap sandboxes and, where
+AppArmor runs, AppArmor rules, described once in layered YAML policy files. It
+also finds apps that use the network, manages UFW or firewalld, records every
+change for rollback, and has a Qt-free command line (blockerctl) with plan,
+apply and status for keeping a machine in line with its policies.
 
 %prep
 %autosetup
@@ -70,6 +67,17 @@ export QT_QPA_PLATFORM=offscreen
 export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %pytest -q -p no:cacheprovider tests
 
+%post
+# Load Blocker's own AppArmor profile where AppArmor runs (not on SELinux-only systems)
+if [ -d /sys/kernel/security/apparmor ] && [ -x /usr/sbin/apparmor_parser ]; then
+    /usr/sbin/apparmor_parser -r -T -W %{_sysconfdir}/apparmor.d/blocker 2>/dev/null || :
+fi
+
+%preun
+if [ "$1" -eq 0 ] && [ -d /sys/kernel/security/apparmor ] && [ -x /usr/sbin/apparmor_parser ]; then
+    /usr/sbin/apparmor_parser -R %{_sysconfdir}/apparmor.d/blocker 2>/dev/null || :
+fi
+
 %files -f %{pyproject_files}
 %license LICENSE
 %doc README.md docs/policy.md
@@ -89,6 +97,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.16.0-1
+- Docs, security and wording pass
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.15.0-1
 - Plan, apply, status
 

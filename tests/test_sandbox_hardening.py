@@ -287,3 +287,40 @@ def test_session_bus_reachable_requires_a_socket(monkeypatch, tmp_path) -> None:
     assert not sandbox_launch.session_bus_reachable()
     monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:abstract=/tmp/dbus-x")
     assert sandbox_launch.session_bus_reachable()
+
+
+def _keyfile_unescape(v: str) -> str:
+    out, i = [], 0
+    while i < len(v):
+        if v[i] == "\\" and i + 1 < len(v):
+            out.append({"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}.get(v[i + 1], "\\" + v[i + 1]))
+            i += 2
+        else:
+            out.append(v[i])
+            i += 1
+    return "".join(out)
+
+
+def _posix_word(v: str) -> str:
+    """One shell word as GLib and KDE read Exec: in double quotes a backslash escapes $ ` " and itself."""
+    out, i, dq = [], 0, False
+    while i < len(v):
+        c = v[i]
+        if c == '"':
+            dq = not dq
+        elif c == "\\" and i + 1 < len(v) and (not dq or v[i + 1] in '$`"\\'):
+            out.append(v[i + 1])
+            i += 1
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+@pytest.mark.parametrize("arg", ["org.kde.ark", "Baldur's Gate 3", 'a"b$c`d\\e', "/home/me/my bin/x", "50%"])
+def test_wrapped_launcher_quotes_exec_arguments_per_the_desktop_spec(arg):
+    from blocker.backends.bwrap import desktop_exec_arg
+
+    quoted = desktop_exec_arg(arg)
+    assert _posix_word(_keyfile_unescape(quoted)).replace("%%", "%") == arg
+    assert "'" not in quoted or quoted.startswith('"')  # never shell single quotes, which the spec lacks

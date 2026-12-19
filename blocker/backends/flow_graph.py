@@ -8,7 +8,7 @@ import socket
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.i18n import tr
+from blocker.i18n import count, tr
 from blocker.models import (
     AppArmorProfile,
     DesktopApp,
@@ -432,7 +432,7 @@ def build_flow_graph(
         elif nr.has_ebpf_traffic:
             sub = f"∑ {format_bytes(nr.ebpf_tx_bytes + nr.ebpf_rx_bytes)} · {nr.active_sockets} sock"
         else:
-            sub = f"{len(nr.live_endpoints)} active socket(s)"
+            sub = count(len(nr.live_endpoints), "active socket")
 
         app_nodes.append(
             FlowAppNode(

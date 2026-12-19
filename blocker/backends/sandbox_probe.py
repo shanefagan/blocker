@@ -77,7 +77,7 @@ SAFE_VALUES = {
     "pipewire_manager": "blocked",
     "ssh_keys": "blocked",
     "network": "absent",
-    "secret_env": "none",  # nosec B105 - an observation label, not a credential
+    "secret_env": "none",  # an observation label, not a credential  # nosec B105
     "x11_abstract": "blocked",
     "tiocsti": "blocked",
     "nested_userns": "blocked",

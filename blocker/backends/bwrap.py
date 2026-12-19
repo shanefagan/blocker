@@ -7,6 +7,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -720,6 +721,23 @@ def _resolve_bwrap_exec_command() -> str:
     return str(WRAPPER_BIN)
 
 
+_EXEC_SAFE = re.compile(r"[A-Za-z0-9_@+=:,./-]+")
+# Inside Exec's double quotes: a backslash escape for the shell-like parser, doubled for the key file
+_EXEC_ESCAPES = {'"': '\\\\"', "`": "\\\\`", "$": "\\\\$", "\\": "\\\\\\\\"}
+
+
+def desktop_exec_arg(arg: str) -> str:
+    """One argument for a desktop entry's Exec key, quoted the way the Desktop Entry spec says.
+
+    Reserved characters need double quotes, and inside them `"`, `$`, backquote and backslash
+    take a backslash, which the key file itself stores doubled. A literal % is written %%.
+    """
+    arg = arg.replace("%", "%%")
+    if _EXEC_SAFE.fullmatch(arg):
+        return arg
+    return '"' + "".join(_EXEC_ESCAPES.get(c, c) for c in arg) + '"'
+
+
 def install_desktop_override(
     app: DesktopApp,
     profile: BwrapProfile,
@@ -748,7 +766,7 @@ def install_desktop_override(
             field_code = f" {code}"
             break
 
-    wrapped_exec = f"{shlex.quote(runner_cmd)} --app-id {shlex.quote(app.app_id)} --{field_code}"
+    wrapped_exec = f"{desktop_exec_arg(runner_cmd)} --app-id {desktop_exec_arg(app.app_id)} --{field_code}"
 
     if src_path.exists():
         raw_lines = src_path.read_text(encoding="utf-8", errors="replace").splitlines()

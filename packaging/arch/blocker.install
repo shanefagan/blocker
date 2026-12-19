@@ -1,0 +1,23 @@
+# Load (or reload) Blocker's own AppArmor profile when AppArmor is running; otherwise
+# apparmor.service loads it at the next boot that has AppArmor.
+
+_aa_running() {
+    [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1
+}
+
+post_install() {
+    if _aa_running; then
+        apparmor_parser -r -T -W /etc/apparmor.d/blocker 2>/dev/null \
+            || echo ":: Could not load the AppArmor profile for blocker now; it loads at the next boot."
+    fi
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    if _aa_running; then
+        apparmor_parser -R /etc/apparmor.d/blocker 2>/dev/null || true
+    fi
+}

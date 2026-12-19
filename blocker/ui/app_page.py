@@ -68,7 +68,7 @@ from blocker.backends.profile_cloner import (
     suggest_similar_profiles,
 )
 from blocker.backends.ufw import build_ufw_add_argv
-from blocker.i18n import tr
+from blocker.i18n import tr, trn
 from blocker.models import (
     AppArmorMode,
     AppArmorProfile,
@@ -384,9 +384,11 @@ class ApplicationsPage(QWidget):
         phdr.setStretchLastSection(True)
         self.perm_tree.headerItem().setToolTip(
             2,
-            "Launcher: the Bubblewrap sandbox, for launches that go through it.\n"
-            "Kernel: AppArmor deny rules Blocker manages (held in Enforce and Complain mode); "
-            "a profile's own rules may restrict more.\nNothing: no layer limits it.",
+            tr(
+                "Launcher: the Bubblewrap sandbox, for launches that go through it.\n"
+                "Kernel: AppArmor deny rules Blocker manages (held in Enforce and Complain mode); "
+                "a profile's own rules may restrict more.\nNothing: no layer limits it."
+            ),
         )
         lay.addWidget(self.perm_tree, stretch=1)
         foot = QHBoxLayout()
@@ -1142,7 +1144,7 @@ class ApplicationsPage(QWidget):
         vbox.addWidget(self.ufw_app_panel)
 
         vbox.addStretch(1)
-        self.detail_tabs.addTab(tab, tr("Network && UFW Ports"))
+        self.detail_tabs.addTab(tab, tr("Network && Firewall"))
 
     # ------------------------------------------------------------------
     # Data Binding & Filtering
@@ -1582,9 +1584,11 @@ class ApplicationsPage(QWidget):
         if has_portals:
             self.portal_table.selectRow(0)
             self.portal_hint_lbl.setText(
-                tr(
-                    "{n_portal_grants} persisted XDG Portal grant(s) — revoking forces re-prompt on next access."
-                ).format(n_portal_grants=len(app.portal_grants))
+                trn(
+                    "{n} saved portal permission. Revoking it makes the app ask again next time.",
+                    "{n} saved portal permissions. Revoking one makes the app ask again next time.",
+                    len(app.portal_grants),
+                ).format(n=len(app.portal_grants))
             )
         else:
             self.portal_hint_lbl.setText(tr("No persisted XDG Desktop Portal permissions recorded for this app."))
@@ -1628,9 +1632,11 @@ class ApplicationsPage(QWidget):
                 )
             else:
                 self.bg_hint_lbl.setText(
-                    tr("{n_background_helpers} background autostart/service unit(s) linked.").format(
-                        n_background_helpers=len(app.background_helpers)
-                    )
+                    trn(
+                        "{n} autostart entry or service starts with your session.",
+                        "{n} autostart entries or services start with your session.",
+                        len(app.background_helpers),
+                    ).format(n=len(app.background_helpers))
                 )
         else:
             self.bg_hint_lbl.setText(tr("No login autostart entries or enabled systemd --user services detected."))
@@ -2252,9 +2258,13 @@ class ApplicationsPage(QWidget):
             results = run_off_gui_thread(run_probe, prof)
             text = format_results(results)
             failed = [r for r in results if r.status == "fail"]
-            title = f"{len(failed)} promise(s) broken" if failed else "All promised restrictions hold"
+            title = (
+                trn("{n} promise broken", "{n} promises broken", len(failed)).format(n=len(failed))
+                if failed
+                else tr("Every promised limit holds")
+            )
         except (OSError, RuntimeError) as exc:
-            title, text = "Probe could not run", str(exc)
+            title, text = tr("The probe could not run"), str(exc)
         finally:
             self.verify_bwrap_btn.setEnabled(True)
         dlg = QDialog(self)
@@ -2355,9 +2365,13 @@ class ApplicationsPage(QWidget):
             self.aa_back_to_editor_btn.setVisible(True)
         else:
             rec_note = (
-                f"Found <b>{len(suggestions)}</b> similar confined profile(s) on this machine."
+                trn(
+                    "Found <b>{n}</b> similar confined profile on this machine.",
+                    "Found <b>{n}</b> similar confined profiles on this machine.",
+                    len(suggestions),
+                ).format(n=len(suggestions))
                 if suggestions
-                else "No close category peer found — using Blocker's standalone desktop baseline template."
+                else tr("No similar profile found, so Blocker's basic desktop template is offered.")
             )
             self.aa_gen_banner.set_text(
                 tr(

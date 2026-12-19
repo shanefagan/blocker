@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from blocker.i18n import count
 from blocker.models import AppArmorMode, AppArmorProfile
 
 PROFILE_SEEN_PATH = Path.home() / ".local" / "share" / "blocker" / "profile_seen.json"
@@ -187,8 +188,8 @@ def assess_promotion(
             complaint_count=matched.complaint_count,
             window_days=window_days,
             summary=(
-                f"{matched.complaint_count} ALLOWED complaint(s) logged in the last {window_days} days — "
-                "keep in Complain mode until resolved."
+                f"{count(matched.complaint_count, 'ALLOWED complaint')} logged in the last {window_days} days: "
+                "keep it in Complain mode until they are resolved."
             ),
             samples=list(matched.samples),
         )
@@ -217,8 +218,8 @@ def assess_promotion(
             age_days=age_days,
             observed_recently=observed_recently,
             summary=(
-                f"Soaking in Complain mode ({age_days:.1f} / {window_days} days elapsed, 0 complaints so far — "
-                f"{rem:.1f} day(s) remaining before recommending Enforce)."
+                f"In Complain mode for {age_days:.1f} of {window_days} days with no complaints so far; "
+                f"Enforce is suggested in {rem:.1f} more days."
             ),
         )
 

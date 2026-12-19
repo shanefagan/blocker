@@ -369,7 +369,7 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         profile_mtime=now - 2 * 86400,
     )
     assert adv_young.ready is False
-    assert "Soaking in Complain mode" in adv_young.summary
+    assert "In Complain mode for 2.0 of 7 days" in adv_young.summary
 
     # 2. Old enough (>= 7 days), 0 complaints, but NEVER observed running -> NOT ready yet
     adv_unseen = assess_promotion(

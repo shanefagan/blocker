@@ -1,12 +1,12 @@
 # Maintainer: Shane Fagan <mail@shanefagan.com>
 #
 # Local package. Run ./make-source.sh first to pack the source tree (`just arch` and
-# ../../install.sh do that for you).
+# `just install` do that for you).
 
 pkgname=blocker
-pkgver=0.15.0
+pkgver=0.16.0
 pkgrel=1
-pkgdesc="Application confinement, network exposure radar, and firewall workbench (AppArmor, UFW, Bubblewrap)"
+pkgdesc="Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 arch=('any')
 license=('MIT')
 depends=(
@@ -28,6 +28,7 @@ optdepends=(
 makedepends=('python-build' 'python-installer' 'python-hatchling')
 checkdepends=('python-pytest' 'desktop-file-utils')
 backup=('etc/apparmor.d/blocker')
+install=blocker.install
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 

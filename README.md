@@ -1,195 +1,209 @@
 # Blocker
 
-Application confinement, network exposure radar, and firewall workbench for Linux desktops — built with **Python** and **Qt6 / PySide6**, uniting **Bubblewrap (`bwrap`)**, **AppArmor**, and **UFW** or **firewalld** in one security control center.
+Per-app permissions for native Linux apps, like Flatseal for everything that isn't a Flatpak.
+Blocker shows what each app can reach and enforces your choices with **Bubblewrap** sandboxes
+and, where AppArmor runs, **AppArmor** rules. It also shows which apps use the network and
+manages **UFW** or **firewalld**. It is a Qt6 (PySide6) app for Linux desktops, with a
+command line for the same tasks.
+
+Bubblewrap alone is a complete setup. AppArmor features appear only when AppArmor is enabled in the
+running kernel and its tools are installed; Blocker never asks you to turn it on.
 
 ## Screenshots
 
-### Applications Workbench, Portals & Privilege Inspector
-Inspect every native app's privilege tier (`Root`, `File Caps`, `Polkit`, inherited host groups), Wayland vs. XWayland session protocol, login autostart / `systemd --user` helpers, XDG Desktop Portal grants, network exposure, and confinement posture — with sortable columns, Bubblewrap quick-harden presets, and one-click hardening:
+**Applications:** each app's permissions, privilege level, portal grants, autostart helpers and network use.
 
-![Blocker Applications Workbench](docs/screenshots/applications-workbench.png)
+![Applications](docs/screenshots/applications-workbench.png)
 
-### Network Radar, Live Endpoints & Optional Ephemeral eBPF Monitor
-Spot live remote `IP:port` endpoints, listening ports, and network-capable binaries across `/proc/net`, ELF `DT_NEEDED` libraries, desktop metadata, and the opt-in `SYS_bpf` live monitor:
+**Network Radar:** live endpoints, listening ports and network-capable apps, with an optional live eBPF monitor.
 
-![Blocker Network Radar](docs/screenshots/network-radar.png)
+![Network Radar](docs/screenshots/network-radar.png)
 
-### Optional Visual Flow Map (`✦ Visual Flow Map`)
-Toggle an interactive, zero-idle-cost `QPainter` topology canvas (`LAN Peers & Listening Ports` ← `HOST` → `External WAN & DNS`) with offline ARP enrichment, animated packet flows, and amber highlights on unconfined WAN connections:
+**Flow map:** the same data as a picture: LAN peers and listening ports, this machine, and the internet.
 
-![Blocker Visual Flow Map](docs/screenshots/visual-flow-map.png)
+![Flow map](docs/screenshots/visual-flow-map.png)
 
-### AppArmor 4.x Policy, Log Tuner & Local Overrides
-AppArmor features appear only when AppArmor is enabled in the running kernel and its tools are installed. Without it, Blocker hides every AppArmor page, tab and AI-suggestion field and works with Bubblewrap and UFW alone; it never asks you to turn AppArmor on.
+**AppArmor:** profile modes, origins, denials turned into rules, and a check before Complain becomes Enforce.
 
-Manage enforcement modes (`Enforce`, `Complain`, `Unconfined Stub`, `Disabled`) with `apparmor.d` provenance, `aa-install` persistence, interactive `journalctl` denial/complaint tuning (`+ Allow Selected Rule in local/`), 7-day Complain soak advisor, and unprivileged `apparmor_parser` pre-validation:
+![AppArmor](docs/screenshots/apparmor-policies.png)
 
-![Blocker AppArmor Policies](docs/screenshots/apparmor-policies.png)
+**History:** every change with its diff, and rollback.
 
-### SQLite Change History & Rollback
-Every change is stored with full before/after unified diffs and inverse actions so anything problematic can be rolled back in one click:
+![History](docs/screenshots/history-rollback.png)
 
-![Blocker History & Rollback](docs/screenshots/history-rollback.png)
+**System Posture:** Secure Boot, TPM, Lockdown, IOMMU, disk encryption and kernel hardening, read without root.
 
-### System Security Posture (Secure Boot, TPM 2.0, Lockdown & Kernel Audit)
-Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, hardening sysctls, kernel security / unsigned module audit, and CPU mitigations:
+![System Posture](docs/screenshots/system-posture.png)
 
-![Blocker System Posture](docs/screenshots/system-posture.png)
+## What it does
 
-## What It Does
+### Permissions per app
+- The **Permissions** tab lists what an app can reach, grouped like Flatseal: network, display,
+  audio and video, devices, files, session bus and isolation. Each row says which layer enforces
+  it: the launcher (Bubblewrap), the kernel (Blocker's AppArmor deny rules, which hold in Enforce
+  and Complain mode), both, or nothing.
+- Every row can be changed. Choices the kernel can also hold (such as **Blocked, also in kernel**)
+  appear only when an AppArmor profile confines the app. Launcher changes save at once; kernel
+  changes go through a diff review and one password prompt. Changes that weaken a sandbox ask first.
+- **Protection** in the app list sums it up in plain words: None, Logging, On demand, Sandboxed,
+  Kernel, Sandbox + kernel, or ⚠ Outside (a sandboxed app running without its sandbox).
 
-- **One Permission List per App**
-  - The **Permissions** tab lists what an app can reach, grouped like Flatseal (Network, Display, Audio and video, Devices, Files, Session bus, Isolation), and says for each limit which layer enforces it: the launcher (Bubblewrap), the kernel (Blocker's AppArmor deny rules, which hold in Enforce and Complain mode), both, or nothing. It also says when launcher limits apply at all: every launch from a wrapped launcher, or only via **Run in bwrap**.
-  - Every row is editable. Choices that the kernel can also enforce (for example **Blocked, also in kernel**) appear only when an AppArmor profile confines the app. **Apply Changes** saves launcher changes to the app's sandbox right away and sends kernel changes through the usual diff review and password prompt; changes that weaken the sandbox ask first.
-- **Policy Files: One Description, Several Enforcers**
-  - Each app's sandbox is a small YAML file saying what the app may reach, not how a tool enforces it. Blocker renders it for Bubblewrap and, where you ask for it, AppArmor deny rules (the PipeWire-over-ALSA pattern). Everything you change in the app is saved there, and hand edits take effect at the next launch.
-  - Layered like the rest of Linux: built-in and `/usr/share/blocker` presets, admin files in `/etc/blocker` (which can lock keys), then yours in `~/.config/blocker`. Presets, `extends`, and declarative `when:` conditions (kernel, session, distro, installed package, existing path) cover add-ons and per-machine differences without a scripting language. See [docs/policy.md](docs/policy.md).
-- **Sandbox Coverage**
-  - Flags wrapped apps running outside their sandbox and says how each instance was started (a terminal, autostart, D-Bus activation, its system launcher, another app).
-  - Flags a stale sandboxed launcher when a package update changed the app's system launch command, with a one-click refresh.
+### Policy files
+- Each app's permissions live in a small YAML file that says what the app may reach, not how a tool
+  enforces it. Blocker renders it for Bubblewrap and, where you ask, as AppArmor deny rules: one
+  description, several enforcers, like PipeWire over ALSA. Hand edits apply at the next launch.
+- Files are layered: built-in presets, then admin files in `/etc/blocker` (which can lock keys),
+  then yours in `~/.config/blocker`. Presets, `extends` and `when:` conditions (kernel, session,
+  distribution, host, group, installed package, existing path) cover add-ons and differences
+  between machines without a scripting language. See [docs/policy.md](docs/policy.md).
 
-- **Network Radar & Per-App Network Flagging**
-  - Flags installed applications that are actively using or known to use network access across six local signals (no root daemon required):
-    1. **Live `/proc/net` TCP & UDP sockets** mapped to user process file descriptors (active remote endpoints and local listening ports).
-    2. **Historical socket ledger** (`~/.local/share/blocker/network_observed.json`, `0600`) remembering binaries previously seen holding open network sockets on your machine.
-    3. **ELF `DT_NEEDED` shared library inspection** (`libcurl`, `libQt6Network`, `libsoup`, `libwebkit2gtk`, `libnss3`, `libssl`, `libtorrent-rasterbar`, Electron/CEF wrappers, etc.).
-    4. **Desktop & URI scheme metadata** (`Network`, `WebBrowser`, `InstantMessaging`, `P2P`, `x-scheme-handler/http`, `magnet`, etc.).
-    5. **AppArmor network declarations** and **UFW application port presets**.
-    6. **Optional Ephemeral eBPF Live Monitor**: Built-in, zero-dependency `SYS_bpf` monitor (`raw_tp/sock_send_length` and `raw_tp/sock_recv_length`) that runs **only while Blocker is open and opted-in**. Tracks real-time per-executable IPv4/IPv6 TX/RX throughput, catches short-lived network bursts, and automatically detaches its kernel tracepoints the instant you stop it or close the window.
-  - **Live Connections & Endpoints Drawer**: Inspect any selected app's active TCP/UDP remote `IP:port` endpoints, connection states, well-known service hints, and PIDs directly inside Network Radar.
-  - **Optional `✦ Visual Flow Map`**: Switch to an interactive, zero-idle-cost `QPainter` topology canvas (`LAN Peers & Listening Ports` ← `HOST` → `External WAN & DNS`) with offline ARP enrichment, animated packet flows, and amber highlights on unconfined WAN connections.
-  - Highlights **Unconfined Network Apps** so you can spot network-facing binaries running without container or MAC isolation and cut their network access (`bwrap --unshare-net` or AppArmor `deny network`) in one click.
+### Plan, apply, status
+- Blocker compares the machine with its policy files and its own records, and lists what differs
+  with the reason: a launcher to wrap or unwrap, a launcher a package update made stale, deny
+  rules a policy asks for, a hand edit in Blocker's part of an AppArmor override, a profile mode
+  that changed, or a profile copy behind its packaged original.
+- The rail shows **Policy: in sync** or the number of changes, with a review dialog. `blockerctl
+  --plan`, `--apply` and `--status` do the same from a terminal or a timer. Applying runs as one
+  transaction, then checks that each profile loaded in the mode its file says.
 
-- **Root vs. User-Level, Group & XDG Portal Permissions Inspector**
-  - Classifies every desktop app by execution privilege: **Root-level** (`pkexec`/`sudo`/setuid-root/UID 0), **Elevated** (Linux `security.capability` file capabilities, setgid, or Polkit root helper policies), or **User-level** with its full list of inherited host supplementary groups (`wheel`, `sys`, `storage`, `i2c`, `uucp`, `plugdev`, `rfkill`, `network`, `video`, `render`, etc.).
-  - **XDG Desktop Portal Store**: Inspects and revokes persisted Wayland/freedesktop portal permissions (`ScreenCast`, `Camera`, `Microphone`, `Remote Desktop`, `Background`, `Global Shortcuts`, etc.) directly over session D-Bus.
-  - **Login Autostart & `systemd --user` Background Helpers**: Detects `~/.config/autostart/`, `/etc/xdg/autostart/`, and enabled `systemd --user` services that start at login outside `.desktop` launcher overrides, with one-click user autostart toggling.
-  - Lets you strip host groups and file capabilities in one click via Bubblewrap `--unshare-user` (**🔒 Harden Access**).
+### Bubblewrap sandboxes
+- Run an app sandboxed once (**Run in bwrap**), or wrap its launcher so every launch is sandboxed.
+  The wrapped entry in `~/.local/share/applications` keeps a **Launch Without Blocker Sandbox**
+  action. Four presets to start from: Offline App, Network App, Media Viewer, Strict Ephemeral.
+- The session bus goes through `xdg-dbus-proxy` (portals, notifications, tray and screensaver
+  only). A seccomp filter blocks `TIOCSTI`, nested user namespaces, keyrings and `bpf`. Landlock
+  (Linux 6.12+) keeps apps away from Xwayland's abstract socket and other processes' signals. The
+  PipeWire manager socket is never shared, secrets are removed from the environment, and DNS works
+  on systemd-resolved hosts. Per-app private networking through `pasta` is optional.
+- Each app runs in its own systemd scope with its log in `~/.local/state/blocker/logs/`.
+- **Verify Sandbox** (or `blockerctl --probe APP_ID`) runs a probe inside the sandbox and checks
+  every limit it promises.
+- Blocker flags sandboxed apps running outside their sandbox and says how they were started (a
+  terminal, autostart, D-Bus activation, the system launcher or another app).
 
-- **Bubblewrap (`bwrap`) Container Workbench (Unprivileged)**
-  - 2-column container matrix with 4 one-click **Quick-Harden Presets** (**Offline Local App**, **Browser / Electron**, **GPU / Media Viewer**, **Strict Ephemeral**), covering namespaces (`--share-net` / `--unshare-net`, `--unshare-user`, `--unshare-pid`, `--unshare-ipc`, `--clearenv`), session sockets (Wayland with native toolkit flags, X11/XWayland, PipeWire/PulseAudio, D-Bus), hardware nodes (`/dev/dri`, `/dev/nvidia*`, `/dev/video*`, `/dev/bus/usb`), and Home isolation (`Persistent Sandbox Home` with automatic read-only KDE/GTK theme passthrough, `Ephemeral tmpfs Home`, or `Real Home` with `~/.ssh`/`~/.gnupg` masking).
-  - **Wayland vs. XWayland Exposure Detection**: Flags running apps connected to `/tmp/.X11-unix` (XWayland) with a one-click **Force Wayland & Deny X11 (bwrap)** action.
-  - Run applications sandboxed directly or toggle a `~/.local/share/applications/` `.desktop` override (which sets `DBusActivatable=false` and adds a right-click *"Launch Without Blocker Sandbox"* desktop action).
+### AppArmor
+- Reads `/etc/apparmor.d` without root and shows each profile's origin (the `apparmor` package,
+  the `apparmor.d` collection, a Blocker profile or your own) and mode.
+- Changes modes without editing packaged files: `force-complain/` links where possible, and
+  otherwise Blocker's own copy (`blocker.<name>`), which it flags when a package update changes
+  the original. Where `aa-install` manages modes, choices are kept in
+  `/etc/apparmor/flags.d/99-blocker.conf` so updates don't reset them.
+- Turns recent denials from the journal into `local/` allow rules, with warnings for sensitive
+  paths, and suggests Enforce only after a profile has run quietly in Complain for 7 days.
+- For apps without a profile, suggests similar confined profiles to adapt, keeping the original
+  copyright and licence header.
+- Checks every staged change with `apparmor_parser` before asking for your password.
 
-- **AppArmor 4.x Policy, `apparmor.d` Provenance & Complain → Enforce Flow**
-  - Reads `/etc/apparmor.d/`, `/etc/apparmor.d/disable/`, and `/etc/apparmor.d/local/<profile>` without root, identifying profile origin (`apparmor` core, `apparmor.d` community suite, Blocker template, or local/custom).
-  - **Similar-App Confinement Recommender & Cloner**: For apps without a profile (or with only an `unconfined` stub / fallback template), suggests confined peer profiles based on `.desktop` categories, MIME types, and runtime (e.g. adapting `konsole` for `ghostty`/`alacritty`) alongside the standalone Blocker baseline template, with an editable preview before staging in **Complain** mode.
-  - Preserves original upstream Copyright & `GPL-2.0-only` license headers verbatim whenever cloning, upgrading, or modifying profiles.
-  - Persists per-profile mode choices in `/etc/apparmor/flags.d/99-blocker.conf` so `apparmor.d-tools`'s `aa-install` pacman hook preserves Enforce/Complain settings across package updates and reboots.
-  - Detects missing `apparmor.d` shared abstractions and lets you install `apparmor.d` from the repo, disable orphaned profiles, or explicitly apply a Blocker template.
-  - **Interactive Denial & Complaint Log Tuner**: Parses recent `journalctl` `apparmor="DENIED"` / `"ALLOWED"` events into ready-to-use `local/` allow rules (normalizing `@{HOME}`, `@{run}/user/@{uid}`, capabilities, and sockets, with warnings on sensitive paths like `~/.ssh` or keyrings) so you can tune profiles in one click.
-  - **Complain → Enforce Promotion & Logged Denials**: Tracks profile soak time and observed runs (`profile_seen.json`) alongside `journalctl` `ALLOWED` events, recommending promotion to **Enforce (Block + Audit Log)** only after a profile has soaked ≥ 7 days and been observed running quietly. Emits `audit deny` by default so blocked attempts are logged to `journalctl` and surfaced in History & Rollback.
-  - Pre-validates all staged edits in memory via `apparmor_parser -S -K` before prompting for Polkit authentication.
-  - **Self-Confined** (when AppArmor is active): ships its own AppArmor Enforce profile (`/etc/apparmor.d/blocker`) that blocks IP/raw networking, keeps out of `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube` and wallets, and only writes in your home to its own folders and the files it manages for you (launchers, autostart entries, exports you save). It is defence in depth, not a boundary: Blocker has to start `pkexec` and the apps you sandbox outside this profile.
+### Network and firewall
+- Finds apps that use the network from live sockets in `/proc/net`, sockets seen before, linked
+  network libraries, desktop file categories, AppArmor rules and UFW presets. No root daemon.
+- The optional eBPF monitor counts traffic per program only while Blocker is open, and detaches
+  when you stop it or close Blocker.
+- Shows each app's live connections, and cuts an app's network in one click.
+- Manages UFW rules and presets, or firewalld zones, services and ports, through the same review.
 
-- **Host Firewall Workbench (UFW or firewalld)**
-  - UFW: reads `/etc/ufw/ufw.conf`, `/etc/default/ufw`, `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` (decoding hex comments and `%20` app names), and `/etc/ufw/applications.d/` presets directly without root.
-  - firewalld: when it manages the machine, the Firewall page shows the default and active zones, the services, ports and rich rules each one accepts, and stages port and service changes. They apply to the running firewall and the saved zone in one rollback-able transaction, without a `--reload` that would drop other runtime-only changes.
+### Privileges and portals
+- Sorts apps into root, elevated (file capabilities, setgid, Polkit helpers) and user level,
+  listing the host groups a user-level app inherits. **Harden Access** drops those groups with
+  `bwrap --unshare-user`.
+- Lists and revokes saved portal permissions (screen sharing, camera, microphone, background and
+  more), and login autostart entries and `systemd --user` services.
 
-- **System Security Posture (UEFI, TPM 2.0, Lockdown & Kernel Hardening)**
-  - Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lockdown LSM, IOMMU/DMA protection, LUKS encryption, active LSM stack, Yama `ptrace_scope`, unprivileged eBPF/userns, ASLR, `kptr_restrict`/`dmesg_restrict`, kernel security & rejected unsigned module audit, and CPU speculative mitigations — highlighting platform/anti-cheat (`[EAC/Platform]`) prerequisites with Arch/CachyOS guidance and one-click report copying.
+### History and rollback
+- Every change is recorded in `~/.local/share/blocker/history.db` (mode `0600`) with its diff.
+  The root helper keeps the files it replaces under `/var/lib/blocker/transactions`, so a rollback
+  never takes content from the user's database.
+- A change is flagged when a sandboxed app crashes right after it, when AppArmor denials follow
+  it, or when a profile stops compiling. Denials caused by your own deny rules count as blocked
+  as intended. Roll back one change or all flagged ones from the History page or the CLI.
+- Changes to system files go through one `pkexec` call per batch. The helper validates and
+  compiles the whole batch first, rolls it back if any step fails, and logs it to the journal.
 
-- **SQLite Change History, Issue Detection & One-Click Rollback**
-  - Every Bubblewrap, AppArmor, and UFW change is stored over time in `~/.local/share/blocker/history.db` (SQLite WAL, `0600`) as an index of changes; root-owned pre-images live in the helper's transaction log under `/var/lib/blocker/transactions/`.
-  - **Problematic Change Detection**: Automatically flags changes as `⚠ Problematic` when a sandboxed launch crashes within 2 seconds, when `journalctl` logs `apparmor="DENIED"` events for a modified profile after a change, or when a profile fails `apparmor_parser` validation. Denials caused by your own Blocker deny rules are recorded as *blocked as intended*, not as problems.
-  - Revert any individual change (or batch-revert all problematic changes) from the **History & Rollback** page, the per-app alert banner, or the CLI (`blocker --history`, `blocker --revert-last`, `blocker --revert-problematic`, `blocker --revert <ID>`).
+### Optional AI suggestions (off by default)
+- Tick **Enable MCP** in the rail to let an MCP client such as Claude Desktop or
+  Claude Code use `blocker-mcp`. Until then every MCP tool refuses.
+- Suggestions appear as **✦ AI suggestion** in the app list. Each shows the reasoning and the
+  exact diff, and you accept or dismiss it on its own, never in bulk. The vocabulary is limited:
+  no raw AppArmor rules, custom `bwrap` arguments or weaker settings. Needs the `mcp` package
+  (`pip install 'blocker[mcp]'` or your distribution's `python-mcp`).
 
-- **Transactional Polkit (`pkexec`) Queue & Diff Review**
-  - Queues AppArmor and UFW changes, displays syntax-highlighted unified diffs and CLI commands (or exports a standalone `.sh` script), and applies everything in a single `pkexec` call.
-  - The root helper validates and compiles the whole plan first, stores pre-images in root-owned `/var/lib/blocker/transactions/<txid>/`, rolls everything back if any step fails, and logs each transaction to the journal. Rollback is requested by transaction ID, so restore data never comes from the user-writable history database.
+### Blocker's own confinement
+Where AppArmor runs, Blocker ships its own profile in Enforce mode. It blocks networking, keeps
+Blocker out of `~/.ssh`, `~/.gnupg`, cloud credentials and wallets, and limits its writes in your
+home to its own folders and the files it manages. It is defence in depth, not a boundary; see
+[SECURITY.md](SECURITY.md).
 
-- **Sandbox Hardening (Bubblewrap)**
-  - Session D-Bus goes through `xdg-dbus-proxy` (portals, notifications, tray and screensaver only); the PipeWire manager socket is never exposed; a seccomp filter blocks `TIOCSTI`, nested user namespaces, keyrings, `bpf` and friends; Landlock (Linux 6.12+) scopes abstract Unix sockets and signals so Xwayland's abstract socket is unreachable; secrets are scrubbed from the environment; DNS works on systemd-resolved hosts; optional per-app private networking through `pasta`.
-  - Apps started from Blocker run in their own `app-blocker-<id>-<rand>.scope`, with logs in `~/.local/state/blocker/logs/`.
+## Installing
 
-- **Optional AI Confinement Suggestions (MCP, off by default)**
-  - Turn on **AI suggestions (MCP)** in the left rail to let an MCP client (for example Claude Desktop or Claude Code) use `blocker-mcp`. Until then every MCP tool refuses and nothing is shared.
-  - Each suggestion shows up as **✦ AI suggestion** in the Applications list (and under the *✦ AI Suggestions to Review* filter). Open it to read the assistant's rationale and the exact diff (Bubblewrap profile, resulting `bwrap` command, AppArmor files), then **Accept This Suggestion** or **Dismiss** it. Suggestions are accepted one at a time, never in bulk; accepted ones are recorded in History & Rollback like any other change.
-  - The vocabulary is restricted: no raw AppArmor rules, custom `bwrap` arguments, extra binds, or weaker hardening. Install with `pip install 'blocker[mcp]'` (or your distro's `python-mcp`).
-
-- **Sandbox Escape Probe**
-  - **✓ Verify Sandbox** (Bubblewrap tab) or `blockerctl --probe APP_ID` runs a small probe inside the app's sandbox and checks every restriction the profile promises: session bus reachability of `systemd --user`, the Xwayland abstract socket, the PipeWire manager socket, `TIOCSTI`, nested user namespaces, `keyctl`, `~/.ssh`, network and leaked secrets.
-
-## Development & Checks
-
-`just` drives development, linting, security scanning, testing, and multi-distro packaging (matching what CI runs):
-
-```bash
-just dev          # create .venv on top of system PySide6 + install ruff, bandit, pytest
-just run          # launch Blocker from source
-just check        # ruff lint + format check, bandit security scan, pytest, --check-install
-```
-
-## Installing on Arch / CachyOS
-
-```bash
-./install.sh              # build packaging/arch PKGBUILD with makepkg and install via pacman -U
-./install.sh --uninstall  # remove the package (keeps saved profiles in ~/.config/blocker)
-```
-
-## CLI Reference
-
-`blockerctl` is the same CLI without the GUI (no Qt import), for SSH sessions and timers; `blocker <option>` also works.
-
-```bash
-blocker                                   # launch the Qt6 workbench GUI
-blockerctl --history                      # list recent recorded security changes (with transaction IDs)
-blockerctl --revert-last [--force]        # revert the most recent active change
-blockerctl --revert-problematic           # revert all changes flagged as problematic
-blockerctl --revert <ID> [--force]        # revert a change (--force overwrites files changed since)
-blockerctl --export-rules <dir|.json> [--sign-key ~/.ssh/id_ed25519]
-blockerctl --import-rules <dir|.json>     # dry run: show diffs and lint findings
-blockerctl --import-rules <src> --yes [--allowed-signers FILE] [--allow-dangerous]
-blockerctl --lint-bwrap <APP_ID>          # flag settings that weaken a saved sandbox
-blockerctl --permissions <APP_ID> [--json] # what an app can reach and which layer enforces each limit
-blockerctl --coverage [--json]            # wrapped apps running outside their sandbox, stale launchers (exit 3)
-blockerctl --status [--json]              # layers, policy, plan, coverage and health in one summary (exit 2/3)
-blockerctl --plan [--diff] [--out FILE]   # changes that make the system match its policy (exit 2 if any)
-blockerctl --apply [FILE] [--yes]         # apply the plan as one transaction, then verify it (docs/policy.md)
-blockerctl --cat-policy <APP_ID>          # an app's merged policy, with the file and line of each value
-blockerctl --check-policy                 # validate every policy file and preset
-blockerctl --check-install                # verify imports and offscreen Qt6 initialization
-blockerctl --version                      # print installed version
-blocker-mcp                               # optional MCP suggestion server (stdio; see above)
-```
-
-## Backing Up & Syncing Your Personal Ruleset
-
-All of Blocker's rules live in standard, plain-text files that you can version in a private Git repo or sync via Proton Drive, Google Drive, iCloud/rclone, Nextcloud, or Syncthing:
-
-- **Policies**: `~/.config/blocker/policy.d/*.yaml` (your app policies) and `~/.config/blocker/presets/`
-- **Bubblewrap profiles**: `~/.config/blocker/bwrap/*.json`, kept in step with the policies for older versions (and `~/.local/share/applications/*.desktop` for launcher overrides)
-- **AppArmor local overrides**: `/etc/apparmor.d/local/*`
-- **AppArmor persistent modes (`aa-install`)**: `/etc/apparmor/flags.d/99-blocker.conf`
-- **UFW host rules**: `/etc/ufw/user.rules` and `/etc/ufw/user6.rules`
-- **Change history & rollback DB**: `~/.local/share/blocker/history.db`
-
-To snapshot or restore all personal rules into a single synced folder (or `.json` file) from the terminal:
+Packages for Arch, Debian/Ubuntu and Fedora are attached to each
+[release](https://github.com/shanefagan/blocker/releases). To build and install from a checkout:
 
 ```bash
-# Export diffable per-layer files into a private repo or synced drive folder:
-blocker --export-rules ~/Sync/blocker-rules
-
-# Or export/import a single portable JSON file:
-blocker --export-rules ~/blocker-backup.json
-blocker --import-rules ~/blocker-backup.json
+just install      # builds this distribution's package (makepkg, dpkg-buildpackage or rpmbuild) and installs it
+just uninstall    # removes it; your policies, sandboxes and history stay in your home folder
 ```
 
-## Packaging & Releases
+## Command line
 
-- **Arch / CachyOS**: `just arch` -> `packaging/arch/blocker-*.pkg.tar.zst`
-- **Debian 13+ / Ubuntu 25.04+**: `just deb` -> `target/debian/blocker_*.deb`
-- **Fedora**: `just rpm` -> `target/rpm/RPMS/noarch/blocker-*.rpm`
-- **Bump version across all specs, changelogs & man pages**:
-  ```bash
-  just bump 0.6.0 "Summary of changes"
-  ```
+`blockerctl` does the same without the GUI (it never imports Qt), for SSH sessions and timers.
+`blocker --<option>` works too.
 
-## Documentation & Community
+```bash
+blocker                                    # the app
+blockerctl --status [--json]               # layers, policy, plan, coverage and health (exit 2 or 3)
+blockerctl --plan [--diff] [--out FILE]    # changes that make the system match its policy (exit 2 if any)
+blockerctl --apply [FILE] [--yes]          # apply the plan as one transaction, then verify it
+blockerctl --permissions APP_ID [--json]   # what an app can reach and which layer enforces each limit
+blockerctl --coverage [--json]             # sandboxed apps running outside their sandbox (exit 3)
+blockerctl --cat-policy APP_ID             # an app's merged policy, with the file and line of each value
+blockerctl --check-policy                  # validate every policy file and preset
+blockerctl --lint-bwrap APP_ID             # settings that weaken an app's sandbox
+blockerctl --probe APP_ID                  # run the escape probe in an app's sandbox
+blockerctl --history                       # recent changes, with transaction IDs
+blockerctl --revert ID [--force]           # roll back a change (--force: even if files changed since)
+blockerctl --revert-last | --revert-problematic
+blockerctl --export-rules DIR|FILE.json [--sign-key ~/.ssh/id_ed25519]
+blockerctl --import-rules DIR|FILE.json    # a dry run; add --yes to apply
+blockerctl --check-install                 # every module imports and the GUI builds offscreen
+blockerctl --version
+blocker-mcp                                # the optional MCP server (stdio)
+```
 
-- [Contributing Guide](CONTRIBUTING.md)
-- [Agent & Architecture Guide](AGENTS.md)
-- [Security Policy](SECURITY.md)
-- [Changelog](CHANGELOG.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [License (MIT)](LICENSE)
+See `man blockerctl` for exit codes and the rest of the options.
+
+## Files Blocker keeps
+
+All of it is plain text you can keep in a private Git repository or a synced folder:
+
+| What | Where |
+| --- | --- |
+| Your app policies and presets | `~/.config/blocker/policy.d/`, `~/.config/blocker/presets/` |
+| Sandbox profiles (kept for older versions) | `~/.config/blocker/bwrap/*.json` |
+| Wrapped launchers | `~/.local/share/applications/*.desktop` (marked `X-Blocker-Bwrap=true`) |
+| AppArmor overrides and copies | `/etc/apparmor.d/local/*`, `/etc/apparmor.d/blocker.*` |
+| AppArmor modes for `aa-install` | `/etc/apparmor/flags.d/99-blocker.conf` |
+| UFW rules | `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` |
+| Change history | `~/.local/share/blocker/history.db` |
+
+`blockerctl --export-rules ~/Sync/blocker-rules` writes your rules as files per layer, and
+`--export-rules backup.json` as one file (optionally signed with an SSH key). `--import-rules`
+shows what would change and applies only with `--yes`.
+
+## Development
+
+[`just`](https://github.com/casey/just) runs everything CI runs:
+
+```bash
+just dev          # .venv on top of the system PySide6, with ruff, bandit and pytest
+just run          # Blocker from the source tree
+just check        # lint, format check, bandit, tests and an offscreen start
+just arch | deb | rpm    # packages in packaging/arch/, target/debian/, target/rpm/
+just bump 0.16.0 "Summary"   # set a new version in every file that records it
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) (including translations) and [AGENTS.md](AGENTS.md) for
+the architecture and the rules changes must keep.
+
+## More
+
+[Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Licence (MIT)](LICENSE)

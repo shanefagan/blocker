@@ -23,6 +23,7 @@ from blocker.backends.bwrap import USER_APPS_DIR, profile_path_for
 from blocker.backends.history_db import HistoryDB
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.ufw import build_ufw_add_argv, load_ufw_state
+from blocker.i18n import count
 from blocker.models import PrivilegedAction, ProfileOrigin
 
 
@@ -70,11 +71,11 @@ class RulesetBundle:
 
     def summary_counts(self) -> str:
         return (
-            f"{len(self.bwrap_profiles)} Bubblewrap profile(s), "
-            f"{len(self.policies)} policy file(s), "
-            f"{len(self.apparmor_local)} AppArmor local override(s), "
-            f"{len(self.apparmor_custom)} custom AppArmor profile(s), "
-            f"{len(self.ufw_rules)} UFW rule(s)"
+            f"{count(len(self.bwrap_profiles), 'Bubblewrap profile')}, "
+            f"{count(len(self.policies), 'policy file')}, "
+            f"{count(len(self.apparmor_local), 'AppArmor local override')}, "
+            f"{count(len(self.apparmor_custom), 'custom AppArmor profile')}, "
+            f"{count(len(self.ufw_rules), 'UFW rule')}"
         )
 
 
@@ -423,7 +424,7 @@ def _apply_bwrap_profiles(bundle: RulesetBundle, db: HistoryDB, allow_dangerous:
         )
         applied += 1
     if applied:
-        notes.append(f"Updated {applied} user-level Bubblewrap profile(s).")
+        notes.append(f"Updated {count(applied, 'Bubblewrap profile')}.")
     return applied
 
 
@@ -441,7 +442,7 @@ def _apply_policies(bundle: RulesetBundle, allow_dangerous: bool, notes: list[st
         _write_private(dest, content, ".yaml.tmp")  # the imported text keeps its extends, when blocks and comments
         written += 1
     if written:
-        notes.append(f"Updated {written} policy file(s).")
+        notes.append(f"Updated {count(written, 'policy file')}.")
 
 
 def _stage_write(queue: ChangeQueue, path: Path, new_txt: str, description: str, reload: Path | None = None) -> bool:
@@ -525,7 +526,7 @@ def _stage_ufw(bundle: RulesetBundle, queue: ChangeQueue, notes: list[str]) -> i
         )
         added += 1
     if added:
-        notes.append(f"Staged {added} missing UFW firewall rule(s).")
+        notes.append(f"Staged {count(added, 'missing UFW rule')}.")
     return added
 
 
@@ -551,7 +552,7 @@ def stage_and_apply_bundle(
     if stage_ufw and bundle.ufw_rules:
         priv_staged += _stage_ufw(bundle, queue, notes)
     if priv_staged:
-        notes.append(f"Staged {priv_staged} privileged change(s) for unified diff review.")
+        notes.append(f"Staged {count(priv_staged, 'change')} to system files for review.")
     if not bwrap_applied and not priv_staged:
         notes.append("Local machine already matches all rules in this bundle.")
     return bwrap_applied, priv_staged, notes

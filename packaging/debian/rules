@@ -11,3 +11,4 @@ export QT_QPA_PLATFORM = offscreen
 execute_after_dh_install:
 	install -Dm755 blocker/helper/privileged_apply.py debian/blocker/usr/lib/blocker/blocker-apply
 	install -Dm755 blocker/helper/ebpf_monitor.py debian/blocker/usr/lib/blocker/blocker-ebpf-monitor
+	dh_apparmor --profile-name=blocker -pblocker

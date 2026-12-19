@@ -9,8 +9,9 @@ import time
 from collections import Counter
 from typing import Any
 
+from blocker.i18n import count
 from blocker.models import AppArmorMode, AppArmorProfile, DesktopApp
-from blocker.plan import LAYER_LABELS, Plan, count, recorded_modes
+from blocker.plan import LAYER_LABELS, Plan, recorded_modes
 
 EXIT_OK = 0
 EXIT_CHANGES = 2  # the plan is not empty

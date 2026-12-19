@@ -3,6 +3,7 @@ Section: admin
 Priority: optional
 Maintainer: Shane Fagan <mail@shanefagan.com>
 Build-Depends: debhelper-compat (= 13),
+               dh-apparmor,
                dh-sequence-python3,
                pybuild-plugin-pyproject,
                python3-all,
@@ -36,16 +37,15 @@ Depends: ${misc:Depends},
          python3-pyside6.qtwidgets,
          python3-yaml,
          python3-jeepney
-Recommends: apparmor,
-            ufw
-Suggests: passt
-Description: application confinement, network radar, and firewall workbench
- Blocker is a native Qt6 desktop workbench for inspecting application network
- exposure and managing sandboxing and firewall policies on Linux across three
- layers: Bubblewrap user-namespace containers, AppArmor MAC profiles and local
- overrides, and UFW host firewall rules and application port presets.
+Recommends: ufw | firewalld
+Suggests: apparmor,
+          passt
+Description: per-app permissions for native Linux apps
+ Blocker gives native Linux apps Flatseal-style permissions. It shows what
+ each app can reach and enforces your choices with Bubblewrap sandboxes and,
+ where AppArmor runs, AppArmor rules, described once in layered YAML policy
+ files.
  .
- Its Network Radar flags applications known or observed to use the network via
- live /proc/net socket inspection, ELF shared library linkage, desktop URI
- metadata, and an optional ephemeral eBPF live socket monitor that runs only
- while Blocker is open.
+ It also finds apps that use the network, manages UFW or firewalld, records
+ every change for rollback, and has a Qt-free command line (blockerctl) with
+ plan, apply and status for keeping a machine in line with its policies.

@@ -195,9 +195,7 @@ class MainWindow(QMainWindow):
     def __init__(self, db: HistoryDB | None = None) -> None:
         super().__init__()
         self._mac = MacSupport(apparmor=True)
-        self.setWindowTitle(
-            tr("{app_name} — Application Confinement, Network Radar & Firewall").format(app_name=APP_NAME)
-        )
+        self.setWindowTitle(tr("{app_name} — App Permissions").format(app_name=APP_NAME))
         icon_svg = Path(__file__).resolve().parents[1] / "icons" / "blocker.svg"
         if icon_svg.is_file():
             self.setWindowIcon(QIcon(str(icon_svg)))
@@ -258,7 +256,7 @@ class MainWindow(QMainWindow):
         brand_row.addStretch(1)
         rl.addLayout(brand_row)
 
-        ver_sub = QLabel(tr("v{version} · Security Workbench").format(version=__version__))
+        ver_sub = QLabel(tr("v{version} · App Permissions").format(version=__version__))
         vf = ver_sub.font()
         vf.setPointSize(max(8, vf.pointSize() - 2))
         ver_sub.setFont(vf)
@@ -337,7 +335,8 @@ class MainWindow(QMainWindow):
 
         from blocker.suggestions import mcp_enabled
 
-        self.rail_ai_cb = QCheckBox(tr("AI suggestions (MCP)"))
+        self.rail_ai_cb = QCheckBox(tr("Enable MCP"))
+        self.rail_ai_cb.setAccessibleName(tr("Enable the blocker-mcp server for AI suggestions"))
         self.rail_ai_cb.setToolTip(
             tr(
                 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
@@ -378,7 +377,7 @@ class MainWindow(QMainWindow):
         discard_btn.clicked.connect(self.queue.clear)
         pb_l.addWidget(discard_btn)
 
-        review_btn = QPushButton(tr("Review Diff && Apply (pkexec)…"))
+        review_btn = QPushButton(tr("Review && Apply…"))
         review_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 14px; }")
         review_btn.clicked.connect(self._open_review_dialog)
         pb_l.addWidget(review_btn)
@@ -524,6 +523,8 @@ class MainWindow(QMainWindow):
         self.pending_lbl.setStyleSheet(f"color: {p_fg}; font-weight: bold; background: transparent;")
 
     def event(self, event) -> bool:
+        if event.type() in (QEvent.Type.ApplicationFontChange, QEvent.Type.Show):
+            QTimer.singleShot(0, self._fit_rail)  # fonts and styles settle after construction
         if event.type() == QEvent.Type.ApplicationPaletteChange and not self._restyle_pending:
             # The KDE colour scheme or accent changed while running: restyle once events settle.
             # Only top-level windows hear about it, so this window restyles everything inside it.
@@ -697,11 +698,12 @@ class MainWindow(QMainWindow):
         count = len(self.queue)
         self.pending_bar.setVisible(count > 0)
         if count > 0:
-            plural = "s" if count != 1 else ""
             self.pending_lbl.setText(
-                tr("⚡ {count} privileged change{plural} staged — review unified diff & apply via Polkit").format(
-                    count=count, plural=plural
-                )
+                trn(
+                    "⚡ {count} change to system files is staged. Review it and apply with your password.",
+                    "⚡ {count} changes to system files are staged. Review them and apply with your password.",
+                    count,
+                ).format(count=count)
             )
 
     def _show_plan_state(self, plan: Plan | None) -> None:

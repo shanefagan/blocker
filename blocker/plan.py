@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from blocker.i18n import N_, count
 from blocker.models import AppArmorMode, AppArmorProfile, DesktopApp, PrivilegedAction
 
 if TYPE_CHECKING:
@@ -28,11 +29,11 @@ if TYPE_CHECKING:
 
 PLAN_VERSION = 1
 LAYER_ORDER = ("copy", "mode", "kernel", "launcher")  # root changes first, in one transaction
-LAYER_LABELS = {
-    "copy": "Profile copy",
-    "mode": "AppArmor mode",
-    "kernel": "Kernel rules",
-    "launcher": "Launcher",
+LAYER_LABELS = {  # English here and in the CLI; the GUI translates them with tr()
+    "copy": N_("Profile copy"),
+    "mode": N_("AppArmor mode"),
+    "kernel": N_("Kernel rules"),
+    "launcher": N_("Launcher"),
 }
 KERNEL_MODES = {
     AppArmorMode.ENFORCE: {"enforce", "kill"},
@@ -99,11 +100,6 @@ class Plan:
             "items": [i.to_dict() for i in self.items],
             "notes": list(self.notes),
         }
-
-
-def count(n: int, word: str, words: str = "") -> str:
-    """'1 change', '3 changes' (English: the CLI and JSON stay English)."""
-    return f"{n} {word if n == 1 else (words or word + 's')}"
 
 
 def _home(text: str) -> str:

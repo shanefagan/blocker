@@ -1,4 +1,4 @@
-"""Core domain models for Blocker (AppArmor, UFW, Bubblewrap, Network & Privilege Intelligence)."""
+"""Shared dataclasses and enums for Blocker's backends, UI and CLI."""
 
 from __future__ import annotations
 

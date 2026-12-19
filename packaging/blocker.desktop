@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Blocker
-GenericName=Application Sandbox & Firewall Workbench
-Comment=Inspect network-using applications, manage AppArmor profiles and UFW firewall rules, and sandbox apps with Bubblewrap
+GenericName=App Permissions
+Comment=See and change what each app can reach, sandbox apps with Bubblewrap, and manage AppArmor and the firewall
 Exec=blocker
 Icon=blocker
 Terminal=false
 Categories=System;Security;
-Keywords=apparmor;ufw;bubblewrap;bwrap;firewall;sandbox;network;permissions;security;
+Keywords=permissions;sandbox;bubblewrap;bwrap;apparmor;firewall;ufw;firewalld;network;security;policy;
 StartupWMClass=blocker

@@ -1,6 +1,6 @@
-.TH BLOCKER 1 "2026-12" "blocker 0.15.0"
+.TH BLOCKER 1 "2026-12" "blocker 0.16.0"
 .SH NAME
-blocker \- application confinement, network radar, and firewall workbench
+blocker \- per-app permissions for native Linux apps
 .SH SYNOPSIS
 .B blocker
 .RB [ \-\-page
@@ -19,27 +19,27 @@ blocker \- application confinement, network radar, and firewall workbench
 .BR \-\-version " | " \-\-check\-install
 .SH DESCRIPTION
 .B blocker
-is a native Qt6 desktop workbench for inspecting application network exposure and
-managing sandboxing and firewall policies on Linux across three layers:
+gives native Linux apps Flatseal-style permissions. It shows what each app can reach and
+enforces your choices with
 .BR bwrap (1)
-user-namespace containers,
+sandboxes and, where AppArmor runs,
 .BR apparmor (7)
-MAC profiles and local overrides in
-.IR /etc/apparmor.d/local/ ,
-and
-.BR ufw (8)
-host firewall rules and application port presets.
+deny rules in
+.IR /etc/apparmor.d/local/ .
+Both are rendered from one description per app: the policy files listed under
+.BR FILES .
+AppArmor features appear only when AppArmor is enabled in the running kernel.
 .PP
-Its Network Radar flags applications known or observed to access the network using
-live
-.I /proc/net
-socket mapping, ELF
-.B DT_NEEDED
-shared library inspection, freedesktop URI/category metadata, policy declarations,
-and an optional ephemeral
-.B eBPF
-socket tracepoint monitor that runs strictly while Blocker is open and detaches
-automatically when stopped or closed.
+Blocker also finds apps that use the network (live sockets, linked libraries, desktop
+metadata and an optional eBPF monitor that runs only while Blocker is open), manages
+.BR ufw (8)
+or
+.BR firewalld (1),
+shows privilege levels, portal permissions and platform security, and records every change
+for rollback. The left rail says whether the system matches its policy files; see
+.BR blockerctl (1)
+for
+.BR \-\-plan ", " \-\-apply " and " \-\-status .
 .SH OPTIONS
 .TP
 .BI \-\-page " PAGE"
@@ -107,8 +107,10 @@ Saved per-application Bubblewrap container profiles (JSON), kept in step with th
 Persistent isolated home directories for applications configured with sandbox homes.
 .TP
 .I ~/.local/share/blocker/history.db
-SQLite WAL database storing every Bubblewrap, AppArmor, and UFW change over time
-with full rollback snapshots and detected denial/crash incidents.
+SQLite database of every change Blocker made (sandboxes, policies, AppArmor, firewall) with
+its diff, transaction ID and any problems detected afterwards. Root-owned copies of replaced
+system files live in
+.IR /var/lib/blocker/transactions/ .
 .TP
 .I ~/.local/share/blocker/network_observed.json
 Local ledger of executables previously observed holding active network sockets.
@@ -123,9 +125,11 @@ Persistent per-profile AppArmor mode overrides honored by
 across package upgrades.
 .TP
 .I /etc/apparmor.d/local/
-Local AppArmor override fragments validated with
-.BR apparmor_parser (8)
-and applied via Polkit.
+Local AppArmor overrides; Blocker's part sits between its BEGIN/END markers.
+.TP
+.I /etc/apparmor.d/blocker.*
+Blocker's copies of packaged profiles, used where changing a mode would otherwise edit the
+package's file.
 .SH SEE ALSO
 .BR blockerctl (1),
 .BR blocker-bwrap-exec (1),

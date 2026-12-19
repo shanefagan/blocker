@@ -148,7 +148,8 @@ class PlanDialog(QDialog):
             return
         item = self.plan.items[self.tree.indexOfTopLevelItem(current)]
         text = format_actions_diff(item.actions) if item.actions else item.detail
-        self.preview.setPlainText(f"# {item.change}\n# Why: {item.reason}\n\n{text}")
+        why = tr("Why: {reason}").format(reason=item.reason)
+        self.preview.setPlainText(f"# {item.change}\n# {why}\n\n{text}")
 
     def reject(self) -> None:
         if not self._busy():

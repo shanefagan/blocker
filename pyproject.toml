@@ -6,13 +6,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blocker"
-version = "0.15.0"
-description = "Application confinement, network exposure radar, and firewall workbench for Linux (AppArmor, UFW, Bubblewrap)"
+version = "0.16.0"
+description = "Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-keywords = ["apparmor", "ufw", "bubblewrap", "sandbox", "firewall", "security", "kde", "plasma"]
+keywords = ["apparmor", "bubblewrap", "sandbox", "permissions", "firewall", "ufw", "firewalld", "security", "kde"]
 classifiers = [
     "Environment :: X11 Applications :: KDE",
     "Operating System :: POSIX :: Linux",

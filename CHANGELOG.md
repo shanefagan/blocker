@@ -4,6 +4,19 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-19
+
+### Changed
+- **`just install` replaces `install.sh`.** It builds the package for your distribution (makepkg, dpkg-buildpackage or rpmbuild) and installs it with pacman, apt or dnf; `just uninstall` removes it. The packages now load Blocker's own AppArmor profile on install and upgrade where AppArmor runs (an Arch `.install` file, `dh_apparmor`, and RPM scriptlets), which `install.sh` used to do by hand. `run-blocker` is gone too: use `just run`.
+- The rail checkbox is now **Enable MCP**, short enough not to be cut off; the tooltip still explains what it does.
+- Plainer, consistent wording across the app: "change(s)" style counts are proper plurals (translatable), dialogs no longer mention Polkit or `pkexec` by name or old backup folders, the review dialog says what applying does, and the app tab is **Network & Firewall**. Remaining untranslated labels in the History, Posture and Network Radar pages are translatable now.
+- README rewritten around what Blocker does today (policy files, plan and status, copies of packaged profiles, firewalld), with a table of the files it keeps. AGENTS.md describes the current layout and adds the plan as an invariant; man pages, package descriptions and the desktop entry say the same thing in the same words.
+- Debian: AppArmor is suggested rather than recommended, and the firewall recommendation accepts UFW or firewalld.
+
+### Security
+- The live network monitor's Polkit action no longer caches the password (`auth_admin`), like the apply action: a cached grant would let any process of yours start a root eBPF program for five minutes.
+- Wrapped launchers quote their Exec line the way the Desktop Entry spec says (double quotes, escaped `"`, `$`, backquote and backslash, `%%`), instead of shell single quotes, so app IDs with spaces or quotes reach the sandbox runner intact.
+
 ## [0.15.0] - 2026-12-19
 
 ### Added

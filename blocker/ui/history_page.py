@@ -30,7 +30,7 @@ from blocker.backends.history_db import (
     read_recent_ufw_blocks,
 )
 from blocker.backends.polkit import ChangeQueue
-from blocker.i18n import tr
+from blocker.i18n import tr, trn
 from blocker.ui.diff_dialog import DiffHighlighter
 from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, qcolor_for_variant
 
@@ -58,7 +58,10 @@ class _RevertWorker(QThread):
             ok, msg = self._db.revert_change(cid)
             if not ok:
                 errors.append(f"#{cid}: {msg}")
-        self.finishedRevert.emit(not errors, f"Reverted {len(self._change_ids)} change(s).", errors)
+        n = len(self._change_ids)
+        self.finishedRevert.emit(
+            not errors, trn("Rolled back {n} change.", "Rolled back {n} changes.", n).format(n=n), errors
+        )
 
 
 class HistoryPage(QWidget):
@@ -212,14 +215,14 @@ class HistoryPage(QWidget):
         prob = sum(1 for r in self._records if r.status == "problematic")
         rev = sum(1 for r in self._records if r.status == "reverted")
 
-        self.tile_total.set_metric(str(total), f"SQLite WAL ledger ({self.db.path.name})", "blue")
-        self.tile_active.set_metric(str(active), "Active modifications with stored snapshots", "teal")
+        self.tile_total.set_metric(str(total), tr("Recorded in {name}").format(name=self.db.path.name), "blue")
+        self.tile_active.set_metric(str(active), tr("Changes that can be rolled back"), "teal")
         self.tile_prob.set_metric(
             str(prob),
-            "Changes linked to crashes, denials, or user flags",
+            tr("Followed by a crash, denials or a compile error"),
             "red" if prob else "green",
         )
-        self.tile_rev.set_metric(str(rev), "Changes cleanly rolled back", "purple")
+        self.tile_rev.set_metric(str(rev), tr("Changes rolled back"), "purple")
         self.revert_prob_btn.setEnabled(prob > 0)
 
         self.ufw_log_view.setPlainText(
@@ -379,9 +382,11 @@ class HistoryPage(QWidget):
         QMessageBox.information(
             self,
             tr("Rollback Staged"),
-            tr("Queued {n_inv_actions} rollback operation(s) for change #{id}.").format(
-                n_inv_actions=len(inv_actions), id=rec.id
-            ),
+            trn(
+                "Staged {n} step to roll back change #{id}.",
+                "Staged {n} steps to roll back change #{id}.",
+                len(inv_actions),
+            ).format(n=len(inv_actions), id=rec.id),
         )
 
     def _start_revert_worker(self, change_ids: list[int], is_bulk: bool, *, force: bool = False) -> None:
@@ -389,7 +394,7 @@ class HistoryPage(QWidget):
             return
         self.revert_now_btn.setEnabled(False)
         self.revert_prob_btn.setEnabled(False)
-        self.revert_now_btn.setText(tr("Reverting via Polkit…"))
+        self.revert_now_btn.setText(tr("Rolling back…"))
 
         worker = _RevertWorker(self.db, change_ids, parent=self, force=force)
         worker.finishedRevert.connect(
@@ -448,9 +453,11 @@ class HistoryPage(QWidget):
         ans = QMessageBox.question(
             self,
             tr("Revert All Problematic Changes"),
-            tr("Revert {n_prob_list} flagged problematic change(s) in reverse chronological order?").format(
-                n_prob_list=len(prob_list)
-            ),
+            trn(
+                "Roll back the {n} flagged change?",
+                "Roll back the {n} flagged changes, newest first?",
+                len(prob_list),
+            ).format(n=len(prob_list)),
         )
         if ans != QMessageBox.StandardButton.Yes:
             return

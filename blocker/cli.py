@@ -15,6 +15,7 @@ from pathlib import Path
 
 from blocker import selfcheck
 from blocker.backends.history_db import HistoryDB
+from blocker.i18n import count
 
 SIGNATURE_NAMESPACE = "blocker-rules"
 
@@ -310,7 +311,7 @@ def coverage_report(apps: list, *, as_json: bool = False) -> tuple[str, int]:
         return json.dumps(data, indent=2), code
     if not wrapped and not stale:
         return "No app launchers are wrapped by Blocker, so there is nothing to check.", code
-    lines = [f"{len(wrapped)} app(s) launch through Blocker's sandbox."]
+    lines = [f"{count(len(wrapped), 'app')} launch through Blocker's sandbox."]
     if not gaps and not stale:
         lines.append("Every running instance of them is inside its sandbox.")
     lines += [
@@ -319,7 +320,7 @@ def coverage_report(apps: list, *, as_json: bool = False) -> tuple[str, int]:
         for a in stale
     ]
     for a in gaps:
-        lines.append(f"⚠ {a.name} ({a.app_id}): {len(a.outside_sandbox)} instance(s) outside its sandbox")
+        lines.append(f"⚠ {a.name} ({a.app_id}): {count(len(a.outside_sandbox), 'instance')} outside its sandbox")
         lines += [f"    PID {g.pid}, started from {g.started_by}" for g in a.outside_sandbox]
     return "\n".join(lines), code
 
@@ -430,7 +431,7 @@ def _current_plan() -> tuple[list, dict, object, bool]:
 def format_plan(plan, *, diff: bool = False) -> str:
     """Human-readable plan: one line per change, its reason, and optionally the file diffs."""
     from blocker.backends.polkit import format_actions_diff
-    from blocker.plan import LAYER_LABELS, count
+    from blocker.plan import LAYER_LABELS
 
     if not plan.items:
         lines = ["In sync: the system matches its policy files and Blocker's records."]
@@ -459,7 +460,7 @@ def _plan(*, as_json: bool, diff: bool, out: str | None) -> int:
 
 
 def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
-    from blocker.plan import apply_plan, build_plan, count, still_planned
+    from blocker.plan import apply_plan, build_plan, still_planned
 
     apps, _profiles, plan, bwrap_ok = _current_plan()
     if saved:

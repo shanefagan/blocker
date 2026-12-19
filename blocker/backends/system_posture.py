@@ -10,6 +10,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from blocker.i18n import count
+
 EFI_VARS_DIR = Path("/sys/firmware/efi/efivars")
 SECURE_BOOT_VAR = EFI_VARS_DIR / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 SETUP_MODE_VAR = EFI_VARS_DIR / "SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c"
@@ -354,7 +356,7 @@ def _check_luks() -> PostureCheck:
             status_label="Active",
             variant="green",
             value=", ".join(luks_vols[:3]),
-            summary="Encrypted dm-crypt/LUKS block volume(s) protect data at rest.",
+            summary="Encrypted dm-crypt/LUKS volumes protect data at rest.",
             source_path="/sys/block/dm-*/dm/uuid",
         )
     return PostureCheck(
@@ -689,14 +691,15 @@ def _check_kernel_security_audit() -> PostureCheck:
                 check_id="kernel_audit",
                 category="kernel",
                 name="Kernel Security & Module Audit",
-                status_label=f"{len(events)} Event(s)",
+                status_label=count(len(events), "event").capitalize(),
                 variant="amber",
                 value=f"Rejected: {mods_str}",
                 summary=(
-                    f"Kernel rejected unsigned module(s) or blocked Lockdown action this boot: {' | '.join(events[:2])}"
+                    "This boot the kernel rejected unsigned modules or blocked a Lockdown action: "
+                    + " | ".join(events[:2])
                 ),
                 guidance=(
-                    f"Unsigned/DKMS module(s) ({mods_str}) were rejected under Lockdown / module.sig_enforce. "
+                    f"Unsigned or DKMS modules ({mods_str}) were rejected under Lockdown or module.sig_enforce. "
                     f"To silence log spam on this kernel only without uninstalling the driver, add "
                     f"`module_blacklist={rejected_mods[0]}` to this kernel's bootloader entry."
                 ),
@@ -706,9 +709,9 @@ def _check_kernel_security_audit() -> PostureCheck:
             check_id="kernel_audit",
             category="kernel",
             name="Kernel Security & Module Audit",
-            status_label=f"{len(events)} Event(s)",
+            status_label=count(len(events), "event").capitalize(),
             variant="amber",
-            value=f"{len(events)} lockdown / signature event(s)",
+            value=count(len(events), "Lockdown or signature event"),
             summary=f"Kernel security audit events logged this boot: {' | '.join(events[:2])}",
             guidance="Inspect full details with `sudo journalctl -k -b -g 'Lockdown:|PKCS#7|module verification'`.",
             source_path="journalctl -k -b",

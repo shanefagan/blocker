@@ -96,9 +96,9 @@ class ReviewChangesDialog(QDialog):
 
         intro = QLabel(
             tr(
-                "Review every file diff and system command below. Applying executes a single "
-                "atomic Polkit (<b>pkexec</b>) transaction and backs up modified files to "
-                "<code>/etc/apparmor.d/.blocker-backups/</code>."
+                "Review each file change and command below. Applying asks for your password once and "
+                "runs them as one transaction: if a step fails, all of it is undone, and History can roll "
+                "it back later."
             )
         )
         intro.setWordWrap(True)
@@ -184,7 +184,7 @@ class ReviewChangesDialog(QDialog):
         self.close_btn.clicked.connect(self.reject)
         btn_row.addWidget(self.close_btn)
 
-        self.apply_btn = QPushButton(tr("Authenticate && Apply (pkexec)"))
+        self.apply_btn = QPushButton(tr("Authenticate && Apply"))
         self.apply_btn.setDefault(True)
         self.apply_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 7px 16px; }")
         self.apply_btn.clicked.connect(self._apply_now)
@@ -216,10 +216,10 @@ class ReviewChangesDialog(QDialog):
         self.close_btn.setEnabled(not busy)
         self.progress_box.setVisible(busy)
         if busy:
-            self.apply_btn.setText(tr("Applying via Polkit…"))
+            self.apply_btn.setText(tr("Applying…"))
             self.progress_lbl.setText(status_text)
         else:
-            self.apply_btn.setText(tr("Authenticate && Apply (pkexec)"))
+            self.apply_btn.setText(tr("Authenticate && Apply"))
             self.progress_lbl.setText("")
 
     def _refresh(self) -> None:

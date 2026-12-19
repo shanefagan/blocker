@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.system_posture import PostureCheck, SystemPostureReport
-from blocker.i18n import tr
+from blocker.i18n import tr, trn
 from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, qcolor_for_variant
 
 
@@ -66,7 +66,7 @@ class SystemPosturePage(QWidget):
         self.filter_tabs.currentChanged.connect(self._on_tab_changed)
         bar.addWidget(self.filter_tabs, stretch=1)
 
-        self.copy_btn = QPushButton(tr("Copy Posture Summary"))
+        self.copy_btn = QPushButton(tr("Copy Summary"))
         self.copy_btn.clicked.connect(self._copy_report)
         bar.addWidget(self.copy_btn)
 
@@ -95,7 +95,7 @@ class SystemPosturePage(QWidget):
         # Bottom Inspector Panel
         detail = PanelBox(
             tr("Feature Details & Guidance"),
-            tr("Read-only telemetry from /sys and /proc (no root required)"),
+            tr("Read from /sys and /proc, without root"),
         )
         top_row = QHBoxLayout()
         self.sel_name_lbl = QLabel(tr("Select a feature above to inspect details"))
@@ -126,17 +126,17 @@ class SystemPosturePage(QWidget):
         self._report = report
         self.tile_sb.set_metric(
             report.secure_boot_state,
-            f"Boot mode: {report.boot_mode}",
+            tr("Boot mode: {mode}").format(mode=report.boot_mode),
             report.secure_boot_variant,
         )
         self.tile_tpm.set_metric(
             report.tpm_state,
-            "Platform attestation & LUKS unlock",
+            tr("Platform attestation and disk unlock"),
             report.tpm_variant,
         )
         self.tile_lock.set_metric(
             report.lockdown_state,
-            "Kernel integrity / confidentiality",
+            tr("Kernel integrity and confidentiality"),
             report.lockdown_variant,
         )
         total = len(report.checks)
@@ -144,7 +144,9 @@ class SystemPosturePage(QWidget):
         attn = report.attention_count
         self.tile_score.set_metric(
             f"{hardened} / {total}",
-            f"{attn} need attention · {report.kernel_release}",
+            trn("{n} needs attention · {kernel}", "{n} need attention · {kernel}", attn).format(
+                n=attn, kernel=report.kernel_release
+            ),
             "green" if attn == 0 else "blue",
         )
         self._populate()

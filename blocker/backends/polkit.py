@@ -113,7 +113,7 @@ def format_actions_diff(actions: list[PrivilegedAction]) -> str:
 
 
 class ChangeQueue:
-    """Tracks staged AppArmor and UFW actions before atomic Polkit execution."""
+    """Changes to system files staged for review, then applied as one helper transaction."""
 
     def __init__(self, db: HistoryDB | None = None) -> None:
         self.db = db or HistoryDB()

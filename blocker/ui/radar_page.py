@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker.backends.bwrap import load_bwrap_profile, save_bwrap_profile
-from blocker.i18n import tr
+from blocker.i18n import tr, trn
 from blocker.models import (
     AppArmorMode,
     AppArmorProfile,
@@ -64,7 +64,9 @@ class NetworkRadarPage(QWidget):
         self.tile_unconfined = MetricTile(
             tr("Unprotected Net Apps"), "0", tr("Network-capable with no sandbox or enforced AppArmor profile"), "amber"
         )
-        self.tile_ebpf = MetricTile(tr("Optional eBPF Monitor"), "Off", tr("Runs only while Blocker is open"), "gray")
+        self.tile_ebpf = MetricTile(
+            tr("Optional eBPF Monitor"), tr("Off"), tr("Runs only while Blocker is open"), "gray"
+        )
 
         for tile in (self.tile_live, self.tile_known, self.tile_unconfined, self.tile_ebpf):
             metrics_row.addWidget(tile, stretch=1)
@@ -106,7 +108,7 @@ class NetworkRadarPage(QWidget):
         cut_btn.clicked.connect(self._cut_selected_network)
         top_bar.addWidget(cut_btn)
 
-        open_btn = QPushButton(tr("Open in Workbench →"))
+        open_btn = QPushButton(tr("Open in Applications →"))
         open_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         open_btn.clicked.connect(self._inspect_selected)
         top_bar.addWidget(open_btn)
@@ -232,12 +234,12 @@ class NetworkRadarPage(QWidget):
             self.ebpf_btn.setText(tr("■ Stop eBPF Monitor"))
             self.tile_ebpf.set_metric(
                 f"↑ {format_bytes(tx_rate)}/s · ↓ {format_bytes(rx_rate)}/s",
-                "Active (detaches automatically on close)",
+                tr("On; stops when Blocker closes"),
                 "green",
             )
         else:
             self.ebpf_btn.setText(tr("▶ Start eBPF Monitor"))
-            self.tile_ebpf.set_metric("Off", status_msg or "Runs only while Blocker is open", "gray")
+            self.tile_ebpf.set_metric(tr("Off"), status_msg or tr("Runs only while Blocker is open"), "gray")
 
     def set_data(
         self,
@@ -255,20 +257,25 @@ class NetworkRadarPage(QWidget):
         live_cnt = sum(1 for a in apps if a.net_report.exposure == NetExposure.LIVE)
         known_cnt = sum(1 for a in apps if a.net_report.uses_network)
         unconf_net = sum(1 for a in apps if a.net_report.uses_network and not self._is_app_confined(a))
+        n_sock = sum(a.net_report.active_sockets for a in apps)
 
         self.tile_live.set_metric(
             str(live_cnt),
-            f"{sum(a.net_report.active_sockets for a in apps)} open sockets across desktop apps",
+            trn(
+                "{n} open socket across apps",
+                "{n} open sockets across apps",
+                n_sock,
+            ).format(n=n_sock),
             "teal" if live_cnt else "gray",
         )
         self.tile_known.set_metric(
             f"{known_cnt} / {len(apps)}",
-            "Flagged via eBPF, /proc/net, ELF DT_NEEDED, .desktop, or UFW",
+            tr("From sockets, linked libraries, desktop files, UFW and eBPF"),
             "blue",
         )
         self.tile_unconfined.set_metric(
             str(unconf_net),
-            "Network-capable apps without Enforce or bwrap sandbox",
+            tr("Network-capable with no sandbox or enforced AppArmor profile"),
             "amber" if unconf_net else "green",
         )
 
@@ -463,7 +470,9 @@ class NetworkRadarPage(QWidget):
 
         if not nr.live_endpoints:
             self.ep_table.insertRow(0)
-            msg = QTableWidgetItem("No active /proc/net sockets right now (press F5 or start eBPF Monitor for bursts)")
+            msg = QTableWidgetItem(
+                tr("No open sockets right now. Press F5, or start the eBPF monitor to catch short bursts.")
+            )
             msg.setForeground(qcolor_for_variant("gray"))
             self.ep_table.setItem(0, 3, msg)
             return

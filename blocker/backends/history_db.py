@@ -677,12 +677,12 @@ class HistoryDB:
             if ids:
                 marks = ",".join("?" * len(ids))
                 for o in conn.execute(
-                    f"SELECT * FROM change_ops WHERE change_id IN ({marks}) ORDER BY change_id, seq",  # noqa: S608  # nosec B608 - only "?" placeholders
+                    f"SELECT * FROM change_ops WHERE change_id IN ({marks}) ORDER BY change_id, seq",  # noqa: S608 - only "?" placeholders  # nosec B608
                     ids,
                 ):
                     ops_by[int(o["change_id"])].append(o)
                 for ir in conn.execute(
-                    f"SELECT * FROM incidents WHERE change_id IN ({marks}) ORDER BY detected_at DESC",  # noqa: S608  # nosec B608 - only "?" placeholders
+                    f"SELECT * FROM incidents WHERE change_id IN ({marks}) ORDER BY detected_at DESC",  # noqa: S608 - only "?" placeholders  # nosec B608
                     ids,
                 ):
                     incs_by[int(ir["change_id"])].append(ir)

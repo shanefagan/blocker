@@ -117,9 +117,33 @@ arch-smoke:
     {{ sudo }} pacman -R --noconfirm blocker
     test ! -e /usr/bin/blocker
 
-# Build the Arch package and install it on this machine (asks for sudo)
+# Build this distribution's package and install it (asks for sudo; pacman, apt or dnf)
 install:
-    ./install.sh
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v pacman >/dev/null; then
+        just arch
+        {{ sudo }} pacman -U --noconfirm packaging/arch/blocker-{{ version }}-*-any.pkg.tar.zst
+    elif command -v apt-get >/dev/null; then
+        just deb
+        {{ sudo }} apt-get install -y ./target/debian/blocker_{{ version }}-*_all.deb
+    elif command -v dnf >/dev/null; then
+        just rpm
+        {{ sudo }} dnf -y install target/rpm/RPMS/noarch/blocker-{{ version }}-*.noarch.rpm
+    else
+        echo "No pacman, apt or dnf here: build a package with just arch, deb or rpm"
+        exit 1
+    fi
+    blocker --version
+
+# Remove the installed package; your policies, sandboxes and history stay in your home folder
+uninstall:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v pacman >/dev/null; then {{ sudo }} pacman -R --noconfirm blocker
+    elif command -v apt-get >/dev/null; then {{ sudo }} apt-get remove -y blocker
+    elif command -v dnf >/dev/null; then {{ sudo }} dnf -y remove blocker
+    else echo "No pacman, apt or dnf here"; exit 1; fi
 
 # ---- releases ------------------------------------------------------------
 

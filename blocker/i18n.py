@@ -40,3 +40,8 @@ def trn(singular: str, plural: str, n: int) -> str:
 def N_(message: str) -> str:
     """Mark a string for translation without translating it here (data that is translated when shown)."""
     return message
+
+
+def count(n: int, word: str, words: str = "") -> str:
+    """'1 change', '3 changes' for text that stays English (CLI reports, JSON-adjacent messages)."""
+    return f"{n} {word if n == 1 else (words or word + 's')}"

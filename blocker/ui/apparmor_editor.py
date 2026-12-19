@@ -55,7 +55,7 @@ from blocker.backends.enforce_advisor import (
 )
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
-from blocker.i18n import tr
+from blocker.i18n import tr, trn
 from blocker.models import (
     AppArmorManagedOverrides,
     AppArmorMode,
@@ -268,8 +268,8 @@ class AppArmorProfileEditor(QWidget):
         self.custom_tpl_btn = QPushButton(tr("Overwrite with Custom Blocker Template…"))
         self.custom_tpl_btn.setToolTip(
             tr(
-                "Replaces this file with a basic desktop baseline template written by Blocker "
-                "(original file is backed up in /etc/apparmor.d/.blocker-backups/)."
+                "Replaces this file with Blocker's basic desktop template. The original is kept in the "
+                "transaction, so History can roll it back."
             )
         )
         self.custom_tpl_btn.clicked.connect(self._confirm_replace_with_blocker_template)
@@ -705,10 +705,11 @@ class AppArmorProfileEditor(QWidget):
 
         self.log_table.selectRow(0)
         self.log_tuner_hint.setText(
-            tr(
-                "{n_items} distinct suggestion(s) — click '+ Allow Selected Rule in local/' then Validate & "
-                "Review Diff."
-            ).format(n_items=len(items))
+            trn(
+                "{n} suggested rule. Select it, click '+ Allow Selected Rule in local/', then review the diff.",
+                "{n} suggested rules. Select one, click '+ Allow Selected Rule in local/', then review the diff.",
+                len(items),
+            ).format(n=len(items))
         )
         self.log_tuner_panel.setVisible(True)
 
@@ -825,9 +826,8 @@ class AppArmorProfileEditor(QWidget):
                 "default:\n• Standard libraries, fonts, Wayland, X11, GPU (DRI/Mesa/Vulkan), Audio, Session "
                 "D-Bus\n• Standard TCP/UDP networking and read/write under @{{HOME}}/\n• Includes "
                 "/etc/apparmor.d/local/<profile> so any Deny switches you set take effect\n\nThe original "
-                "file (including its copyright & GPLv2 license header) will be preserved at the top, backed "
-                "up to /etc/apparmor.d/.blocker-backups/, and stored in Blocker's rollback history. "
-                "Continue?"
+                "file's copyright and licence header is kept at the top, and History can roll the change "
+                "back. Continue?"
             ).format(file_path=p.file_path, value=p.origin.value),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
@@ -870,8 +870,13 @@ class AppArmorProfileEditor(QWidget):
                 adv = assess_promotion(p, self._complain_activity, window_days=7)
                 if adv.complaint_count > 0:
                     action_warnings.append(
-                        f"AppArmor '{p.filename}' logged {adv.complaint_count} ALLOWED complaint(s) "
-                        "in the last 7 days — switching to Enforce will block those accesses and may break the app."
+                        trn(
+                            "{name} logged {n} ALLOWED complaint in the last 7 days. Enforce blocks that "
+                            "access, which may break the app.",
+                            "{name} logged {n} ALLOWED complaints in the last 7 days. Enforce blocks those "
+                            "accesses, which may break the app.",
+                            adv.complaint_count,
+                        ).format(name=p.filename, n=adv.complaint_count)
                     )
             elif "unconfined" in p.flags and len(p.abstractions) == 0 and len(p.file_rules) == 0:
                 action_warnings.append(

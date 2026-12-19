@@ -1,4 +1,4 @@
-"""Blocker — Linux application confinement, network radar, and firewall workbench."""
+"""Blocker: per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)."""
 
 import re
 from importlib.metadata import PackageNotFoundError, version
