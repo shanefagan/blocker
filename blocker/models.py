@@ -528,6 +528,7 @@ class PrivilegedAction:
         "ufw_cmd",
         "firewalld_cmd",
         "audit_log_group",
+        "audit_retention",
         "service_cmd",
         "pacman_install",
     ]

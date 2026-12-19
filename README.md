@@ -95,6 +95,7 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   the log and never calls a profile ready to enforce. auditd keeps only the newest part of its
   log, so Blocker notes what it has read and waits until it has seen the whole 7 days, counted
   from when AppArmor was first seen applying the profile to the app, with use on 3 separate days.
+  Where auditd deletes log the check still needs, the AppArmor page offers to keep more of it.
 - For apps without a profile, suggests similar confined profiles to adapt, keeping the original
   copyright and licence header.
 - Checks every staged change with `apparmor_parser` before asking for your password.

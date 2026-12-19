@@ -293,6 +293,16 @@ def build_inverse_privileged_actions(actions: list[PrivilegedAction]) -> list[tu
             inv.description = f"Undo: {act.description}"
             inv_actions.append(dataclasses.asdict(inv))
 
+        elif act.kind == "audit_retention" and len(act.argv) == 2:
+            from blocker.backends.audit_log import retention_action
+
+            prev = (act.old_content or "8 5").split()
+            before_txt = f"max_log_file = {prev[0]}, num_logs = {prev[1]}"
+            after_txt = f"max_log_file = {act.argv[0]}, num_logs = {act.argv[1]}"
+            inv = retention_action(int(prev[0]), int(prev[1]), previous=(int(act.argv[0]), int(act.argv[1])))
+            inv.description = f"Undo: {act.description}"
+            inv_actions.append(dataclasses.asdict(inv))
+
         elif act.kind == "pacman_install":
             after_txt = " ".join(shlex.quote(x) for x in act.argv)
 
@@ -455,7 +465,7 @@ class HistoryDB:
             elif act.kind == "firewalld_cmd":
                 layers.add("firewalld")
                 subjects.append(act.argv[2].removeprefix("--zone=") if len(act.argv) > 2 else "firewalld")
-            elif act.kind == "audit_log_group":
+            elif act.kind in ("audit_log_group", "audit_retention"):
                 layers.add("auditd")
                 subjects.append("auditd")
             else:

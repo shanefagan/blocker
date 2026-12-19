@@ -60,6 +60,8 @@ AUDIT_DIR = Path("/var/log/audit")
 AUDIT_LOG_GROUPS = ("root", "wheel", "sudo", "adm")
 _AUDIT_FILE_RE = re.compile(r"^audit\.log(?:\.\d{1,3})?$")
 _LOG_GROUP_RE = re.compile(r"^[ \t]*log_group[ \t]*=.*$", re.MULTILINE)
+AUDIT_MAX_FILE_MB = (8, 1024)  # audit_retention: size of each log file, MB
+AUDIT_NUM_LOGS = (2, 99)  # audit_retention: how many files auditd keeps
 FIREWALLD_ZONES_DIR = Path("/etc/firewalld/zones")
 FIREWALLD_ZONE_RE = re.compile(r"^[A-Za-z0-9_+-]{1,17}$")
 FIREWALLD_ITEM_RE = re.compile(
@@ -137,6 +139,8 @@ def validate_action(act: dict) -> None:
         _firewalld_zone(_clean_argv(act.get("argv", [])))
     elif kind == "audit_log_group":
         _audit_group(act)
+    elif kind == "audit_retention":
+        _audit_retention(act)
     elif kind == "service_cmd":
         argv = _clean_argv(act.get("argv", []))
         if len(argv) != 3 or argv[0] != "systemctl":
@@ -181,12 +185,32 @@ def _audit_group(act: dict) -> str:
     return argv[0]
 
 
+def _audit_retention(act: dict) -> tuple[int, int]:
+    """Validate an audit_retention action (argv = [MB per file, number of files])."""
+    argv = _clean_argv(act.get("argv", []))
+    if len(argv) != 2 or not all(a.isdigit() for a in argv):
+        raise ValueError(f"audit_retention needs [MB per file, number of files]: {argv}")
+    size, count = int(argv[0]), int(argv[1])
+    if not AUDIT_MAX_FILE_MB[0] <= size <= AUDIT_MAX_FILE_MB[1] or not AUDIT_NUM_LOGS[0] <= count <= AUDIT_NUM_LOGS[1]:
+        raise ValueError(
+            f"audit_retention: {AUDIT_MAX_FILE_MB[0]}-{AUDIT_MAX_FILE_MB[1]} MB per file and "
+            f"{AUDIT_NUM_LOGS[0]}-{AUDIT_NUM_LOGS[1]} files: {argv}"
+        )
+    return size, count
+
+
+def set_conf_value(text: str, key: str, value: str) -> str:
+    """auditd.conf text with `key = value` (replacing the setting, or added at the end)."""
+    pattern = re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*=.*$", re.MULTILINE)
+    line = f"{key} = {value}"
+    if pattern.search(text):
+        return pattern.sub(line, text, count=1)
+    return text + ("" if not text or text.endswith("\n") else "\n") + line + "\n"
+
+
 def set_log_group_text(text: str, group: str) -> str:
     """auditd.conf text with `log_group = group` (replacing the setting, or added at the end)."""
-    line = f"log_group = {group}"
-    if _LOG_GROUP_RE.search(text):
-        return _LOG_GROUP_RE.sub(line, text, count=1)
-    return text + ("" if not text or text.endswith("\n") else "\n") + line + "\n"
+    return set_conf_value(text, "log_group", group)
 
 
 def log_group_in(text: str) -> str:
@@ -389,7 +413,7 @@ class Transaction:
                 self.snapshot_file(f)
         elif kind == "firewalld_cmd":
             self.snapshot_file(FIREWALLD_ZONES_DIR / f"{_firewalld_zone(act['argv'])}.xml")
-        elif kind == "audit_log_group":
+        elif kind in ("audit_log_group", "audit_retention"):
             self.snapshot_file(AUDITD_CONF)
         elif kind == "service_cmd":
             self.snapshot_service(act["argv"][2])
@@ -628,6 +652,17 @@ def _act_audit_log_group(act: dict) -> tuple[bool, str]:
     return True, f"auditd log_group = {group}; {note}"
 
 
+def _act_audit_retention(act: dict) -> tuple[bool, str]:
+    size, count = _audit_retention(act)
+    if not AUDITD_CONF.is_file():
+        return False, f"{AUDITD_CONF} not found; is auditd installed?"
+    mode = AUDITD_CONF.stat().st_mode & 0o7777
+    text = AUDITD_CONF.read_text(encoding="utf-8")
+    text = set_conf_value(set_conf_value(text, "max_log_file", str(size)), "num_logs", str(count))
+    _atomic_write_nofollow(AUDITD_CONF, text, mode)
+    return True, f"auditd keeps {count} files of {size} MB from its next start (your next boot)"
+
+
 _HANDLERS = {
     "write_file": _act_write_file,
     "delete_file": _act_delete_file,
@@ -638,6 +673,7 @@ _HANDLERS = {
     "ufw_cmd": _act_ufw_cmd,
     "firewalld_cmd": _act_firewalld_cmd,
     "audit_log_group": _act_audit_log_group,
+    "audit_retention": _act_audit_retention,
     "service_cmd": _act_service_cmd,
     "pacman_install": _act_pacman_install,
 }

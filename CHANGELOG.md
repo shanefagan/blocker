@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-19
+
+### Added
+- **Keep more of AppArmor's log.** auditd's default 5 × 8 MB can hold less than an hour around a system update when hundreds of profiles are in Complain mode, and older log is deleted before Blocker reads it. When auditd has started deleting log that Blocker's 7-day Enforce check still needs, the AppArmor page offers one reviewed root change: 10 files of 64 MB (`max_log_file`, `num_logs` in `/etc/audit/auditd.conf`). auditd uses the new sizes from its next start; Blocker doesn't restart it. The change is undoable from History.
+
+### Changed
+- Rotated audit log files are parsed once and remembered by inode, since rotation only renames them, so a larger log doesn't slow every refresh.
+- When more AppArmor messages than Blocker keeps in memory fall inside the window, the log counts as covering only what was kept, so the Enforce check never claims a span it didn't read.
+
 ## [0.18.5] - 2026-12-19
 
 ### Fixed

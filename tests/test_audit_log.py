@@ -271,3 +271,97 @@ def test_helper_never_signals_or_restarts_auditd(fake_audit, monkeypatch):
     monkeypatch.setattr(pa, "_run_checked", lambda *a, **k: pytest.fail(f"ran {a}"))
     ok, msg = pa._act_audit_log_group({"kind": "audit_log_group", "argv": ["root"]})
     assert ok and "next start" in msg and perms
+
+
+# --- retention --------------------------------------------------------------------------------
+def test_helper_sets_retention_and_validates_it(fake_audit):
+    conf, _ = fake_audit
+    conf.write_text("log_file = /var/log/audit/audit.log\nmax_log_file = 8\nnum_logs = 5\nlog_group = wheel\n")
+    ok, msg = pa._act_audit_retention({"kind": "audit_retention", "argv": ["64", "10"]})
+    assert ok and "next start" in msg
+    text = conf.read_text()
+    assert "max_log_file = 64\n" in text and "num_logs = 10\n" in text and "log_group = wheel" in text
+    for bad in (["4", "10"], ["64", "1"], ["64"], ["64", "x"], ["2048", "10"]):
+        with pytest.raises(ValueError):
+            pa.validate_action({"kind": "audit_retention", "argv": bad})
+
+
+def test_retention_action_review_and_need(audit_dir):
+    act = audit_log.retention_action(64, 10, previous=(8, 5))
+    shown = polkit.format_actions_diff([act])
+    assert "max_log_file = 64" in shown and "num_logs = 10" in shown
+    assert any("640 MB" in w for w in polkit.collect_batch_warnings([act]))
+
+    busy = audit_log.AuditLogState(running=True, readable=True, max_log_file=8, num_logs=5, files=5)
+    assert audit_log.needs_more_retention(busy, NOW - 5 * 3600)
+    assert not audit_log.needs_more_retention(busy, NOW - 8 * 86400)  # the log reaches back far enough
+    fresh = audit_log.AuditLogState(running=True, readable=True, max_log_file=8, num_logs=5, files=2)
+    assert not audit_log.needs_more_retention(fresh, NOW - 5 * 3600)  # nothing deleted yet
+    pending = audit_log.AuditLogState(running=True, readable=True, max_log_file=64, num_logs=10, files=5)
+    assert not audit_log.needs_more_retention(pending, NOW - 5 * 3600)  # bigger setting waits for a boot
+
+    (audit_dir / "audit.log").write_text("")
+    audit_log.AUDITD_CONF.write_text("max_log_file = 16\nnum_logs = 7\n")
+    audit_log._cache.clear()
+    state = audit_log.audit_log_state()
+    assert (state.max_log_file, state.num_logs, state.files, state.log_group) == (16, 7, 1, "root")
+
+
+def test_rotated_files_are_parsed_once_and_follow_renames(audit_dir, monkeypatch):
+    (audit_dir / "audit.log.1").write_text(_avc(NOW - 7200, 1, "ALLOWED", "ghostty", "/usr/bin/a") + "\n")
+    (audit_dir / "audit.log").write_text(_avc(NOW - 60, 2, "ALLOWED", "ghostty", "/usr/bin/b") + "\n")
+    assert len(audit_log.apparmor_log_lines(7, ("ALLOWED",))) == 2
+    calls = []
+    real = audit_log.parse_audit_lines
+    monkeypatch.setattr(audit_log, "parse_audit_lines", lambda *a: calls.append(a) or real(*a))
+    # auditd rotates: .1 -> .2, current -> .1, a new current file appears
+    (audit_dir / "audit.log.1").rename(audit_dir / "audit.log.2")
+    (audit_dir / "audit.log").rename(audit_dir / "audit.log.1")
+    (audit_dir / "audit.log").write_text(_avc(NOW - 5, 3, "ALLOWED", "ghostty", "/usr/bin/c") + "\n")
+    audit_log._cache.clear()
+    assert len(audit_log.apparmor_log_lines(7, ("ALLOWED",))) == 3
+    assert len(calls) == 1  # only the new file was read
+
+
+def test_history_can_undo_retention_and_log_group():
+    from blocker.backends.history_db import HistoryDB, build_inverse_privileged_actions
+
+    paired = build_inverse_privileged_actions(
+        [audit_log.retention_action(64, 10, previous=(8, 5)), audit_log.log_group_action("wheel")]
+    )
+    (_, ret_meta), (_, grp_meta) = paired
+    assert ret_meta["inverse_actions"][0]["argv"] == ["8", "5"]
+    assert grp_meta["inverse_actions"][0]["argv"] == ["root"]
+    db = HistoryDB()
+    rec = db.get_change(db.record_privileged_batch(paired))
+    assert rec.layer == "auditd"
+
+
+def test_apparmor_page_offers_the_right_fix(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from blocker.ui import apparmor_page
+
+    app = QApplication.instance() or QApplication([])
+    page = apparmor_page.AppArmorPage(polkit.ChangeQueue())
+    monkeypatch.setattr(apparmor_page, "admin_group", lambda: "wheel")
+    page.editor.reviewRequested.connect(lambda: None)
+
+    page.set_audit_state(audit_log.AuditLogState(running=True, readable=False))
+    assert not page.audit_banner.isHidden() and "Let wheel Read It" in page.audit_fix_btn.text()
+    page.audit_fix_btn.click()
+    assert [a.kind for a in page.queue.actions] == ["audit_log_group"]
+    page.queue.clear()
+
+    busy = audit_log.AuditLogState(running=True, readable=True, log_group="wheel", files=5)
+    page.set_audit_state(busy, NOW - 5 * 3600)
+    assert not page.audit_banner.isHidden() and "Keep 10 × 64 MB" in page.audit_fix_btn.text()
+    assert "5 hours" in page.audit_banner.label.text()
+    page.audit_fix_btn.click()
+    (act,) = page.queue.actions
+    assert act.kind == "audit_retention" and act.argv == ["64", "10"] and act.old_content == "8 5"
+
+    page.set_audit_state(busy, NOW - 8 * 86400)
+    assert page.audit_banner.isHidden()
+    _ = app

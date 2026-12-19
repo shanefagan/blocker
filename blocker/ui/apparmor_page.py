@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -17,7 +18,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker.backends.audit_log import AuditLogState, admin_group, log_group_action
+from blocker.backends.audit_log import (
+    RECOMMENDED_RETENTION,
+    AuditLogState,
+    admin_group,
+    log_group_action,
+    needs_more_retention,
+    retention_action,
+)
 from blocker.backends.enforce_advisor import ProfileComplaintStats, assess_promotion, scan_complain_activity
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
@@ -44,9 +52,10 @@ class AppArmorPage(QWidget):
 
         # auditd keeps AppArmor's log root-only: say so, and offer to let the admin group read it
         self._audit_state = AuditLogState(running=False, readable=False)
+        self._audit_fix = ""  # "group" (let the admin group read it) | "retention" (keep more of it)
         self.audit_banner = BannerBox("", "amber", self)
         self.audit_fix_btn = QPushButton(self.audit_banner)
-        self.audit_fix_btn.clicked.connect(self._stage_audit_log_group)
+        self.audit_fix_btn.clicked.connect(self._stage_audit_fix)
         self.audit_banner.add_action_widget(self.audit_fix_btn)
         self.audit_banner.setVisible(False)
         layout.addWidget(self.audit_banner)
@@ -123,38 +132,58 @@ class AppArmorPage(QWidget):
         self.editor.set_log_suggestions(self._log_suggestions)
         self._apply_filter(restore_filename=prev_file)
 
-    def set_audit_state(self, state: AuditLogState) -> None:
-        """Show the banner while Blocker can't read AppArmor's log."""
+    def set_audit_state(self, state: AuditLogState, covered_since: float | None = None) -> None:
+        """Show the banner while Blocker can't read AppArmor's log, or auditd deletes log it needs."""
         self._audit_state = state
         group = admin_group()
-        if not state.blind:
+        self._audit_fix = ""
+        if state.blind:
+            text = tr(
+                "AppArmor's log is kept by auditd in /var/log/audit, which only root can read, so Blocker can't "
+                "see what profiles block or would block. Until it can, no profile counts as ready to enforce."
+            )
+            if group is not None and state.log_group == group:
+                text += " " + tr(
+                    "auditd is set to let {group} read it, but applies that to the files it rotates only from its "
+                    "next start: reboot, or use the button to fix the current files until the next rotation."
+                ).format(group=group)
+            if group is not None:
+                self._audit_fix = "group"
+                self.audit_fix_btn.setText(tr("Let {group} Read It…").format(group=group))
+                self.audit_fix_btn.setToolTip(
+                    tr("Sets log_group = {group} in /etc/audit/auditd.conf; you review the change first").format(
+                        group=group
+                    )
+                )
+        elif covered_since is not None and needs_more_retention(state, covered_since):
+            hours = max(1, round((time.time() - covered_since) / 3600))
+            size, count = RECOMMENDED_RETENTION
+            text = tr(
+                "auditd keeps {num} files of {size} MB, only the last {hours} hours of AppArmor's log here, and "
+                "deletes the rest. Blocker's Enforce check wants 7 days, so it only counts what it reads before "
+                "auditd deletes it."
+            ).format(num=state.num_logs, size=state.max_log_file, hours=hours)
+            self._audit_fix = "retention"
+            self.audit_fix_btn.setText(tr("Keep {count} × {size} MB…").format(count=count, size=size))
+            self.audit_fix_btn.setToolTip(
+                tr("Sets max_log_file and num_logs in /etc/audit/auditd.conf, from auditd's next start")
+            )
+        if not self._audit_fix and not state.blind:
             self.audit_banner.setVisible(False)
             return
-        text = tr(
-            "AppArmor's log is kept by auditd in /var/log/audit, which only root can read, so Blocker can't "
-            "see what profiles block or would block. Until it can, no profile counts as ready to enforce."
-        )
-        if group is not None and state.log_group == group:
-            text += " " + tr(
-                "auditd is set to let {group} read it, but applies that to the files it rotates only from its "
-                "next start: reboot, or use the button to fix the current files until the next rotation."
-            ).format(group=group)
         self.audit_banner.set_text(text)
-        self.audit_fix_btn.setVisible(group is not None)
-        if group is not None:
-            self.audit_fix_btn.setText(tr("Let {group} Read It…").format(group=group))
-            self.audit_fix_btn.setToolTip(
-                tr("Sets log_group = {group} in /etc/audit/auditd.conf; you review the change first").format(
-                    group=group
-                )
-            )
+        self.audit_fix_btn.setVisible(bool(self._audit_fix))
         self.audit_banner.setVisible(True)
 
-    def _stage_audit_log_group(self) -> None:
-        group = admin_group()
-        if group is None:
+    def _stage_audit_fix(self) -> None:
+        state = self._audit_state
+        if self._audit_fix == "group" and (group := admin_group()) is not None:
+            self.queue.stage(log_group_action(group, previous=state.log_group))
+        elif self._audit_fix == "retention":
+            previous = (state.max_log_file, state.num_logs)
+            self.queue.stage(retention_action(*RECOMMENDED_RETENTION, previous=previous))
+        else:
             return
-        self.queue.stage(log_group_action(group, previous=self._audit_state.log_group))
         self.editor.reviewRequested.emit()
 
     def select_profile_by_filename(self, filename: str) -> None:

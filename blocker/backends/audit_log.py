@@ -31,7 +31,9 @@ MAX_LINES = 200_000  # about a week of a busy desktop's complain-mode messages
 _FILE_RE = re.compile(r"^audit\.log(?:\.(\d{1,3}))?$")
 _AUDIT_RE = re.compile(r"msg=audit\((\d+(?:\.\d+)?):(\d+)\):\s*(.*)$")
 _JOURNAL_ID_RE = re.compile(r"audit\((\d+(?:\.\d+)?:\d+)\)")
-_LOG_GROUP_RE = re.compile(r"^[ \t]*log_group[ \t]*=[ \t]*(\S+)", re.MULTILINE)
+_CONF_RE = re.compile(r"^[ \t]*(log_group|max_log_file|num_logs)[ \t]*=[ \t]*(\S+)", re.MULTILINE)
+RECOMMENDED_RETENTION = (64, 10)  # MB per file, files: about two weeks of a busy desktop's log
+_file_cache: dict[tuple[int, int, int, tuple[str, ...]], tuple[list[tuple[str, str]], float | None]] = {}
 _cache: dict[tuple, tuple[float, Any]] = {}
 _CACHE_SECONDS = 30.0
 
@@ -41,6 +43,9 @@ class AuditLogState:
     running: bool  # auditd runs: AppArmor logs to its file, not the journal
     readable: bool  # this user can read /var/log/audit/audit.log
     log_group: str = "root"  # auditd.conf's log_group ("root" when unset or unreadable)
+    max_log_file: int = 8  # MB per file (auditd's defaults when unset or unreadable)
+    num_logs: int = 5
+    files: int = 0  # audit.log* files present: once it reaches num_logs, auditd is deleting old log
 
     @property
     def blind(self) -> bool:
@@ -80,11 +85,17 @@ def audit_log_state() -> AuditLogState:
 
 def _read_state() -> AuditLogState:
     log = AUDIT_DIR / "audit.log"
-    group = "root"
+    conf: dict[str, str] = {}
     with contextlib.suppress(OSError):
-        if m := _LOG_GROUP_RE.search(AUDITD_CONF.read_text(encoding="utf-8")):
-            group = m.group(1)
-    return AuditLogState(running=auditd_running(), readable=os.access(log, os.R_OK), log_group=group)
+        conf = {m.group(1): m.group(2) for m in _CONF_RE.finditer(AUDITD_CONF.read_text(encoding="utf-8"))}
+    return AuditLogState(
+        running=auditd_running(),
+        readable=os.access(log, os.R_OK),
+        log_group=conf.get("log_group", "root"),
+        max_log_file=int(conf["max_log_file"]) if conf.get("max_log_file", "").isdigit() else 8,
+        num_logs=int(conf["num_logs"]) if conf.get("num_logs", "").isdigit() else 5,
+        files=len(_audit_files()),
+    )
 
 
 def admin_group() -> str | None:
@@ -111,6 +122,33 @@ def log_group_action(group: str, previous: str = "root") -> PrivilegedAction:
         argv=[group],
         old_content=previous,
     )
+
+
+def retention_action(size_mb: int, count: int, previous: tuple[int, int] = (8, 5)) -> PrivilegedAction:
+    """Root change: how much log auditd keeps (max_log_file MB x num_logs files)."""
+    return PrivilegedAction(
+        kind="audit_retention",
+        description=f"Keep more of auditd's log: {count} files of {size_mb} MB (now {previous[1]} of {previous[0]} MB)",
+        target_path=str(AUDITD_CONF),
+        argv=[str(size_mb), str(count)],
+        old_content=f"{previous[0]} {previous[1]}",
+    )
+
+
+def retention_shell_lines(size_mb: str, count: str) -> list[str]:
+    return [
+        f"sed -i -E 's/^[[:space:]]*max_log_file[[:space:]]*=.*/max_log_file = {size_mb}/' {AUDITD_CONF}",
+        f"sed -i -E 's/^[[:space:]]*num_logs[[:space:]]*=.*/num_logs = {count}/' {AUDITD_CONF}",
+        "# auditd uses the new sizes from its next start (your next boot)",
+    ]
+
+
+def needs_more_retention(state: AuditLogState, covered_since: float, window_days: int = 7) -> bool:
+    """auditd is deleting log Blocker's Enforce check still needs (and no larger setting is pending)."""
+    short = covered_since > time.time() - window_days * 86400 + 3600
+    rotating = state.files >= state.num_logs
+    pending = state.max_log_file * state.num_logs >= RECOMMENDED_RETENTION[0] * RECOMMENDED_RETENTION[1]
+    return state.running and state.readable and short and rotating and not pending
 
 
 def audit_shell_lines(group: str) -> list[str]:
@@ -164,15 +202,21 @@ def _audit_lines(kinds: tuple[str, ...], since: float) -> tuple[list[tuple[str, 
     start = time.time()
     for f in _audit_files():
         try:
-            if f.stat().st_mtime < since:
+            st = f.stat()
+            if st.st_mtime < since:
                 return lines, since  # this file and every older one end before the window
-            raw = f.read_bytes()
+            key = (st.st_ino, st.st_size, st.st_mtime_ns, kinds)
+            hit = _file_cache.get(key)
+            if hit is None:
+                raw = f.read_bytes()
+                hit = (parse_audit_lines(raw, kinds, 0.0), _first_timestamp(raw))
+                _file_cache[key] = hit
         except OSError:
             continue
-        first = _first_timestamp(raw)
+        parsed, first = hit
         if first is not None:
             start = min(start, first)
-        lines = parse_audit_lines(raw, kinds, since) + lines
+        lines = [x for x in parsed if float(x[0].split(":", 1)[0]) >= since] + lines
         if first is not None and first <= since:
             return lines, since
     return lines, max(start, since)
@@ -240,6 +284,14 @@ def _read(window_days: int, kinds: tuple[str, ...]) -> tuple[list[str], float]:
             if event_id not in seen:
                 merged.append((float(event_id.split(":", 1)[0]), line))
     merged.sort(key=lambda x: x[0])
+    if len(merged) > MAX_LINES:  # what's kept starts later than the files do
+        covered = max(covered, merged[-MAX_LINES][0])
+    inodes = set()
+    for f in _audit_files():
+        with contextlib.suppress(OSError):
+            inodes.add(f.stat().st_ino)
+    for stale in [k for k in _file_cache if k[0] not in inodes]:  # files auditd has deleted
+        del _file_cache[stale]
     result = ([line for _, line in merged[-MAX_LINES:]], covered)
     _cache[key] = (time.monotonic(), result)
     return result

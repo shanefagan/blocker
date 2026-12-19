@@ -49,6 +49,12 @@ def collect_batch_warnings(actions: list[PrivilegedAction]) -> list[str]:
                 f"Members of {act.argv[0]} will be able to read the whole audit log, which records more than "
                 "AppArmor: logins, sudo use and other security events."
             )
+        if act.kind == "audit_retention" and len(act.argv) == 2 and all(a.isdigit() for a in act.argv):
+            total = int(act.argv[0]) * int(act.argv[1])
+            _add(
+                f"auditd will keep up to {total} MB of log in /var/log/audit, from its next start "
+                "(your next boot); until then it keeps its current sizes."
+            )
         if act.kind == "audit_log_group" and act.argv and act.argv[0] != "root":
             _add(
                 "auditd applies this to the log files it rotates only from its next start: until you reboot, "
@@ -122,6 +128,10 @@ def format_actions_diff(actions: list[PrivilegedAction]) -> str:
             from blocker.backends.audit_log import audit_shell_lines
 
             blocks.append(f"{header}\n" + "\n".join(audit_shell_lines(act.argv[0])))
+        elif act.kind == "audit_retention":
+            from blocker.backends.audit_log import retention_shell_lines
+
+            blocks.append(f"{header}\n" + "\n".join(retention_shell_lines(*act.argv)))
 
     return "\n\n".join(blocks)
 
@@ -235,6 +245,10 @@ class ChangeQueue:
                 from blocker.backends.audit_log import audit_shell_lines
 
                 lines.extend(audit_shell_lines(act.argv[0]))
+            elif act.kind == "audit_retention":
+                from blocker.backends.audit_log import retention_shell_lines
+
+                lines.extend(retention_shell_lines(*act.argv))
             lines.append("")
         return "\n".join(lines)
 
