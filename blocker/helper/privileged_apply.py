@@ -207,24 +207,49 @@ def _set_owner_mode(path: Path, gid: int, mode: int) -> None:
 
 
 def apply_audit_log_group(group: str) -> str:
-    """Give `group` read access to auditd's logs now (auditd does the same at its next start), then
-    ask auditd to reload its configuration. Returns a note for the result."""
+    """Give `group` read access to auditd's logs now, then restart auditd so the files it creates
+    when it rotates get that group too (auditd reads log_group only at start: SIGHUP is not
+    enough). Returns a note for the result."""
     gid = grp.getgrnam(group).gr_gid
     if AUDIT_DIR.is_dir() and not AUDIT_DIR.is_symlink():
         _set_owner_mode(AUDIT_DIR, gid, 0o750 if gid else 0o700)
         for f in AUDIT_DIR.iterdir():
             if _AUDIT_FILE_RE.match(f.name) and f.is_file() and not f.is_symlink():
                 _set_owner_mode(f, gid, 0o640 if gid else 0o600)
+    return _restart_auditd()
+
+
+def _auditd_pid() -> int | None:
     for pid_file in AUDITD_PIDS:
         try:
             pid = int(pid_file.read_text(encoding="ascii").strip())
-            comm = Path(f"/proc/{pid}/comm").read_text(encoding="ascii").strip()
+            if Path(f"/proc/{pid}/comm").read_text(encoding="ascii").strip() == "auditd":
+                return pid
         except (OSError, ValueError):
             continue
-        if comm == "auditd":
-            os.kill(pid, signal.SIGHUP)
-            return "auditd reloaded its configuration"
-    return "auditd is not running; it uses the new group when it starts"
+    return None
+
+
+def _restart_auditd(wait: float = 10.0) -> str:
+    """Stop auditd and start it again through systemd (its unit refuses `systemctl restart`).
+
+    Like `service auditd restart`; while the daemon is down the kernel queues audit records."""
+    pid = _auditd_pid()
+    if pid is None:
+        return "auditd is not running; it uses the new group when it starts"
+    if not shutil.which("systemctl", path=SAFE_PATH):
+        os.kill(pid, signal.SIGHUP)
+        return "restart auditd (or reboot) so the log files it rotates get the new group too"
+    os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + wait
+    while Path(f"/proc/{pid}").exists():
+        if time.monotonic() > deadline:
+            raise RuntimeError("auditd did not stop within 10 seconds")
+        time.sleep(0.1)
+    ok, msg = _run_checked([_tool("systemctl"), "start", "auditd"])
+    if not ok:
+        raise RuntimeError(f"auditd did not start again: {msg}")
+    return "auditd restarted with the new group"
 
 
 def _tool(name: str) -> str:
@@ -434,7 +459,7 @@ class Transaction:
         if touched_audit:
             try:
                 apply_audit_log_group(log_group_in(AUDITD_CONF.read_text(encoding="utf-8")))
-            except (OSError, KeyError) as exc:
+            except (OSError, KeyError, RuntimeError) as exc:
                 errors.append(f"auditd log permissions: {exc}")
         if self.manifest["services"]:
             systemctl = _tool("systemctl")
@@ -633,7 +658,10 @@ def _act_audit_log_group(act: dict) -> tuple[bool, str]:
         return False, f"{AUDITD_CONF} not found; is auditd installed?"
     mode = AUDITD_CONF.stat().st_mode & 0o7777
     _atomic_write_nofollow(AUDITD_CONF, set_log_group_text(AUDITD_CONF.read_text(encoding="utf-8"), group), mode)
-    note = apply_audit_log_group(group)
+    try:
+        note = apply_audit_log_group(group)
+    except RuntimeError as exc:
+        return False, str(exc)
     return True, f"auditd log_group = {group}; {note}"
 
 

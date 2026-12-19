@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.4] - 2026-12-19
+
+### Fixed
+- **Letting your admin group read AppArmor's log lasted only until auditd rotated it.** Blocker set `log_group`, fixed the existing files and sent auditd `SIGHUP`, but auditd reads `log_group` only when it starts, so the files it created at the next rotation were root-only again. The change now restarts auditd: it stops the daemon and starts it through systemd, like `service auditd restart`, because the unit refuses `systemctl restart`. The review says so before you apply it.
+
 ## [0.18.3] - 2026-12-19
 
 ### Fixed

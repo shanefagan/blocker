@@ -120,7 +120,7 @@ def audit_shell_lines(group: str) -> list[str]:
         f"sed -i -E 's/^[[:space:]]*log_group[[:space:]]*=.*/log_group = {group}/' {AUDITD_CONF}",
         f"chgrp {group} {AUDIT_DIR} {AUDIT_DIR}/audit.log*",
         f"chmod {dmode} {AUDIT_DIR}; chmod {fmode} {AUDIT_DIR}/audit.log*",
-        "kill -HUP $(pidof auditd)",
+        "kill -TERM $(pidof auditd) && systemctl start auditd   # auditd reads log_group only at start",
     ]
 
 

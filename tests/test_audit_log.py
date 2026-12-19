@@ -126,7 +126,7 @@ def test_log_group_action_is_reviewable():
     act = audit_log.log_group_action("wheel")
     assert act.kind == "audit_log_group" and act.argv == ["wheel"] and act.old_content == "root"
     shown = polkit.format_actions_diff([act])
-    assert "log_group = wheel" in shown and "kill -HUP" in shown
+    assert "log_group = wheel" in shown and "systemctl start auditd" in shown
     assert any("whole audit log" in w for w in polkit.collect_batch_warnings([act]))
     with pytest.raises(ValueError):
         audit_log.log_group_action("users")
@@ -264,3 +264,31 @@ def test_short_watch_is_not_a_quiet_week(tmp_path):
         prof, act, 7, observed_runs=seen, profile_mtime=NOW - 30 * 86400, log_blind=False, now=NOW, confined_days=used
     )
     assert res.ready
+
+
+def test_auditd_restarts_so_rotated_logs_get_the_group(monkeypatch, tmp_path):
+    proc_gone = {"n": 0}
+    calls: list = []
+    monkeypatch.setattr(pa, "_auditd_pid", lambda: 4242)
+    monkeypatch.setattr(pa.os, "kill", lambda pid, sig: calls.append(("kill", pid, sig)))
+    real_exists = pa.Path.exists
+
+    def exists(self):
+        if str(self) == "/proc/4242":
+            proc_gone["n"] += 1
+            return proc_gone["n"] < 3  # stops after a couple of polls
+        return real_exists(self)
+
+    monkeypatch.setattr(pa.Path, "exists", exists)
+    monkeypatch.setattr(pa.shutil, "which", lambda name, path=None: f"/usr/bin/{name}")
+    monkeypatch.setattr(pa, "_run_checked", lambda argv, **k: calls.append(("run", argv)) or (True, ""))
+    assert pa._restart_auditd() == "auditd restarted with the new group"
+    assert calls[0][0] == "kill" and calls[0][2] == pa.signal.SIGTERM
+    assert calls[1] == ("run", ["/usr/bin/systemctl", "start", "auditd"])
+
+    monkeypatch.setattr(pa, "_run_checked", lambda argv, **k: (False, "unit failed"))
+    proc_gone["n"] = 0
+    with pytest.raises(RuntimeError, match="did not start again"):
+        pa._restart_auditd()
+    monkeypatch.setattr(pa, "_auditd_pid", lambda: None)
+    assert "not running" in pa._restart_auditd()
