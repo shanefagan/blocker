@@ -24,7 +24,8 @@ from blocker.models import PrivilegedAction
 
 AUDIT_DIR = Path("/var/log/audit")
 AUDITD_CONF = Path("/etc/audit/auditd.conf")
-AUDITD_PID = Path("/run/auditd.pid")
+# audit 4 keeps its pid file in /run/audit/, older releases in /run/
+AUDITD_PIDS = (Path("/run/audit/auditd.pid"), Path("/run/auditd.pid"))
 ADMIN_GROUPS = ("wheel", "sudo", "adm")  # the groups the root helper may give read access
 MAX_LINES = 20000
 _FILE_RE = re.compile(r"^audit\.log(?:\.(\d{1,3}))?$")
@@ -48,11 +49,24 @@ class AuditLogState:
 
 
 def auditd_running() -> bool:
-    try:
-        pid = int(AUDITD_PID.read_text(encoding="ascii").strip())
-        return Path(f"/proc/{pid}/comm").read_text(encoding="ascii").strip() == "auditd"
-    except (OSError, ValueError):
-        return False
+    return find_auditd(AUDITD_PIDS, Path("/proc"))
+
+
+def find_auditd(pid_files: tuple[Path, ...], proc: Path) -> bool:
+    """auditd runs: its pid file names a process called auditd, or (pid file elsewhere) /proc has one."""
+
+    def is_auditd(pid: str) -> bool:
+        try:
+            return (proc / pid / "comm").read_text(encoding="ascii").strip() == "auditd"
+        except OSError:
+            return False
+
+    for pid_file in pid_files:
+        with contextlib.suppress(OSError):
+            return is_auditd(pid_file.read_text(encoding="ascii").strip())
+    with contextlib.suppress(OSError):
+        return any(d.name.isdigit() and is_auditd(d.name) for d in proc.iterdir())
+    return False
 
 
 def audit_log_state() -> AuditLogState:
@@ -106,7 +120,7 @@ def audit_shell_lines(group: str) -> list[str]:
         f"sed -i -E 's/^[[:space:]]*log_group[[:space:]]*=.*/log_group = {group}/' {AUDITD_CONF}",
         f"chgrp {group} {AUDIT_DIR} {AUDIT_DIR}/audit.log*",
         f"chmod {dmode} {AUDIT_DIR}; chmod {fmode} {AUDIT_DIR}/audit.log*",
-        f"kill -HUP $(cat {AUDITD_PID})",
+        "kill -HUP $(pidof auditd)",
     ]
 
 

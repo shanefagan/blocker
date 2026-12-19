@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.1] - 2026-12-19
+
+### Fixed
+- auditd went unnoticed on systems with audit 4, which keeps its pid file in `/run/audit/` rather than `/run/`: Blocker treated the journal as AppArmor's only log there. It now checks both places, and otherwise looks for the auditd process itself.
+
 ## [0.18.0] - 2026-12-19
 
 ### Fixed

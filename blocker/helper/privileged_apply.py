@@ -58,7 +58,7 @@ UFW_STATE_FILES = (
 # auditd's log_group: which group may read /var/log/audit (where AppArmor logs while auditd runs)
 AUDITD_CONF = Path("/etc/audit/auditd.conf")
 AUDIT_DIR = Path("/var/log/audit")
-AUDITD_PID = Path("/run/auditd.pid")
+AUDITD_PIDS = (Path("/run/audit/auditd.pid"), Path("/run/auditd.pid"))  # audit 4, older
 AUDIT_LOG_GROUPS = ("root", "wheel", "sudo", "adm")
 _AUDIT_FILE_RE = re.compile(r"^audit\.log(?:\.\d{1,3})?$")
 _LOG_GROUP_RE = re.compile(r"^[ \t]*log_group[ \t]*=.*$", re.MULTILINE)
@@ -215,15 +215,16 @@ def apply_audit_log_group(group: str) -> str:
         for f in AUDIT_DIR.iterdir():
             if _AUDIT_FILE_RE.match(f.name) and f.is_file() and not f.is_symlink():
                 _set_owner_mode(f, gid, 0o640 if gid else 0o600)
-    try:
-        pid = int(AUDITD_PID.read_text(encoding="ascii").strip())
-        comm = Path(f"/proc/{pid}/comm").read_text(encoding="ascii").strip()
-    except (OSError, ValueError):
-        return "auditd is not running; it uses the new group when it starts"
-    if comm != "auditd":
-        return "auditd's pid file is stale; it uses the new group when it starts"
-    os.kill(pid, signal.SIGHUP)
-    return "auditd reloaded its configuration"
+    for pid_file in AUDITD_PIDS:
+        try:
+            pid = int(pid_file.read_text(encoding="ascii").strip())
+            comm = Path(f"/proc/{pid}/comm").read_text(encoding="ascii").strip()
+        except (OSError, ValueError):
+            continue
+        if comm == "auditd":
+            os.kill(pid, signal.SIGHUP)
+            return "auditd reloaded its configuration"
+    return "auditd is not running; it uses the new group when it starts"
 
 
 def _tool(name: str) -> str:

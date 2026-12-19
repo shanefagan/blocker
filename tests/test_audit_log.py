@@ -152,7 +152,7 @@ def fake_audit(tmp_path, monkeypatch):
         (logs / name).write_text("")
     monkeypatch.setattr(pa, "AUDITD_CONF", conf)
     monkeypatch.setattr(pa, "AUDIT_DIR", logs)
-    monkeypatch.setattr(pa, "AUDITD_PID", tmp_path / "run" / "auditd.pid")
+    monkeypatch.setattr(pa, "AUDITD_PIDS", (tmp_path / "run" / "auditd.pid",))
     monkeypatch.setattr(pa, "STATE_DIR", tmp_path / "var" / "lib" / "blocker")
     monkeypatch.setattr(pa, "journal_log", lambda *a, **k: None)
     monkeypatch.setattr(pa, "compile_check", lambda actions: None)
@@ -175,3 +175,19 @@ def test_helper_applies_and_rolls_back_log_group(fake_audit):
     done = pa.rollback_transaction(out["txid"], "1000", tx_root=pa.STATE_DIR / "transactions")
     assert done["ok"], done
     assert perms  # permissions follow the restored log_group
+
+
+def test_auditd_is_found_by_pid_file_or_process(tmp_path):
+    proc = tmp_path / "proc"
+    for pid, comm in (("1", "systemd"), ("1215", "auditd"), ("self", "python")):
+        (proc / pid).mkdir(parents=True)
+        (proc / pid / "comm").write_text(comm + "\n")
+    pid_file = tmp_path / "run" / "audit" / "auditd.pid"
+    pid_file.parent.mkdir(parents=True)
+    pid_file.write_text("1215\n")
+    assert audit_log.find_auditd((pid_file,), proc)
+    pid_file.write_text("1\n")  # stale pid file
+    assert not audit_log.find_auditd((pid_file,), proc)
+    assert audit_log.find_auditd((tmp_path / "missing.pid",), proc)  # found by scanning /proc
+    (proc / "1215" / "comm").write_text("bash\n")
+    assert not audit_log.find_auditd((tmp_path / "missing.pid",), proc)

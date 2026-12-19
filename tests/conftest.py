@@ -54,7 +54,8 @@ def _no_host_audit_log(tmp_path, monkeypatch):
     from blocker.backends import audit_log
 
     monkeypatch.setattr(audit_log, "AUDIT_DIR", tmp_path / "var-log-audit")
-    monkeypatch.setattr(audit_log, "AUDITD_PID", tmp_path / "auditd.pid")
+    monkeypatch.setattr(audit_log, "AUDITD_PIDS", (tmp_path / "auditd.pid",))
+    monkeypatch.setattr(audit_log, "auditd_running", lambda: False)
     monkeypatch.setattr(audit_log, "AUDITD_CONF", tmp_path / "auditd.conf")
     audit_log._cache.clear()
     yield
