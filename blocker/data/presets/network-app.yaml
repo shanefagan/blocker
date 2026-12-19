@@ -1,0 +1,23 @@
+# Browser or Electron app: network, GPU and audio, its own sandbox home, Downloads shared.
+blocker: 1
+description: Network allowed, stripped host groups, persistent sandbox home, Wayland, PipeWire and GPU, Downloads read-write
+permissions:
+  network: allow
+  display: {wayland: allow, x11: block}
+  audio: allow
+  camera: block
+  gpu: allow
+  usb: block
+  system-bus: block
+  files:
+    home: sandbox
+    downloads: rw
+    documents: hidden
+    pictures: hidden
+    music: hidden
+    videos: hidden
+    desktop: hidden
+    keys: hidden
+  session-bus: {mode: filtered}
+  isolation: {processes: hidden, groups: drop, secrets: remove}
+launcher: {isolate-ipc: true, isolate-uts: true}

@@ -41,6 +41,9 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
 - **One Permission List per App**
   - The **Permissions** tab lists what an app can reach, grouped like Flatseal (Network, Display, Audio and video, Devices, Files, Session bus, Isolation), and says for each limit which layer enforces it: the launcher (Bubblewrap), the kernel (Blocker's AppArmor deny rules, which hold in Enforce and Complain mode), both, or nothing. It also says when launcher limits apply at all: every launch from a wrapped launcher, or only via **Run in bwrap**.
   - Every row is editable. Choices that the kernel can also enforce (for example **Blocked, also in kernel**) appear only when an AppArmor profile confines the app. **Apply Changes** saves launcher changes to the app's sandbox right away and sends kernel changes through the usual diff review and password prompt; changes that weaken the sandbox ask first.
+- **Policy Files: One Description, Several Enforcers**
+  - Each app's sandbox is a small YAML file saying what the app may reach, not how a tool enforces it. Blocker renders it for Bubblewrap and, where you ask for it, AppArmor deny rules (the PipeWire-over-ALSA pattern). Everything you change in the app is saved there, and hand edits take effect at the next launch.
+  - Layered like the rest of Linux: built-in and `/usr/share/blocker` presets, admin files in `/etc/blocker` (which can lock keys), then yours in `~/.config/blocker`. Presets, `extends`, and declarative `when:` conditions (kernel, session, distro, installed package, existing path) cover add-ons and per-machine differences without a scripting language. See [docs/policy.md](docs/policy.md).
 - **Sandbox Coverage**
   - Flags wrapped apps running outside their sandbox and says how each instance was started (a terminal, autostart, D-Bus activation, its system launcher, another app).
   - Flags a stale sandboxed launcher when a package update changed the app's system launch command, with a one-click refresh.
@@ -139,6 +142,8 @@ blockerctl --import-rules <src> --yes [--allowed-signers FILE] [--allow-dangerou
 blockerctl --lint-bwrap <APP_ID>          # flag settings that weaken a saved sandbox
 blockerctl --permissions <APP_ID> [--json] # what an app can reach and which layer enforces each limit
 blockerctl --coverage [--json]            # wrapped apps running outside their sandbox, stale launchers (exit 3)
+blockerctl --cat-policy <APP_ID>          # an app's merged policy, with the file and line of each value
+blockerctl --check-policy                 # validate every policy file and preset
 blockerctl --check-install                # verify imports and offscreen Qt6 initialization
 blockerctl --version                      # print installed version
 blocker-mcp                               # optional MCP suggestion server (stdio; see above)
@@ -148,7 +153,8 @@ blocker-mcp                               # optional MCP suggestion server (stdi
 
 All of Blocker's rules live in standard, plain-text files that you can version in a private Git repo or sync via Proton Drive, Google Drive, iCloud/rclone, Nextcloud, or Syncthing:
 
-- **Bubblewrap profiles**: `~/.config/blocker/bwrap/*.json` (and `~/.local/share/applications/*.desktop` for launcher overrides)
+- **Policies**: `~/.config/blocker/policy.d/*.yaml` (your app policies) and `~/.config/blocker/presets/`
+- **Bubblewrap profiles**: `~/.config/blocker/bwrap/*.json`, kept in step with the policies for older versions (and `~/.local/share/applications/*.desktop` for launcher overrides)
 - **AppArmor local overrides**: `/etc/apparmor.d/local/*`
 - **AppArmor persistent modes (`aa-install`)**: `/etc/apparmor/flags.d/99-blocker.conf`
 - **UFW host rules**: `/etc/ufw/user.rules` and `/etc/ufw/user6.rules`

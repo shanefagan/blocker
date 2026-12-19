@@ -13,7 +13,7 @@ out="$here/blocker-$ver.tar.gz"
 tar -C "$root" -czf "$out" \
     --exclude='__pycache__' --exclude='*.pyc' \
     --transform "s,^,blocker-$ver/," \
-    pyproject.toml README.md LICENSE blocker tests \
+    pyproject.toml README.md LICENSE blocker tests docs/policy.md \
     packaging/blocker.desktop packaging/com.performativenonsense.blocker.policy \
     packaging/apparmor packaging/man
 echo "$out"

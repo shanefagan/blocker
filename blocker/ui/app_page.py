@@ -45,8 +45,8 @@ from blocker.backends.apparmor import (
 )
 from blocker.backends.autostart_intel import BackgroundUnitInfo, set_user_autostart_enabled
 from blocker.backends.bwrap import (
-    BWRAP_PRESETS,
     apply_bwrap_preset,
+    bwrap_presets,
     delete_bwrap_profile,
     format_bwrap_command_preview,
     install_desktop_override,
@@ -353,6 +353,17 @@ class ApplicationsPage(QWidget):
         self.perm_summary_lbl = QLabel("")
         self.perm_summary_lbl.setWordWrap(True)
         lay.addWidget(self.perm_summary_lbl)
+        self.perm_policy_lbl = QLabel("")
+        self.perm_policy_lbl.setWordWrap(True)
+        self.perm_policy_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.perm_policy_lbl.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.perm_policy_lbl)
+        self.perm_kernel_banner = BannerBox("", variant="amber")
+        self.perm_kernel_btn = QPushButton("Review Kernel Rules")
+        self.perm_kernel_btn.clicked.connect(self._stage_policy_kernel_rules)
+        self.perm_kernel_banner.add_action_widget(self.perm_kernel_btn)
+        self.perm_kernel_banner.setVisible(False)
+        lay.addWidget(self.perm_kernel_banner)
         self.perm_tree = QTreeWidget()
         self.perm_tree.setHeaderLabels(["Permission", "Access", "Enforced by", "Notes"])
         self.perm_tree.setRootIsDecorated(False)
@@ -367,7 +378,7 @@ class ApplicationsPage(QWidget):
         self.perm_tree.headerItem().setToolTip(
             2,
             "Launcher: the Bubblewrap sandbox, for launches that go through it.\n"
-            "Kernel: AppArmor deny rules Blocker manages (Enforce mode only); "
+            "Kernel: AppArmor deny rules Blocker manages (held in Enforce and Complain mode); "
             "a profile's own rules may restrict more.\nNothing: no layer limits it.",
         )
         lay.addWidget(self.perm_tree, stretch=1)
@@ -389,6 +400,7 @@ class ApplicationsPage(QWidget):
         self._perm_choices: dict = {}
         self._perm_original: dict = {}
         self._perm_aa = None
+        self._perm_kernel_ov = None
         self.detail_tabs.addTab(tab, "Permissions")
 
     def _refresh_permissions(self, app: DesktopApp) -> None:
@@ -414,6 +426,7 @@ class ApplicationsPage(QWidget):
         kernel = kernel_capable(aa)
         ov = aa.managed_overrides if kernel and aa is not None else None
         self._perm_aa = aa if kernel else None
+        locks = self._refresh_policy_info(app, ov)
         self._perm_pending.clear()
         self._perm_choices.clear()
         self._perm_original.clear()
@@ -446,9 +459,63 @@ class ApplicationsPage(QWidget):
                     item.setToolTip(3, r.note)
                 head.addChild(item)
                 choices = choices_for(r.key, kernel)
-                if choices:
+                if r.key in locks:
+                    item.setToolTip(1, f"Locked by {locks[r.key]}")
+                    item.setText(3, (r.note + " " if r.note else "") + "Locked by your administrator's policy")
+                elif choices:
                     self._add_permission_combo(item, r, choices, current_index(choices, bw, ov))
         self.perm_tree.expandAll()
+
+    def _refresh_policy_info(self, app: DesktopApp, ov) -> dict[str, str]:
+        """Show which policy files shape this app and any kernel rules they still need; return locks."""
+        from blocker import policy, policy_render
+
+        self.perm_kernel_banner.setVisible(False)
+        self._perm_kernel_ov = None
+        if not policy_render.policy_enabled():
+            self.perm_policy_lbl.setText("")
+            return {}
+        try:
+            res = policy_render.resolve(app.app_id, app.binary_name)
+        except (policy.PolicyError, OSError) as exc:
+            self.perm_policy_lbl.setText(f"Policy files could not be read: {exc}")
+            return {}
+        parts = []
+        if res.files:
+            names = ", ".join(Path(f).name for f in res.files)
+            parts.append(
+                f"Policy: {html.escape(names)}. <code>blockerctl --cat-policy {html.escape(app.app_id)}</code> "
+                "shows where each value comes from."
+            )
+        home = str(Path.home())
+        parts += [f"⚠ {html.escape(w.replace(home, '~'))}" for w in res.warnings]
+        self.perm_policy_lbl.setText("<br>".join(parts))
+        if ov is not None:
+            wanted = policy_render.kernel_overrides(res, ov)
+            if wanted != ov:
+                self._perm_kernel_ov = wanted
+                self.perm_kernel_banner.set_text(
+                    "This app's policy asks AppArmor to hold deny rules it doesn't have yet. "
+                    "Review them to apply (asks for your password)."
+                )
+                self.perm_kernel_banner.setVisible(True)
+        return policy_render.locked_rows(res)
+
+    def _stage_policy_kernel_rules(self) -> None:
+        from blocker.permission_edit import local_override_actions
+
+        app, aa, wanted = self._current_app, self._perm_aa, self._perm_kernel_ov
+        if app is None or aa is None or wanted is None:
+            return
+        try:
+            actions = run_off_gui_thread(local_override_actions, aa, wanted, f"(policy for {app.name})")
+        except ValueError as exc:
+            QMessageBox.warning(self, "AppArmor Change Not Staged", str(exc))
+            return
+        for act in actions:
+            self.queue.stage(act)
+        if actions:
+            self.reviewRequested.emit()
 
     def _add_permission_combo(self, item: QTreeWidgetItem, row, choices: list, idx: int) -> None:
         combo = QComboBox()
@@ -510,12 +577,53 @@ class ApplicationsPage(QWidget):
             app.has_saved_bwrap = True
             if app.is_bwrap_overridden:
                 install_desktop_override(app, new_bw, record_history=False)
+        self._record_kernel_picks(app, new_bw)
+        self._warn_overridden_choices(app, new_bw)
         for act in aa_actions:
             self.queue.stage(act)
         self._perm_pending.clear()
         self.refreshRequested.emit()
         if aa_actions:
             self.reviewRequested.emit()  # kernel rules apply only after review and Polkit
+
+    def _warn_overridden_choices(self, app: DesktopApp, wanted: BwrapProfile) -> None:
+        """Say so when a policy file keeps a picked value from taking effect on this machine."""
+        from blocker import policy_render
+
+        if not policy_render.policy_enabled():
+            return
+        want = policy_render.policy_from_bwrap(wanted)
+        got = policy_render.policy_from_bwrap(load_bwrap_profile(app))
+        keys = sorted(k for k, v in want.items() if got.get(k) != v)
+        if keys:
+            QMessageBox.information(
+                self,
+                "Some Changes Don't Apply Here",
+                "A policy file sets these on this machine, so your choice is saved but not used:\n"
+                + "\n".join(f"• {k}" for k in keys)
+                + f"\n\nblockerctl --cat-policy {app.app_id} shows which file sets each one.",
+            )
+
+    def _record_kernel_picks(self, app: DesktopApp, new_bw: BwrapProfile) -> None:
+        """Write the kernel side of each picked choice into the app's policy (enforce: [launcher, kernel])."""
+        from blocker import policy, policy_render
+
+        if not policy_render.policy_enabled() or self._perm_aa is None:
+            return
+        picks = {}
+        for row_key, choice in self._perm_pending.items():
+            key = policy_render.ROW_TO_POLICY.get(row_key)
+            if key and choice.kernel:
+                picks[key] = any(v is True or v == "deny" for _f, v in choice.kernel)
+        try:
+            needs_file = any(k in policy_render.KERNEL_ONLY for k in picks)  # nothing else saved them
+            if needs_file and not policy_render.user_policy_path(app.app_id).exists():
+                policy_render.sync_user_policy(load_bwrap_profile(app))
+            policy_render.record_kernel_choices(app.app_id, picks, policy_render.policy_from_bwrap(new_bw))
+        except (policy.PolicyError, OSError) as exc:
+            QMessageBox.warning(
+                self, "Policy Not Updated", f"The kernel choices were not recorded in the policy: {exc}"
+            )
 
     def _build_bwrap_tab(self) -> None:
         tab = QWidget()
@@ -563,7 +671,7 @@ class ApplicationsPage(QWidget):
         preset_row.setSpacing(8)
         preset_row.addWidget(QLabel("Quick-Harden Preset:"))
         self.bw_preset_cb = QComboBox()
-        for pid, plabel, pdesc in BWRAP_PRESETS:
+        for pid, plabel, pdesc in bwrap_presets():
             self.bw_preset_cb.addItem(plabel, pid)
             self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)
         self.bw_preset_cb.currentIndexChanged.connect(self._update_preset_hint)
@@ -1757,7 +1865,7 @@ class ApplicationsPage(QWidget):
     def _refresh_bwrap_preset_choices(self, app: DesktopApp) -> None:
         self.bw_preset_cb.blockSignals(True)
         self.bw_preset_cb.clear()
-        for pid, plabel, pdesc in BWRAP_PRESETS:
+        for pid, plabel, pdesc in bwrap_presets():
             self.bw_preset_cb.addItem(plabel, pid)
             self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)
 
@@ -1778,7 +1886,7 @@ class ApplicationsPage(QWidget):
             tip = str(self.bw_preset_cb.itemData(idx, Qt.ItemDataRole.ToolTipRole) or "")
             self.bw_preset_hint.setText(tip)
             return
-        desc = next((d for k, _, d in BWRAP_PRESETS if k == pid), "")
+        desc = next((d for k, _, d in bwrap_presets() if k == pid), "")
         self.bw_preset_hint.setText(desc)
 
     def _apply_selected_bwrap_preset(self) -> None:

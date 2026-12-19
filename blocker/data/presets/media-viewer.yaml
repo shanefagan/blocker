@@ -1,0 +1,23 @@
+# Media viewer: no network, GPU and audio, read-only Pictures, Videos and Music.
+blocker: 1
+description: No network, stripped host groups, persistent sandbox home, Wayland, PipeWire and GPU, media folders read-only
+permissions:
+  network: block
+  display: {wayland: allow, x11: block}
+  audio: allow
+  camera: block
+  gpu: allow
+  usb: block
+  system-bus: block
+  files:
+    home: sandbox
+    downloads: hidden
+    documents: hidden
+    pictures: ro
+    music: ro
+    videos: ro
+    desktop: hidden
+    keys: hidden
+  session-bus: {mode: filtered}
+  isolation: {processes: hidden, groups: drop, secrets: remove}
+launcher: {isolate-ipc: true, isolate-uts: true}

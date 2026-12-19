@@ -163,6 +163,17 @@ def get_app_confinement(app_id: str) -> dict:
         "bubblewrap": bw,
         "suggestable_settings": settings,
     }
+    from blocker import policy, policy_render
+
+    if policy_render.policy_enabled():
+        try:
+            res = policy_render.resolve(app.app_id, app.binary_name)
+            out["policy"] = {
+                "files": [f.rsplit("/", 1)[-1] for f in res.files],
+                "locked_by_admin": sorted(res.locked),  # suggestions cannot loosen these
+            }
+        except (policy.PolicyError, OSError):
+            pass
     if _apparmor():
         out["apparmor"] = aa
         settings["apparmor_mode"] = list(inbox.AA_MODES)

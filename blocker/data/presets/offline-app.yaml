@@ -1,0 +1,23 @@
+# Offline local app: no network, host groups dropped, its own sandbox home, Wayland only.
+blocker: 1
+description: No network, stripped host groups, persistent sandbox home, Wayland only (no X11, camera or USB)
+permissions:
+  network: block
+  display: {wayland: allow, x11: block}
+  audio: block
+  camera: block
+  gpu: block
+  usb: block
+  system-bus: block
+  files:
+    home: sandbox
+    downloads: hidden
+    documents: rw
+    pictures: hidden
+    music: hidden
+    videos: hidden
+    desktop: hidden
+    keys: hidden
+  session-bus: {mode: filtered}
+  isolation: {processes: hidden, groups: drop, secrets: remove}
+launcher: {isolate-ipc: true, isolate-uts: true}

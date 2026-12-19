@@ -4,7 +4,7 @@
 # ../../install.sh do that for you).
 
 pkgname=blocker
-pkgver=0.11.0
+pkgver=0.12.0
 pkgrel=1
 pkgdesc="Application confinement, network exposure radar, and firewall workbench (AppArmor, UFW, Bubblewrap)"
 arch=('any')
@@ -12,6 +12,7 @@ license=('MIT')
 depends=(
   'python'
   'pyside6'
+  'python-yaml'
   'bubblewrap'
   'xdg-dbus-proxy'
   'polkit'
@@ -55,5 +56,6 @@ package() {
   install -Dm644 packaging/man/blockerctl.1 "$pkgdir/usr/share/man/man1/blockerctl.1"
   install -Dm644 packaging/man/blocker-mcp.1 "$pkgdir/usr/share/man/man1/blocker-mcp.1"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 docs/policy.md "$pkgdir/usr/share/doc/$pkgname/policy.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

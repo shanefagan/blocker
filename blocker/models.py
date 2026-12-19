@@ -505,6 +505,7 @@ class DesktopApp:
     # The system launcher's current command when Blocker's copy (wrapped launcher or saved sandbox
     # profile) still holds an older one, typically after a package update. Empty when current.
     launcher_stale: str = ""
+    policy_sandbox: str = ""  # "every-launch" / "on-demand" / "off" when a policy file names this app
     net_report: AppNetworkReport = field(default_factory=AppNetworkReport)
     priv_report: AppPrivilegeReport = field(default_factory=AppPrivilegeReport)
     portal_grants: list[PortalGrantEntry] = field(default_factory=list)

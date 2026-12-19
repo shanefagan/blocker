@@ -1,4 +1,4 @@
-.TH BLOCKER 1 "2026-12" "blocker 0.11.0"
+.TH BLOCKER 1 "2026-12" "blocker 0.12.0"
 .SH NAME
 blocker \- application confinement, network radar, and firewall workbench
 .SH SYNOPSIS
@@ -88,8 +88,20 @@ Import every module and instantiate the UI offscreen, then exit 0 on success or 
 on failure. Requires no display server.
 .SH FILES
 .TP
+.I ~/.config/blocker/policy.d/
+Your per-application policies (YAML): what each app may reach and which layer enforces it.
+Every change made in Blocker is saved here, and hand edits apply at the next launch.
+See /usr/share/doc/blocker/policy.md or docs/policy.md in the source.
+.TP
+.IR /etc/blocker/policy.d/ ", " /etc/blocker/presets/
+Administrator policies and presets. They apply before the user's and can lock keys so user
+files cannot loosen them.
+.TP
+.I /usr/share/blocker/
+Distribution presets and policies (vendor layer).
+.TP
 .I ~/.config/blocker/bwrap/
-Saved per-application Bubblewrap container profiles (JSON).
+Saved per-application Bubblewrap container profiles (JSON), kept in step with the policies.
 .TP
 .I ~/.local/share/blocker/homes/
 Persistent isolated home directories for applications configured with sandbox homes.

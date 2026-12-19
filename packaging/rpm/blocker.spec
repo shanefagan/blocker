@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.11.0
+Version:        0.12.0
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -15,9 +15,11 @@ BuildRequires:  pyproject-rpm-macros
 BuildRequires:  python3-hatchling
 BuildRequires:  python3-pytest
 BuildRequires:  python3-pyside6
+BuildRequires:  python3-pyyaml
 BuildRequires:  desktop-file-utils
 
 Requires:       python3dist(pyside6)
+Requires:       python3dist(pyyaml)
 Requires:       bubblewrap
 Requires:       xdg-dbus-proxy
 Recommends:     passt
@@ -68,7 +70,7 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 
 %files -f %{pyproject_files}
 %license LICENSE
-%doc README.md
+%doc README.md docs/policy.md
 %{_bindir}/blocker
 %{_bindir}/blocker-bwrap-exec
 %{_bindir}/blockerctl
@@ -85,6 +87,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.12.0-1
+- Policy files: one YAML description of each app's sandbox, layered (built-in, /etc/blocker, ~/.config/blocker) with presets, conditions and admin locks, rendered for Bubblewrap and AppArmor.
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.11.0-1
 - Editable Permissions tab (launcher and, where AppArmor confines the app, kernel choices per row); Complain-mode deny rules now count as enforced.
 

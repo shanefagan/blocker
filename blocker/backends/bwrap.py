@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import logging
 import os
 import secrets
 import shlex
@@ -48,109 +49,43 @@ SENSITIVE_HOME_DIRS = (
     ".password-store",
 )
 
-BWRAP_PRESETS: tuple[tuple[str, str, str], ...] = (
-    (
-        "offline_local",
-        "Offline Local App",
-        "No network, stripped host groups, persistent sandbox home, Wayland only (no X11/camera/USB)",
-    ),
-    (
-        "browser_electron",
-        "Browser / Electron",
-        "Network allowed, stripped host groups, persistent sandbox home, Wayland + PipeWire + GPU, Downloads rw",
-    ),
-    (
-        "gpu_media",
-        "GPU / Media Viewer",
-        "No network, stripped host groups, persistent sandbox home, Wayland + PipeWire + GPU, Pictures/Videos/Music ro",
-    ),
-    (
-        "strict_ephemeral",
-        "Strict Ephemeral (tmpfs)",
-        "No network, stripped groups, --clearenv, wiped tmpfs home, Wayland only (no X11/GPU/audio/D-Bus)",
-    ),
-)
+# Old preset IDs (saved in settings and older scripts) -> built-in YAML preset names.
+_PRESET_ALIASES = {
+    "offline_local": "offline-app",
+    "browser_electron": "network-app",
+    "gpu_media": "media-viewer",
+    "strict_ephemeral": "strict-ephemeral",
+}
+
+
+def bwrap_presets() -> list[tuple[str, str, str]]:
+    """(name, label, description) of every preset: built-in, /usr/share/blocker and /etc/blocker ones."""
+    from blocker import policy_render
+
+    store = policy_render.get_store()
+    out = []
+    for name in sorted(store.presets):
+        desc = str(store.presets[name].doc.get("description", ""))
+        out.append((name, name.replace("-", " ").replace("_", " ").title(), desc))
+    return out
 
 
 def apply_bwrap_preset(profile: BwrapProfile, preset_id: str) -> BwrapProfile:
-    """Return a copy of `profile` configured with one of the built-in quick-harden presets."""
-    out = dataclasses.replace(profile, xdg_folders=dict(profile.xdg_folders))
-    none_xdg = dict.fromkeys(("Downloads", "Documents", "Pictures", "Music", "Videos", "Desktop"), "none")
+    """A copy of `profile` with a preset's settings applied (the same YAML presets policies extend).
 
-    if preset_id == "offline_local":
-        out.share_net = False
-        out.unshare_user = True
-        out.unshare_ipc = True
-        out.unshare_pid = True
-        out.unshare_uts = True
-        out.clear_env = False
-        out.wayland = True
-        out.x11 = False
-        out.audio_pipewire = False
-        out.dbus_session = True
-        out.dbus_system = False
-        out.gpu_dri = False
-        out.camera = False
-        out.usb_devices = False
-        out.home_mode = "sandbox"
-        out.hide_ssh_gpg = True
-        out.xdg_folders = {**none_xdg, "Documents": "rw"}  # type: ignore[assignment]
-    elif preset_id == "browser_electron":
-        out.share_net = True
-        out.unshare_user = True
-        out.unshare_ipc = True
-        out.unshare_pid = True
-        out.unshare_uts = True
-        out.clear_env = False
-        out.wayland = True
-        out.x11 = False
-        out.audio_pipewire = True
-        out.dbus_session = True
-        out.dbus_system = False
-        out.gpu_dri = True
-        out.camera = False
-        out.usb_devices = False
-        out.home_mode = "sandbox"
-        out.hide_ssh_gpg = True
-        out.xdg_folders = {**none_xdg, "Downloads": "rw"}  # type: ignore[assignment]
-    elif preset_id == "gpu_media":
-        out.share_net = False
-        out.unshare_user = True
-        out.unshare_ipc = True
-        out.unshare_pid = True
-        out.unshare_uts = True
-        out.clear_env = False
-        out.wayland = True
-        out.x11 = False
-        out.audio_pipewire = True
-        out.dbus_session = True
-        out.dbus_system = False
-        out.gpu_dri = True
-        out.camera = False
-        out.usb_devices = False
-        out.home_mode = "sandbox"
-        out.hide_ssh_gpg = True
-        out.xdg_folders = {**none_xdg, "Pictures": "ro", "Videos": "ro", "Music": "ro"}  # type: ignore[assignment]
-    elif preset_id == "strict_ephemeral":
-        out.share_net = False
-        out.unshare_user = True
-        out.unshare_ipc = True
-        out.unshare_pid = True
-        out.unshare_uts = True
-        out.clear_env = True
-        out.wayland = True
-        out.x11 = False
-        out.audio_pipewire = False
-        out.dbus_session = False
-        out.dbus_system = False
-        out.gpu_dri = False
-        out.camera = False
-        out.usb_devices = False
-        out.home_mode = "tmpfs"
-        out.hide_ssh_gpg = True
-        out.xdg_folders = none_xdg  # type: ignore[assignment]
-    else:
-        raise ValueError(f"Unknown Bubblewrap preset: {preset_id}")
+    A preset never turns an internet-only (pasta) network into the host network: it only says
+    whether the app gets a network, and the stricter way of giving it one is kept.
+    """
+    from blocker import policy_render
+
+    name = _PRESET_ALIASES.get(preset_id, preset_id)
+    try:
+        res = policy_render.preset_settings(name)
+    except KeyError:
+        raise ValueError(f"Unknown Bubblewrap preset: {preset_id}") from None
+    out = policy_render.apply_to_bwrap(res, profile)
+    if profile.share_net and profile.network_isolation == "pasta" and out.share_net:
+        out.network_isolation = "pasta"
     return out
 
 
@@ -227,15 +162,39 @@ def bwrap_profile_from_dict(data: dict, base: BwrapProfile) -> BwrapProfile:
 
 
 def load_bwrap_profile(app: DesktopApp) -> BwrapProfile:
-    """Load saved BwrapProfile for an app, or return sensible KDE/Wayland defaults."""
+    """The app's sandbox: Blocker's defaults with every policy layer applied on top.
+
+    Policy files are the source of truth (vendor, then /etc, then the user's). The saved JSON
+    profile supplies the launch command it was saved with, is what older Blocker versions read,
+    and is migrated into a user policy the first time an app without one is loaded. If the
+    user's policy file cannot be read, the JSON profile stands in for it until it is fixed.
+    """
     base = default_bwrap_profile(app)
+    saved: BwrapProfile | None = None
     p = profile_path_for(app.app_id)
     if p.exists():
         with contextlib.suppress(OSError, json.JSONDecodeError, TypeError, ValueError):
             data = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                return bwrap_profile_from_dict(data, base)
-    return base
+                saved = bwrap_profile_from_dict(data, base)
+    from blocker import policy, policy_render
+
+    if not policy_render.policy_enabled():
+        return saved or base
+    try:
+        user_file = policy_render.user_policy_path(app.app_id)
+        if saved is not None and not user_file.exists():
+            policy_render.sync_user_policy(saved, binary=app.binary_name)
+        floor = base
+        if saved is not None:
+            floor = dataclasses.replace(base, exec_cmd=saved.exec_cmd or base.exec_cmd)
+            if str(user_file) in policy_render.get_store().bad_paths:
+                logging.getLogger(__name__).warning("Unreadable %s; using the saved profile", user_file)
+                floor = saved
+        return policy_render.apply_to_bwrap(policy_render.resolve(app.app_id, app.binary_name), floor)
+    except (policy.PolicyError, OSError, ValueError) as exc:
+        logging.getLogger(__name__).warning("Policy for %s not applied: %s", app.app_id, exc)
+        return saved or base
 
 
 _SENSITIVE_BIND_SUFFIXES = (".ssh", ".gnupg", ".aws", ".kube", ".pki", ".password-store", ".config", ".local")
@@ -283,9 +242,22 @@ def lint_bwrap_profile(profile: BwrapProfile) -> list[tuple[str, str]]:
 
 
 def load_bwrap_profile_by_id(app_id: str) -> BwrapProfile | None:
+    """The app's sandbox by desktop ID: a saved profile, or a policy file naming the app."""
+    from blocker.backends.desktop_apps import find_desktop_entry
+
     p = profile_path_for(app_id)
+    entry = find_desktop_entry(app_id)
     if not p.exists():
-        return None
+        from blocker import policy, policy_render
+
+        try:
+            if not policy_render.policy_enabled() or not policy_render.has_explicit_policy(app_id):
+                return None
+        except (policy.PolicyError, OSError):
+            return None
+        return load_bwrap_profile(entry) if entry is not None else None
+    if entry is not None:
+        return load_bwrap_profile(entry)
     dummy = DesktopApp(
         app_id=app_id,
         desktop_filename=f"{app_id}.desktop",
@@ -313,6 +285,15 @@ def save_bwrap_profile(
     tmp.write_text(after_txt, encoding="utf-8")
     tmp.chmod(0o600)
     tmp.replace(p)
+
+    from blocker import policy_render
+
+    if policy_render.policy_enabled():
+        not_taken = policy_render.sync_user_policy(profile)  # the policy file is the source of truth
+        if not_taken:
+            logging.getLogger(__name__).warning(
+                "%s: policy files override %s on this machine", profile.app_id, ", ".join(not_taken)
+            )
 
     if record_history and before_txt != after_txt:
         from blocker.backends.history_db import HistoryDB
@@ -350,6 +331,9 @@ def delete_bwrap_profile(
         remove_desktop_override(desktop_filename, record_history=False)
     if p.exists():
         p.unlink()
+    from blocker import policy
+
+    policy.remove_user_policy(app_id)
 
     if record_history and (prof_existed or desk_existed):
         from blocker.backends.history_db import HistoryDB
@@ -823,6 +807,7 @@ def install_desktop_override(
     after_desk = "\n".join(out_lines) + "\n"
     target_path.write_text(after_desk, encoding="utf-8")
     _refresh_desktop_db()
+    _set_policy_sandbox(profile.app_id, "every-launch")
 
     if record_history:
         from blocker.backends.history_db import HistoryDB
@@ -855,6 +840,14 @@ def _build_entry_footer(orig_exec: str, existing_actions: str) -> list[str]:
     ]
 
 
+def _set_policy_sandbox(app_id: str, mode: str) -> None:
+    from blocker import policy, policy_render
+
+    if policy_render.policy_enabled():
+        with contextlib.suppress(policy.PolicyError, OSError):
+            policy_render.set_user_sandbox(app_id, mode)
+
+
 def remove_desktop_override(
     desktop_filename: str,
     *,
@@ -870,6 +863,7 @@ def remove_desktop_override(
         if "X-Blocker-Bwrap=true" in txt:
             target.unlink()
             _refresh_desktop_db()
+            _set_policy_sandbox(app_id or desktop_filename.removesuffix(".desktop"), "on-demand")
             if record_history:
                 from blocker.backends.history_db import HistoryDB
 

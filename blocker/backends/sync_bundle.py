@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker import __version__
+from blocker import __version__, policy, policy_render
 from blocker.backends.apparmor import (
     AA_INSTALL_FLAGS_FILE,
     APPARMOR_DIR,
@@ -61,6 +61,7 @@ class RulesetBundle:
     exported_at: float = 0.0
     hostname: str = ""
     bwrap_profiles: dict[str, str] = field(default_factory=dict)  # <safe_id>.json -> raw json
+    policies: dict[str, str] = field(default_factory=dict)  # <app>.yaml under policy.d -> text
     desktop_overrides: list[str] = field(default_factory=list)  # <app>.desktop filenames
     apparmor_flags_conf: str = ""  # /etc/apparmor/flags.d/99-blocker.conf
     apparmor_local: dict[str, str] = field(default_factory=dict)  # filename under local/ -> text
@@ -70,6 +71,7 @@ class RulesetBundle:
     def summary_counts(self) -> str:
         return (
             f"{len(self.bwrap_profiles)} Bubblewrap profile(s), "
+            f"{len(self.policies)} policy file(s), "
             f"{len(self.apparmor_local)} AppArmor local override(s), "
             f"{len(self.apparmor_custom)} custom AppArmor profile(s), "
             f"{len(self.ufw_rules)} UFW rule(s)"
@@ -120,6 +122,11 @@ def collect_local_ruleset(cfg: SyncConfig | None = None) -> RulesetBundle:
             for p in sorted(BWRAP_CONFIG_DIR.glob("*.json")):
                 with contextlib.suppress(OSError):
                     bundle.bwrap_profiles[p.name] = p.read_text(encoding="utf-8")
+        pdir = policy.user_policy_dir()
+        if pdir.is_dir():
+            for p in sorted(pdir.glob("*.yaml")):
+                with contextlib.suppress(OSError):
+                    bundle.policies[p.name] = p.read_text(encoding="utf-8")
         if USER_APPS_DIR.is_dir():
             for dp in sorted(USER_APPS_DIR.glob("*.desktop")):
                 with contextlib.suppress(OSError):
@@ -202,12 +209,13 @@ def sync_bundle_to_folder(bundle: RulesetBundle, sync_dir: Path) -> None:
     """Write clean, diffable per-layer files to a Cloud Drive / Syncthing / Git folder."""
     sync_dir.mkdir(parents=True, exist_ok=True)
     bwrap_dir = sync_dir / "bwrap"
+    policy_dir = sync_dir / "policy.d"
     aa_local_dir = sync_dir / "apparmor" / "local"
     aa_custom_dir = sync_dir / "apparmor" / "custom"
     aa_flags_dir = sync_dir / "apparmor" / "flags.d"
     ufw_dir = sync_dir / "ufw"
 
-    for d in (bwrap_dir, aa_local_dir, aa_custom_dir, aa_flags_dir, ufw_dir):
+    for d in (bwrap_dir, policy_dir, aa_local_dir, aa_custom_dir, aa_flags_dir, ufw_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     # Write manifest
@@ -228,6 +236,14 @@ def sync_bundle_to_folder(bundle: RulesetBundle, sync_dir: Path) -> None:
             existing_bw.discard(name)
     for stale in existing_bw:
         (bwrap_dir / stale).unlink(missing_ok=True)
+
+    existing_pol = {p.name for p in policy_dir.glob("*.yaml")}
+    for name, content in bundle.policies.items():
+        if _is_safe_single_name(name) and name.endswith(".yaml"):
+            (policy_dir / name).write_text(content, encoding="utf-8")
+            existing_pol.discard(name)
+    for stale in existing_pol:
+        (policy_dir / stale).unlink(missing_ok=True)
 
     # Sync AppArmor flags.d
     flags_file = aa_flags_dir / "99-blocker.conf"
@@ -272,6 +288,12 @@ def load_bundle_from_folder(sync_dir: Path) -> RulesetBundle:
             if _is_safe_single_name(p.name):
                 bwrap_map[p.name] = p.read_text(encoding="utf-8")
 
+    policy_map: dict[str, str] = {}
+    if (sync_dir / "policy.d").is_dir():
+        for p in sorted((sync_dir / "policy.d").glob("*.yaml")):
+            if _is_safe_single_name(p.name):
+                policy_map[p.name] = p.read_text(encoding="utf-8")
+
     flags_txt = ""
     flags_path = sync_dir / "apparmor" / "flags.d" / "99-blocker.conf"
     if flags_path.is_file():
@@ -302,6 +324,7 @@ def load_bundle_from_folder(sync_dir: Path) -> RulesetBundle:
         {
             **manifest,
             "bwrap_profiles": bwrap_map,
+            "policies": policy_map,
             "apparmor_flags_conf": flags_txt,
             "apparmor_local": aa_local,
             "apparmor_custom": aa_custom,
@@ -319,6 +342,17 @@ def _dict_to_validated_bundle(data: dict) -> RulesetBundle:
             if isinstance(parsed, dict) and isinstance(parsed.get("app_id"), str):
                 _ = profile_path_for(parsed["app_id"])  # validates traversal
                 bw_clean[k] = v
+
+    pol_clean: dict[str, str] = {}
+    for k, v in (data.get("policies") or {}).items():
+        if isinstance(k, str) and isinstance(v, str) and _is_safe_single_name(k) and k.endswith(".yaml"):
+            try:
+                pf = policy.parse_text(v, Path(k))
+            except policy.PolicyError as exc:
+                raise ValueError(f"policy {k}: {exc}") from None
+            if pf.doc.get("app") not in (None, Path(k).stem):
+                raise ValueError(f"policy {k} names app {pf.doc.get('app')!r}, not {Path(k).stem!r}")
+            pol_clean[k] = v
 
     loc_clean: dict[str, str] = {}
     for k, v in (data.get("apparmor_local") or {}).items():
@@ -343,6 +377,7 @@ def _dict_to_validated_bundle(data: dict) -> RulesetBundle:
         exported_at=float(data.get("exported_at", 0.0)),
         hostname=str(data.get("hostname", "")),
         bwrap_profiles=bw_clean,
+        policies=pol_clean,
         desktop_overrides=desk_clean,
         apparmor_flags_conf=str(data.get("apparmor_flags_conf", "")),
         apparmor_local=loc_clean,
@@ -384,6 +419,9 @@ def stage_and_apply_bundle(
                 tmp.write_text(content, encoding="utf-8")
                 tmp.chmod(0o600)
                 tmp.replace(dest)
+                if policy_render.policy_enabled():
+                    with contextlib.suppress(policy.PolicyError, OSError, ValueError):
+                        policy_render.sync_user_policy_from_json(app_id, dest)
                 db.record_bwrap_change(
                     app_id=app_id,
                     title=f"Imported Bubblewrap profile for {app_id} from sync bundle",
@@ -395,6 +433,26 @@ def stage_and_apply_bundle(
                 bwrap_applied += 1
         if bwrap_applied:
             notes.append(f"Updated {bwrap_applied} user-level Bubblewrap profile(s).")
+
+    if apply_bwrap and bundle.policies:
+        written = 0
+        pdir = policy.user_policy_dir()
+        for name, content in bundle.policies.items():
+            dangers = [m for sev, m in policy_render.lint_policy_text(name, content) if sev == "danger"]
+            if dangers and not allow_dangerous_bwrap:
+                notes.append(f"Skipped policy {name}: " + "; ".join(dangers))
+                continue
+            dest = pdir / name
+            if dest.exists() and dest.read_text(encoding="utf-8", errors="replace") == content:
+                continue
+            pdir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = dest.with_suffix(".yaml.tmp")
+            tmp.write_text(content, encoding="utf-8")
+            tmp.chmod(0o600)
+            tmp.replace(dest)  # the imported text keeps its extends, when blocks and comments
+            written += 1
+        if written:
+            notes.append(f"Updated {written} policy file(s).")
 
     if stage_apparmor:
         if bundle.apparmor_flags_conf.strip():

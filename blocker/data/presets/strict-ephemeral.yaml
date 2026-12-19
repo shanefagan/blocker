@@ -1,0 +1,23 @@
+# Strict and throwaway: nothing shared, an empty home wiped on exit, no D-Bus.
+blocker: 1
+description: No network, stripped groups, cleared environment, empty home wiped on exit, Wayland only (no X11, GPU, audio or D-Bus)
+permissions:
+  network: block
+  display: {wayland: allow, x11: block}
+  audio: block
+  camera: block
+  gpu: block
+  usb: block
+  system-bus: block
+  files:
+    home: empty
+    downloads: hidden
+    documents: hidden
+    pictures: hidden
+    music: hidden
+    videos: hidden
+    desktop: hidden
+    keys: hidden
+  session-bus: {mode: block}
+  isolation: {processes: hidden, groups: drop, secrets: clear}
+launcher: {isolate-ipc: true, isolate-uts: true}

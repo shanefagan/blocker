@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.11.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.12.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -48,7 +48,8 @@ Exits non-zero when a promise is broken.
 .TP
 .BI \-\-permissions " APP_ID"
 List what the app can reach, grouped like Flatseal, and which layer enforces each limit:
-the launcher (Bubblewrap), the kernel (AppArmor in Enforce mode), both, or nothing.
+the launcher (Bubblewrap), the kernel (Blocker's AppArmor deny rules, held in Enforce and
+Complain mode), both, or nothing.
 Add
 .B \-\-json
 for machine-readable output.
@@ -61,6 +62,19 @@ changed. Exits 3 when either is found, 0 otherwise.
 Add
 .B \-\-json
 for machine-readable output.
+.TP
+.BI \-\-cat\-policy " APP_ID"
+Print the app's merged policy: every key with the value that applies on this machine and the
+file and line that set it, plus warnings such as values ignored because an administrator locked
+them. Exits 1 when a policy file has errors or the app's policy has warnings.
+.TP
+.B \-\-check\-policy
+Validate every policy and preset in the vendor, admin
+.RI ( /etc/blocker )
+and user
+.RI ( ~/.config/blocker )
+layers, and resolve each app policy once to catch missing presets and preset loops.
+Exits 1 on errors, 3 when only warnings were found, 0 otherwise.
 .TP
 .B \-\-check\-install
 Verify that every module imports and the GUI can be built offscreen.

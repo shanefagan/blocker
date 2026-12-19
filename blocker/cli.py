@@ -34,6 +34,10 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
     act.add_argument("--probe", metavar="APP_ID", help="run the escape probe inside an app's saved sandbox")
     act.add_argument("--permissions", metavar="APP_ID", help="list an app's permissions and what enforces each")
     act.add_argument(
+        "--cat-policy", metavar="APP_ID", help="print an app's merged policy and the file behind each value"
+    )
+    act.add_argument("--check-policy", action="store_true", help="validate every policy file and preset")
+    act.add_argument(
         "--coverage", action="store_true", help="list sandboxed apps running outside their sandbox (exit 3 if any)"
     )
     p.add_argument("--json", action="store_true", help="with --coverage or --permissions: print JSON")
@@ -66,6 +70,8 @@ def wants_cli(ns: argparse.Namespace) -> bool:
             ns.probe,
             ns.coverage,
             ns.permissions,
+            ns.cat_policy,
+            ns.check_policy,
         )
     )
 
@@ -210,6 +216,15 @@ def _import(raw_source: str, ns: argparse.Namespace) -> int:
             print(f"  bwrap {parsed.get('app_id')}: {state}")
             for sev, msg in bwrap_lint_for_json(parsed):
                 print(f"    [{sev}] {msg}")
+        from blocker import policy, policy_render
+
+        for name, content in bundle.policies.items():
+            dest = policy.user_policy_dir() / name
+            cur = dest.read_text(encoding="utf-8", errors="replace") if dest.exists() else ""
+            state = "unchanged" if cur == content else ("update" if cur else "new")
+            print(f"  policy {name}: {state}")
+            for sev, msg in policy_render.lint_policy_text(name, content):
+                print(f"    [{sev}] {msg}")
         stage_and_apply_bundle(bundle, queue, db, apply_bwrap=False)
         print("\n" + queue.format_diff_preview())
         return 0
@@ -331,6 +346,51 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
     return 0
 
 
+def _cat_policy(app_id: str) -> int:
+    from blocker import policy
+    from blocker.backends.desktop_apps import find_desktop_entry
+
+    store = policy.load_store()
+    entry = find_desktop_entry(app_id)
+    res = store.resolve(app_id, entry.binary_name if entry else "")
+    print(policy.cat_policy(res))
+    from blocker import policy_render
+    from blocker.backends.bwrap import profile_path_for
+
+    if not policy_render.user_policy_path(app_id).exists() and profile_path_for(app_id).exists():
+        print(
+            f"# note: {profile_path_for(app_id)} holds a saved sandbox that is not a policy yet; "
+            "Blocker moves it into one the first time it loads the app"
+        )
+    for err in store.errors:
+        sys.stderr.write(f"error: {err}\n")
+    return 1 if store.errors or res.warnings else 0
+
+
+def _check_policy() -> int:
+    from blocker import policy
+
+    store = policy.load_store()
+    files = [str(pf.path) for pf in store.files]
+    presets = [str(pf.path) for pf in store.presets.values()]
+    for path in files + presets:
+        print(f"ok     {path}")
+    for err in store.errors:
+        print(f"error  {err}")
+    # extends and when blocks are checked per app at resolve time; try each named app once
+    problems = 0
+    for pf in store.files:
+        app = pf.doc.get("app")
+        if isinstance(app, str) and app != "*":
+            res = store.resolve(app)
+            for w in res.warnings:
+                print(f"warn   {w}")
+                problems += 1
+    if not files and not presets and not store.errors:
+        print("No policy files found.")
+    return 1 if store.errors else (3 if problems else 0)
+
+
 def _coverage(*, as_json: bool) -> int:
     apps, _profiles = _discover()
     text, code = coverage_report(apps, as_json=as_json)
@@ -364,6 +424,10 @@ def run(ns: argparse.Namespace) -> int:
         return _coverage(as_json=ns.json)
     if ns.permissions:
         return _permissions(ns.permissions, as_json=ns.json)
+    if ns.cat_policy:
+        return _cat_policy(ns.cat_policy)
+    if ns.check_policy:
+        return _check_policy()
     return 2
 
 

@@ -208,6 +208,56 @@ def _read_saved_bwrap_flags(cfg_path: Path) -> tuple[bool, bool]:
         return True, False
 
 
+def _policy_view(app_id: str, binary: str, shares_net: bool, unshares_user: bool) -> tuple[str, bool, bool, bool]:
+    """(policy sandbox mode, explicit policy?, shares network, drops groups) with policy files applied."""
+    from blocker import policy, policy_render
+
+    if not policy_render.policy_enabled():
+        return "", False, shares_net, unshares_user
+    try:
+        res = policy_render.resolve(app_id, binary)
+    except (policy.PolicyError, OSError):
+        return "", False, shares_net, unshares_user
+    net = res.value("network")
+    groups = res.value("isolation.groups")
+    return (
+        str(res.value("sandbox", "")) if res.explicit else "",
+        res.explicit,
+        shares_net if net is None else net != "block",
+        unshares_user if groups is None else groups == "drop",
+    )
+
+
+def find_desktop_entry(app_id: str) -> DesktopApp | None:
+    """A bare DesktopApp (name, Exec, Terminal) for one desktop ID, without the full discovery scan."""
+    filename = f"{app_id}.desktop"
+    for d in (*SYSTEM_APPS_DIRS, USER_APPS_DIR):
+        path = d / filename
+        if not path.is_file():
+            continue
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            cp.read(path, encoding="utf-8")
+            sec = cp["Desktop Entry"]
+        except (OSError, KeyError, configparser.Error):
+            continue
+        exec_line = sec.get("X-Blocker-Orig-Exec", "").strip() or sec.get("Exec", "").strip()
+        if not exec_line:
+            continue
+        bin_path, bin_name = _clean_exec_to_binary(exec_line)
+        return DesktopApp(
+            app_id=app_id,
+            desktop_filename=filename,
+            desktop_path=str(path),
+            name=sec.get("Name", app_id).strip(),
+            exec_line=exec_line,
+            binary_path=bin_path,
+            binary_name=bin_name,
+            terminal=sec.get("Terminal", "false").lower() == "true",
+        )
+    return None
+
+
 def discover_desktop_apps(
     profiles: list[AppArmorProfile],
     ufw_presets: list[UfwAppPreset],
@@ -285,8 +335,11 @@ def discover_desktop_apps(
         cats = [c.strip() for c in sec.get("Categories", "").split(";") if c.strip()]
         mimes = [m.strip() for m in sec.get("MimeType", "").split(";") if m.strip()]
         bwrap_cfg = BWRAP_CONFIG_DIR / f"{app_id.replace('/', '_')}.json"
-        has_saved_bwrap = bwrap_cfg.exists()
         shares_net, unshares_user = _read_saved_bwrap_flags(bwrap_cfg)
+        policy_sandbox, has_policy, shares_net, unshares_user = _policy_view(
+            app_id, bin_name, shares_net, unshares_user
+        )
+        has_saved_bwrap = bwrap_cfg.exists() or has_policy
 
         app = DesktopApp(
             app_id=app_id,
@@ -306,6 +359,7 @@ def discover_desktop_apps(
             has_saved_bwrap=has_saved_bwrap,
             bwrap_shares_net=shares_net,
             bwrap_unshares_user=unshares_user,
+            policy_sandbox=policy_sandbox,
         )
         if is_overridden or has_saved_bwrap:
             app.launcher_stale = stale_launcher(

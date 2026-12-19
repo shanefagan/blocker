@@ -61,6 +61,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /etc/iproute2/{,**} r,
   /etc/systemd/user/{,**} r,
   /etc/xdg/{,**} r,
+  # Administrator policy layer (policy.d and presets)
+  /etc/blocker/{,**} r,
   /usr/share/{,**} r,
   /usr/local/share/{,**} r,
   /usr/bin/** r,
@@ -148,6 +150,12 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/journalctl ix,
   /usr/bin/ss ix,
   /var/lib/pacman/{,**} r,
+  # package: conditions in policy files ask the package manager
+  /usr/bin/dpkg-query ix,
+  /var/lib/dpkg/{,**} r,
+  /usr/bin/rpm ix,
+  /usr/lib/sysimage/rpm/{,**} rk,
+  /var/lib/rpm/{,**} rk,
   /var/lib/blocker/transactions/{,**} r,
   /var/log/journal/{,**} r,
   /run/log/journal/{,**} r,

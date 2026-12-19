@@ -63,6 +63,8 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 8. **AI suggestions are data, not actions**: `blocker-mcp` must refuse every tool while the GUI opt-in is off, and may only queue suggestions in the vocabulary validated by `blocker/suggestions.py`. Never add an MCP tool that applies changes or toggles the opt-in, never add bulk accept: each suggestion is accepted individually from its diff (`blocker/suggestion_apply.py`). Render assistant text as plain text.
 9. **MAC layers are optional, never prescribed**: Bubblewrap is a complete option on its own. AppArmor UI, data loading and MCP fields appear only when `blocker.backends.mac.detect_mac_support()` reports AppArmor usable (enabled in the running kernel, tools installed); otherwise hide them rather than showing "off" states or advice to enable it. SELinux support must go through the same `MacSupport` seam.
 
+10. **Policy files are the source of truth**: every path that saves an app's sandbox (Bubblewrap tab, Permissions tab, presets, AI suggestions, History reverts, imports) must also update the user's policy through `blocker.policy_render` (`sync_user_policy`, `sync_user_policy_from_json`), or the next load undoes it. Policies describe access, never a tool's flags; renderers in `policy_render.py` translate. Policies only add AppArmor deny rules; removing one is an explicit user choice. Locks count only in vendor and admin layers. No scripting in policies: extend the declarative `when:` conditions instead. Parse only with `policy._Loader` (safe, no aliases, YAML 1.2 booleans).
+
 ## Standard Verification Commands
 
 Always run before committing:

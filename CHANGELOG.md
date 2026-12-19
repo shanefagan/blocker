@@ -4,6 +4,20 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-19
+
+### Added
+- **Policy files.** Each app's sandbox is now a small YAML file that says what the app may reach (network, display, audio, camera, GPU, USB, folders, session bus, isolation) rather than which flags a tool uses. Blocker renders it for Bubblewrap and, for keys you mark `enforce: [launcher, kernel]`, as AppArmor deny rules: one description, several enforcers, like PipeWire over ALSA. Everything you change in Blocker (Permissions and Bubblewrap tabs, presets, accepted AI suggestions, History reverts, imports) is saved there, and hand edits take effect at the app's next launch. See [docs/policy.md](docs/policy.md).
+- **Layers, like the rest of Linux.** Built-in and `/usr/share/blocker` presets, then admin files in `/etc/blocker/policy.d`, then yours in `~/.config/blocker/policy.d`. Your file records only what differs from the layers beneath it, so later changes to defaults and presets still reach apps you have customised. Admin files can **lock** keys so user files cannot loosen them; locked rows show in the Permissions tab without a choice, and the tab says when a policy file keeps one of your choices from applying.
+- **Presets and conditions instead of scripts.** Policies can `extend` presets (four built in: `offline-app`, `network-app`, `media-viewer`, `strict-ephemeral`, which are also the Quick-Harden presets; admin presets in `/etc/blocker/presets` appear there too). `when:` blocks apply settings only where a condition holds: `kernel`, `session`, `distro`, `host`, `group`, `exists` (for example an add-on folder), `package`, combined with `all`, `any` and `not`.
+- **Kernel rules from policy.** When an app's policy asks AppArmor to hold limits its profile doesn't have yet, the Permissions tab offers **Review Kernel Rules**, which goes through the usual diff review and password prompt. Policies only ever add deny rules.
+- `blockerctl --cat-policy APP_ID` prints an app's merged policy with the file and line behind every value, and `blockerctl --check-policy` validates every policy and preset. `blocker-mcp`'s `get_app_confinement` lists the app's policy files and admin-locked keys.
+- Sync bundles and exported folders carry your policy files (`policy.d/`), so `when:` blocks and comments survive a restore; imported policies are linted like Bubblewrap profiles.
+
+### Changed
+- PyYAML is now required (`python-yaml`, `python3-yaml`, `python3-pyyaml`). Existing Bubblewrap profiles in `~/.config/blocker/bwrap/` are migrated into policies the first time each app is loaded, and are still written so older versions keep working. `BLOCKER_NO_POLICY=1` turns the policy layer off.
+- Blocker's AppArmor profile may read `/etc/blocker` and run `dpkg-query` and `rpm` for `package:` conditions.
+
 ## [0.11.0] - 2026-12-19
 
 ### Added

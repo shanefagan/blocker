@@ -297,6 +297,19 @@ def build_inverse_privileged_actions(actions: list[PrivilegedAction]) -> list[tu
     return paired
 
 
+def _sync_policy_after_restore(app_id: str, prof_path: Path, desk_path: Path | None) -> None:
+    """A restored Bubblewrap profile must also become the user's policy, or the next load undoes it."""
+    from blocker import policy, policy_render
+
+    if not policy_render.policy_enabled():
+        return
+    with contextlib.suppress(policy.PolicyError, OSError, ValueError):
+        policy_render.sync_user_policy_from_json(app_id, prof_path)
+        if prof_path.exists():
+            wrapped = bool(desk_path and desk_path.exists() and "X-Blocker-Bwrap=true" in desk_path.read_text())
+            policy_render.set_user_sandbox(app_id, "every-launch" if wrapped else "on-demand")
+
+
 class HistoryDB:
     """SQLite persistence and rollback coordinator for all Blocker changes."""
 
@@ -865,6 +878,7 @@ class HistoryDB:
                 elif desk_path.exists():
                     desk_path.unlink()
                 _refresh_desktop_db()
+            _sync_policy_after_restore(rec.subject, prof_path, desk_path)
         except OSError as exc:
             return False, f"Failed restoring Bubblewrap files: {exc}"
 
