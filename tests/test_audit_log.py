@@ -196,6 +196,7 @@ def test_retention_action_review_and_state(audit_dir):
     shown = polkit.format_actions_diff([act])
     assert "max_log_file = 64" in shown and "num_logs = 10" in shown
     assert any("640 MB" in w for w in polkit.collect_batch_warnings([act]))
+    assert "more" not in audit_log.retention_action(8, 5, previous=(64, 10)).description
     (audit_dir / "audit.log").write_text("")
     audit_log.AUDITD_CONF.write_text("max_log_file = 16\nnum_logs = 7\n")
     audit_log._cache.clear()
