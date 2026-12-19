@@ -300,6 +300,7 @@ class BwrapProfile:
     mount_opt_ro: bool = True
     mount_etc_ro: bool = True
     hide_ssh_gpg: bool = True
+    hide_private: bool = False  # browser profiles, mail, chats, wallets, tokens, shell history (real home)
     clear_env: bool = False
     scrub_secrets: bool = True  # --unsetenv tokens, agent sockets and cloud credentials
     seccomp: bool = True  # Flatpak-style syscall blocklist (TIOCSTI, nested userns, keyctl, bpf...)

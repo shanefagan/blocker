@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""Render the README screenshots offscreen from a fixed demo machine (never the real one).
+
+    just screenshots          # or: python tools/screenshots.py [OUT_DIR]
+
+HOME, USER and Blocker's history database point at a throwaway folder, and the state refresh
+worker is replaced with a demo snapshot, so nothing about the machine running this ends up in
+an image: no app list, user name, network peers, kernel or firmware details.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "docs" / "screenshots")
+_tmp = tempfile.mkdtemp(prefix="blocker-shots-")
+os.environ.update(
+    HOME=_tmp,
+    USER="alex",
+    LOGNAME="alex",
+    QT_QPA_PLATFORM="offscreen",
+    BLOCKER_DB_PATH=str(Path(_tmp) / "history.db"),
+    XDG_RUNTIME_DIR=_tmp,
+)
+for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "DBUS_SESSION_BUS_ADDRESS"):
+    os.environ.pop(var, None)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import socket  # noqa: E402
+
+socket.gethostname = lambda: "workstation"  # the flow map names the host
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from blocker.backends import audit_log, log_digest  # noqa: E402
+from blocker.backends.history_db import ChangeRecord  # noqa: E402
+from blocker.backends.mac import MacSupport  # noqa: E402
+from blocker.backends.system_posture import PostureCheck, SystemPostureReport  # noqa: E402
+from blocker.models import (  # noqa: E402
+    AppArmorProfile,
+    AppNetworkReport,
+    AppPrivilegeReport,
+    DesktopApp,
+    LiveSocketEndpoint,
+    NetExposure,
+    PortalGrantEntry,
+    PrivilegeTier,
+    ProfileOrigin,
+    UfwRule,
+    UfwState,
+)
+from blocker.plan import Plan  # noqa: E402
+from blocker.ui import main_window  # noqa: E402
+from blocker.ui.audit_log_dialog import LogInfo  # noqa: E402
+
+NOW = time.time()
+GROUPS = [("video", "GPU & V4L2 camera nodes"), ("audio", "direct ALSA sound devices")]
+
+
+def _user(**kw) -> AppPrivilegeReport:
+    isolated = kw.get("groups_isolated_by_bwrap", False)
+    reason = (
+        "Runs as alex (uid=1000) with bwrap --unshare-user (host groups dropped)"
+        if isolated
+        else "Runs as alex (uid=1000) inheriting 2 groups: video, audio"
+    )
+    return AppPrivilegeReport(
+        tier=PrivilegeTier.USER,
+        run_user="alex",
+        primary_group="alex",
+        sensitive_groups=list(GROUPS),
+        reasons=[reason],
+        **kw,
+    )
+
+
+def _net(kind: str, *, peers=(), listen=(), libs=("libQt6Network.so.6",)) -> AppNetworkReport:
+    eps = [
+        LiveSocketEndpoint("tcp", "ESTABLISHED", "192.168.1.20", 40000 + i, addr, port, 4100 + i, hint)
+        for i, (addr, port, hint) in enumerate(peers)
+    ]
+    exposure = {"live": NetExposure.LIVE, "net": NetExposure.KNOWN, "cut": NetExposure.BLOCKED}.get(
+        kind, NetExposure.LOCAL
+    )
+    signals = []
+    if eps:
+        signals.append(f"Live sockets: {len(eps)} active")
+    if listen:
+        signals.append("Listening ports: " + ", ".join(f":{p}" for _, _, p in listen))
+    if kind != "local":
+        signals.append("Links network libs: " + ", ".join(libs))
+    return AppNetworkReport(
+        exposure=exposure,
+        uses_network=kind in ("live", "net"),
+        is_blocked=kind == "cut",
+        active_sockets=len(eps),
+        listening_ports=[p for _, _, p in listen],
+        remote_ports=[p for _, p, _ in peers],
+        live_endpoints=eps,
+        listeners=list(listen),
+        linked_net_libs=list(libs) if kind != "local" else [],
+        signals=signals,
+        ebpf_tx_rate=18_000.0 if kind == "live" else 0.0,
+        ebpf_rx_rate=240_000.0 if kind == "live" else 0.0,
+    )
+
+
+def _app(app_id: str, name: str, binary: str, icon: str, net: str = "local", **kw) -> DesktopApp:
+    net_kw = kw.pop("net_kw", {})
+    app = DesktopApp(
+        app_id=app_id,
+        desktop_filename=f"{app_id}.desktop",
+        desktop_path=f"/usr/share/applications/{app_id}.desktop",
+        name=name,
+        icon_name=icon,
+        binary_name=binary,
+        binary_path=f"/usr/bin/{binary}",
+        exec_line=f"/usr/bin/{binary} %U",
+        **kw,
+    )
+    app.net_report = _net(net, **net_kw)
+    if app.priv_report.run_user == "":
+        app.priv_report = _user()
+    return app
+
+
+def demo_apps() -> list[DesktopApp]:
+    cdn = [("151.101.1.140", 443, "HTTPS"), ("140.82.114.25", 443, "HTTPS"), ("1.1.1.1", 853, "DNS-over-TLS")]
+    apps = [
+        _app(
+            "org.mozilla.firefox",
+            "Firefox",
+            "firefox",
+            "firefox",
+            "live",
+            net_kw={"peers": cdn},
+            matched_apparmor=["firefox"],
+            running_pids=[(4100, "firefox (enforce)")],
+        ),
+        _app(
+            "org.kde.ktorrent",
+            "KTorrent",
+            "ktorrent",
+            "ktorrent",
+            "live",
+            is_bwrap_overridden=True,
+            has_saved_bwrap=True,
+            policy_sandbox="every-launch",
+            net_kw={
+                "peers": [("185.21.216.170", 51413, "BitTorrent")],
+                "listen": [("tcp", "0.0.0.0", 6881), ("udp", "0.0.0.0", 6881), ("udp", "0.0.0.0", 1900)],
+            },
+            running_pids=[(4200, "unconfined")],
+        ),
+        _app("org.kde.dolphin", "Dolphin", "dolphin", "system-file-manager", matched_apparmor=["dolphin"]),
+        _app("org.kde.kate", "Kate", "kate", "kate", "net"),
+        _app("org.kde.konsole", "Konsole", "konsole", "utilities-terminal", matched_apparmor=["konsole"]),
+        _app(
+            "org.kde.kdeconnect.app",
+            "KDE Connect",
+            "kdeconnect-app",
+            "kdeconnect",
+            "live",
+            net_kw={
+                "peers": [("192.168.1.31", 1716, "KDE Connect")],
+                "listen": [("tcp", "::", 1716), ("udp", "::", 1716)],
+            },
+            background_helpers=[object()],
+        ),
+        _app(
+            "org.signal.Signal",
+            "Signal",
+            "signal-desktop",
+            "signal-desktop",
+            "live",
+            net_kw={"peers": [("76.223.92.165", 443, "HTTPS")]},
+            matched_apparmor=["signal-desktop"],
+            has_saved_bwrap=True,
+            is_bwrap_overridden=True,
+            policy_sandbox="every-launch",
+        ),
+        _app("org.gimp.GIMP", "GNU Image Manipulation Program", "gimp", "gimp", matched_apparmor=["gimp"]),
+        _app("org.inkscape.Inkscape", "Inkscape", "inkscape", "inkscape"),
+        _app(
+            "org.libreoffice.LibreOffice.writer",
+            "LibreOffice Writer",
+            "libreoffice",
+            "libreoffice-writer",
+            matched_apparmor=["libreoffice"],
+        ),
+        _app("mpv", "mpv Media Player", "mpv", "mpv", "net", matched_apparmor=["mpv"]),
+        _app(
+            "steam",
+            "Steam",
+            "steam",
+            "steam",
+            "live",
+            display_session="xwayland",
+            net_kw={"peers": [("23.45.160.88", 443, "HTTPS")], "listen": [("tcp", "0.0.0.0", 27036)]},
+        ),
+        _app(
+            "org.kde.kinfocenter",
+            "Info Center",
+            "kinfocenter",
+            "hwinfo",
+            priv_report=AppPrivilegeReport(
+                tier=PrivilegeTier.ELEVATED,
+                run_user="alex",
+                polkit_actions=["org.kde.kinfocenter.dmidecode.exec"],
+                reasons=["Polkit helper: org.kde.kinfocenter.dmidecode.exec"],
+            ),
+        ),
+        _app(
+            "org.kde.partitionmanager",
+            "KDE Partition Manager",
+            "partitionmanager",
+            "partitionmanager",
+            priv_report=AppPrivilegeReport(
+                tier=PrivilegeTier.ROOT, run_user="root", reasons=["Starts its helper through pkexec as root"]
+            ),
+        ),
+        _app(
+            "obs",
+            "OBS Studio",
+            "obs",
+            "com.obsproject.Studio",
+            "net",
+            portal_grants=[
+                PortalGrantEntry("screencast", "Screen cast", "obs", "com.obsproject.Studio", ["yes"], sensitive=True)
+            ],
+        ),
+        _app(
+            "org.localsend.localsend_app",
+            "LocalSend",
+            "localsend",
+            "localsend",
+            "live",
+            net_kw={"listen": [("tcp", "0.0.0.0", 53317), ("udp", "0.0.0.0", 53317)]},
+        ),
+        _app(
+            "btop",
+            "btop++",
+            "btop",
+            "btop",
+            matched_apparmor=["btop"],
+            priv_report=AppPrivilegeReport(
+                tier=PrivilegeTier.ELEVATED,
+                run_user="alex",
+                file_caps=["cap_dac_read_search", "cap_perfmon"],
+                reasons=["File capabilities on binary: cap_dac_read_search, cap_perfmon"],
+            ),
+        ),
+        _app("vlc", "VLC media player", "vlc", "vlc", "net"),
+    ]
+    apps[1].priv_report = _user(groups_isolated_by_bwrap=True)
+    apps[6].priv_report = _user(groups_isolated_by_bwrap=True)
+    return apps
+
+
+def _profile(name: str, mode: str, origin=ProfileOrigin.APPARMOR_D) -> AppArmorProfile:
+    body = (
+        "# apparmor.d - Full set of apparmor profiles\n# SPDX-License-Identifier: GPL-2.0-only\n\n"
+        f"abi <abi/4.0>,\ninclude <tunables/global>\n\n@{{exec_path}} = @{{bin}}/{name}\n"
+        f"profile {name} @{{exec_path}} flags=(attach_disconnected{',complain' if mode == 'complain' else ''}) {{\n"
+        "  include <abstractions/base>\n  include <abstractions/kde-strict>\n  include <abstractions/user-download-strict>\n\n"
+        "  @{exec_path} mr,\n  owner @{user_config_dirs}/{,**} r,\n\n"
+        f"  include if exists <local/{name}>\n}}\n"
+    )
+    return AppArmorProfile(
+        filename=name,
+        file_path=f"/etc/apparmor.d/{name}",
+        profile_name=name,
+        attachment=f"/usr/bin/{name}",
+        flags=["attach_disconnected", *(["complain"] if mode == "complain" else [])],
+        is_repo_owned=True,
+        origin=origin,
+        raw_content=body,
+        local_include=f"local/{name}",
+        local_file_path=f"/etc/apparmor.d/local/{name}",
+    )
+
+
+def demo_profiles() -> list[AppArmorProfile]:
+    enforce = ("firefox", "dolphin", "konsole", "signal-desktop", "gimp", "btop", "libreoffice", "mpv")
+    complain = ("akonadi", "baloo", "dconf-service", "discord", "ghostty", "kate", "kded", "okular", "spectacle")
+    return [_profile(n, "enforce") for n in enforce] + [_profile(n, "complain") for n in complain]
+
+
+def demo_posture() -> SystemPostureReport:
+    checks = [
+        PostureCheck(
+            "secure_boot",
+            "platform",
+            "UEFI Secure Boot",
+            "Enabled",
+            "green",
+            "enabled",
+            "Only signed bootloaders and kernels start.",
+        ),
+        PostureCheck(
+            "tpm", "platform", "TPM", "TPM 2.0", "green", "2.0", "Measured boot and sealed keys are available."
+        ),
+        PostureCheck(
+            "lockdown",
+            "kernel",
+            "Kernel lockdown",
+            "integrity",
+            "green",
+            "integrity",
+            "Root cannot modify the running kernel.",
+        ),
+        PostureCheck(
+            "lsm",
+            "kernel",
+            "Security modules",
+            "AppArmor, Landlock, Yama",
+            "green",
+            "capability,landlock,lockdown,yama,apparmor,bpf",
+            "AppArmor is active in the running kernel.",
+        ),
+        PostureCheck(
+            "yama",
+            "kernel",
+            "ptrace scope",
+            "1 (restricted)",
+            "green",
+            "1",
+            "Processes can only trace their own children.",
+        ),
+        PostureCheck(
+            "unpriv_userns",
+            "kernel",
+            "Unprivileged user namespaces",
+            "Allowed",
+            "amber",
+            "1",
+            "Needed by Bubblewrap; also used by many kernel exploits.",
+            "Restrict per app with AppArmor.",
+        ),
+        PostureCheck(
+            "iommu",
+            "hardware",
+            "IOMMU (DMA protection)",
+            "Enabled",
+            "green",
+            "AMD-Vi",
+            "Devices can only reach memory assigned to them.",
+        ),
+        PostureCheck(
+            "microcode",
+            "hardware",
+            "CPU vulnerabilities",
+            "Mitigated",
+            "green",
+            "all mitigated",
+            "The kernel reports every known CPU issue as mitigated.",
+        ),
+    ]
+    return SystemPostureReport(
+        kernel_release="6.18.2-arch1-1",
+        distro_name="Arch Linux",
+        boot_mode="UEFI",
+        secure_boot_state="Enabled",
+        secure_boot_variant="green",
+        tpm_state="TPM 2.0",
+        tpm_variant="green",
+        lockdown_state="integrity",
+        lockdown_variant="green",
+        lsm_list=["capability", "landlock", "lockdown", "yama", "apparmor", "bpf"],
+        checks=checks,
+    )
+
+
+def demo_changes() -> list[ChangeRecord]:
+    rows = [
+        (6, "launcher", "org.kde.ktorrent", "Wrap KTorrent's launcher (plan)", "applied"),
+        (5, "apparmor", "signal-desktop", "Set signal-desktop to enforce", "applied"),
+        (4, "ufw", "ufw", "UFW ALLOW 6881/tcp from Anywhere (KTorrent inbound)", "applied"),
+        (3, "apparmor", "ghostty", "Set ghostty to enforce", "problematic"),
+        (2, "bwrap", "org.signal.Signal", "Sandbox Signal on every launch", "applied"),
+        (1, "apparmor", "firefox", "Add Blocker's deny rules to local/firefox", "applied"),
+    ]
+    out = []
+    for i, layer, subject, title, status in rows:
+        rec = ChangeRecord(i, NOW - (7 - i) * 5400, layer, subject, title, status, txid=f"20261219T1{i}0000-demo{i}")
+        if status == "problematic":
+            rec.problem_reason = "AppArmor denied exec of /usr/bin/arch-update right after the change"
+        out.append(rec)
+    return out
+
+
+def demo_snapshot() -> main_window._SystemStateSnapshot:
+    ufw = UfwState(
+        enabled_in_conf=True,
+        service_active=True,
+        rules=[
+            UfwRule(
+                1,
+                False,
+                "allow",
+                "in",
+                "tcp",
+                "6881",
+                "0.0.0.0/0",
+                "any",
+                "0.0.0.0/0",
+                comment="blocker org.kde.ktorrent",
+            ),
+            UfwRule(
+                2, False, "allow", "in", "any", "1714:1764", "0.0.0.0/0", "any", "192.168.1.0/24", comment="KDE Connect"
+            ),
+        ],
+    )
+    state = audit_log.AuditLogState(running=True, readable=True, log_group="wheel", files=5)
+    return main_window._SystemStateSnapshot(
+        lsm_ok=True,
+        svc_ok=True,
+        svc_state="active",
+        profiles=demo_profiles(),
+        mac=MacSupport(apparmor=True),
+        ufw_state=ufw,
+        apps=demo_apps(),
+        bwrap_ok=True,
+        complain_activity={},
+        observed_runs={},
+        log_suggestions={},
+        ufw_blocks=[],
+        changes=demo_changes(),
+        posture=demo_posture(),
+        aa_d_in_repo=True,
+        firewall_backend="ufw",
+        log_info=LogInfo(state=state, watched_since=NOW - 9 * 86400, background=True, growth_mb_day=30.0),
+        plan=Plan(items=[]),
+    )
+
+
+def main() -> int:
+    main_window._StateRefreshWorker.run = lambda self: self.snapshotReady.emit(demo_snapshot())
+    main_window._NetTickWorker.run = lambda self: self.reportsReady.emit({})
+    log_digest.background_enabled = lambda: True
+    app = QApplication(sys.argv)
+    win = main_window.MainWindow()
+    win.resize(1440, 860)
+    win.show()
+    deadline = time.monotonic() + 10
+    while not win._cached_apps and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.05)
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    def shot(name: str) -> None:
+        for _ in range(20):
+            app.processEvents()
+        win.grab().save(str(OUT / f"{name}.png"))
+        print(OUT / f"{name}.png")
+
+    win.switch_to_page(0)
+    win.app_page.select_app_by_id("org.kde.ktorrent")
+    shot("applications-workbench")
+    win.switch_to_page(1)
+    shot("network-radar")
+    win.radar_page.flow_toggle_btn.setChecked(True)
+    for _ in range(20):
+        app.processEvents()
+    win.radar_page.flow_map.canvas.set_paused(True)  # a still frame, not mid-animation
+    win.radar_page.flow_map.canvas.fit_view()
+    shot("visual-flow-map")
+    win.radar_page.flow_toggle_btn.setChecked(False)
+    win.switch_to_page(2)
+    win.apparmor_page.select_profile_by_filename("firefox")
+    shot("apparmor-policies")
+    win.switch_to_page(4)
+    shot("history-rollback")
+    win.switch_to_page(5)
+    shot("system-posture")
+    win._shutdown_workers()
+    win.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

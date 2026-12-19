@@ -663,9 +663,6 @@ class ApplicationsPage(QWidget):
             if key and choice.kernel:
                 picks[key] = any(v is True or v == "deny" for _f, v in choice.kernel)
         try:
-            needs_file = any(k in policy_render.KERNEL_ONLY for k in picks)  # nothing else saved them
-            if needs_file and not policy_render.user_policy_path(app.app_id).exists():
-                policy_render.sync_user_policy(load_bwrap_profile(app))
             policy_render.record_kernel_choices(app.app_id, picks, policy_render.policy_from_bwrap(new_bw))
         except (policy.PolicyError, OSError) as exc:
             QMessageBox.warning(

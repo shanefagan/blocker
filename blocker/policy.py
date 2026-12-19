@@ -75,7 +75,7 @@ ACCESS: dict[str, tuple[str, ...]] = {
     "files.home": ("empty", "sandbox", "read-only", "allow"),
     **{f"files.{x}": ("hidden", "ro", "rw") for x in XDG_KEYS},
     "files.keys": ("hidden", "allow"),
-    "files.private": ("block", "allow"),
+    "files.private": ("hidden", "allow", "block"),  # "block": what 0.20 and older wrote
     "session-bus.mode": ("block", "filtered", "unfiltered"),
     "isolation.processes": ("hidden", "visible"),
     "isolation.groups": ("drop", "keep"),

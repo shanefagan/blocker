@@ -2,63 +2,95 @@
 #
 # Local package. Run ./make-source.sh first to pack the source tree (`just arch` and
 # `just install` do that for you).
+#
+# Two packages from one build: blocker-core (blockerctl, the sandbox launcher, the root helper,
+# policies, the MCP server; no Qt, fits servers and remote management) and blocker (the Qt app).
 
-pkgname=blocker
-pkgver=0.20.3
+pkgbase=blocker
+pkgname=(blocker-core blocker)
+pkgver=0.21.0
 pkgrel=1
 pkgdesc="Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 arch=('any')
+url="https://github.com/shanefagan/blocker"
 license=('MIT')
-depends=(
-  'python'
-  'pyside6'
-  'python-yaml'
-  'python-jeepney'
-  'bubblewrap'
-  'xdg-dbus-proxy'
-  'polkit'
-  'hicolor-icon-theme'
-)
-optdepends=(
-  'python-mcp: optional blocker-mcp server for AI confinement suggestions'
-  'apparmor: inspect, validate, and manage /etc/apparmor.d profiles'
-  'ufw: inspect and manage host firewall rules and application presets'
-  'passt: optional per-app user-mode networking (pasta) for sandboxes'
-)
 makedepends=('python-build' 'python-installer' 'python-hatchling')
-checkdepends=('python-pytest' 'desktop-file-utils')
-backup=('etc/apparmor.d/blocker')
-install=blocker.install
-source=("$pkgname-$pkgver.tar.gz")
+# check() runs the whole test suite, the app included
+checkdepends=('python-pytest' 'desktop-file-utils' 'pyside6' 'python-yaml' 'python-jeepney' 'bubblewrap')
+source=("$pkgbase-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
+# What the blocker package adds on top of blocker-core, inside site-packages/blocker
+_gui=(app.py ui icons)
+
 build() {
-  cd "$pkgname-$pkgver"
+  cd "$pkgbase-$pkgver"
   python -m build --wheel --no-isolation
 }
 
 check() {
-  cd "$pkgname-$pkgver"
+  cd "$pkgbase-$pkgver"
   desktop-file-validate packaging/blocker.desktop
   QT_QPA_PLATFORM=offscreen PYTHONPATH="$PWD" python -m pytest -q -p no:cacheprovider tests/test_*.py
 }
 
-package() {
-  cd "$pkgname-$pkgver"
+_site() {
+  python -c 'import sysconfig; print(sysconfig.get_path("purelib"))'
+}
+
+package_blocker-core() {
+  pkgdesc="Per-app permissions for native Linux apps: blockerctl, sandbox launcher and root helper, without Qt"
+  depends=(
+    'python'
+    'python-yaml'
+    'python-jeepney'
+    'bubblewrap'
+    'xdg-dbus-proxy'
+    'polkit'
+  )
+  optdepends=(
+    'blocker: the desktop app'
+    'python-mcp: optional blocker-mcp server for AI confinement suggestions'
+    'apparmor: inspect, validate, and manage /etc/apparmor.d profiles'
+    'ufw: inspect and manage host firewall rules and application presets'
+    'firewalld: inspect and manage firewalld zones instead of UFW'
+    'passt: optional per-app user-mode networking (pasta) for sandboxes'
+  )
+  cd "$pkgbase-$pkgver"
   python -m installer --destdir="$pkgdir" dist/*.whl
+  local site; site="$pkgdir$(_site)/blocker"
+  rm -r "${_gui[@]/#/$site/}" "$site"/__pycache__/app.*.pyc "$pkgdir/usr/bin/blocker"
   install -Dm755 blocker/helper/privileged_apply.py "$pkgdir/usr/lib/blocker/blocker-apply"
   install -Dm755 blocker/helper/ebpf_monitor.py "$pkgdir/usr/lib/blocker/blocker-ebpf-monitor"
-  install -Dm644 packaging/blocker.desktop "$pkgdir/usr/share/applications/blocker.desktop"
   install -Dm644 packaging/com.performativenonsense.blocker.policy \
     "$pkgdir/usr/share/polkit-1/actions/com.performativenonsense.blocker.policy"
-  install -Dm644 packaging/apparmor/blocker "$pkgdir/etc/apparmor.d/blocker"
-  install -Dm644 blocker/icons/blocker.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blocker.svg"
-  install -Dm644 packaging/man/blocker.1 "$pkgdir/usr/share/man/man1/blocker.1"
-  install -Dm644 packaging/man/blocker-bwrap-exec.1 "$pkgdir/usr/share/man/man1/blocker-bwrap-exec.1"
-  install -Dm644 packaging/man/blockerctl.1 "$pkgdir/usr/share/man/man1/blockerctl.1"
-  install -Dm644 packaging/man/blocker-mcp.1 "$pkgdir/usr/share/man/man1/blocker-mcp.1"
+  install -Dm644 -t "$pkgdir/usr/share/man/man1" \
+    packaging/man/blockerctl.1 packaging/man/blocker-bwrap-exec.1 packaging/man/blocker-mcp.1
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" packaging/systemd/blocker-log-digest.{service,timer,path}
-  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
-  install -Dm644 docs/policy.md "$pkgdir/usr/share/doc/$pkgname/policy.md"
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md docs/policy.md
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_blocker() {
+  pkgdesc="Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall): the desktop app"
+  depends=(
+    "blocker-core=$pkgver-$pkgrel"
+    'pyside6'
+    'hicolor-icon-theme'
+  )
+  backup=('etc/apparmor.d/blocker')
+  install=blocker.install
+  cd "$pkgbase-$pkgver"
+  local full="$srcdir/full" site; site="$(_site)/blocker"
+  rm -rf "$full"
+  python -m installer --destdir="$full" dist/*.whl
+  install -d "$pkgdir$site/__pycache__" "$pkgdir/usr/bin"
+  cp -a "${_gui[@]/#/$full$site/}" "$pkgdir$site/"
+  cp -a "$full$site"/__pycache__/app.*.pyc "$pkgdir$site/__pycache__/"
+  cp -a "$full/usr/bin/blocker" "$pkgdir/usr/bin/"
+  install -Dm644 packaging/blocker.desktop "$pkgdir/usr/share/applications/blocker.desktop"
+  install -Dm644 blocker/icons/blocker.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blocker.svg"
+  install -Dm644 packaging/apparmor/blocker "$pkgdir/etc/apparmor.d/blocker"
+  install -Dm644 packaging/man/blocker.1 "$pkgdir/usr/share/man/man1/blocker.1"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

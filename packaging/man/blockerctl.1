@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.20.3"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.21.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -9,6 +9,11 @@ blockerctl \- command-line interface to Blocker without the GUI
 offers the same actions as the options of
 .BR blocker (1)
 without importing Qt, so it works over SSH, from timers and on machines without a display.
+It comes in the
+.B blocker\-core
+package, which needs no Qt; the desktop app is the
+.B blocker
+package.
 Changes to AppArmor and UFW go through the transactional root helper and ask for
 authentication with Polkit.
 .SH OPTIONS
@@ -134,7 +139,9 @@ layers, and resolve each app policy once to catch missing presets and preset loo
 Exits 1 on errors, 3 when only warnings were found, 0 otherwise.
 .TP
 .B \-\-check\-install
-Verify that every module imports and the GUI can be built offscreen.
+Verify that every module of blocker-core imports, and, when the
+.B blocker
+package (the desktop app) is installed, that its window can be built offscreen.
 .TP
 .B \-\-version
 Print the installed version.

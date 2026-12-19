@@ -51,7 +51,7 @@ security:
 test:
     QT_QPA_PLATFORM=offscreen {{ python }} -m pytest -q -p no:cacheprovider
 
-# Every module imports and MainWindow builds offscreen
+# Every module imports (the core without Qt too) and MainWindow builds offscreen
 check-install:
     {{ python }} -m blocker --check-install
 
@@ -76,14 +76,20 @@ deb:
 deb-lint:
     lintian --fail-on warning --suppress-tags initial-upload-closes-no-bugs target/debian/*.deb
 
-# Install the .deb, check it loads, remove and purge it (root; for a container or VM)
+# Install blocker-core alone, then the app; check each loads; remove and purge (root; for a container or VM)
 deb-smoke:
+    ! dpkg-deb -f target/debian/blocker-core_*.deb Depends | grep -i pyside
+    {{ sudo }} apt-get install -y ./target/debian/blocker-core_*.deb
+    test ! -e /usr/bin/blocker
+    blockerctl --check-install
     {{ sudo }} apt-get install -y ./target/debian/blocker_*.deb
     blocker --version
     blocker --check-install
-    {{ sudo }} apt-get remove -y blocker
     {{ sudo }} apt-get purge -y blocker
     test ! -e /usr/bin/blocker
+    blockerctl --check-install
+    {{ sudo }} apt-get purge -y blocker-core
+    test ! -e /usr/bin/blockerctl
 
 # Fedora .src.rpm and .rpm in target/rpm/
 rpm:
@@ -97,52 +103,84 @@ srpm:
 rpm-lint:
     rpmlint -r packaging/rpm/blocker.rpmlintrc target/rpm/RPMS/*/*.rpm target/rpm/SRPMS/*.rpm
 
-# Install the .rpm, check it loads, remove it (root; for a container or VM)
+# Install blocker-core alone, then the app; check each loads; remove them (root; for a container or VM)
 rpm-smoke:
+    ! rpm -qp --requires target/rpm/RPMS/*/blocker-core-[0-9]*.rpm | grep -i pyside
+    {{ sudo }} dnf -y install target/rpm/RPMS/*/blocker-core-[0-9]*.rpm
+    test ! -e /usr/bin/blocker
+    blockerctl --check-install
     {{ sudo }} dnf -y install target/rpm/RPMS/*/blocker-[0-9]*.rpm
     blocker --version
     blocker --check-install
     {{ sudo }} dnf -y remove blocker
     test ! -e /usr/bin/blocker
+    blockerctl --check-install
+    {{ sudo }} dnf -y remove blocker-core
+    test ! -e /usr/bin/blockerctl
+
+# README screenshots from a fixed demo machine (never this one's apps, user or network)
+screenshots:
+    {{ python }} tools/screenshots.py
 
 # Arch/CachyOS package in packaging/arch/ (makepkg; not as root)
 arch:
     cd packaging/arch && rm -f ./*.pkg.tar.* ./blocker-*.tar.gz && ./make-source.sh && makepkg -sf --cleanbuild --noconfirm
 
-# Install the Arch package, check it loads, remove it (root; for a container or VM)
+# Install blocker-core alone, then the app; check each loads; remove them (root; for a container or VM)
 arch-smoke:
+    ! pacman -Qip packaging/arch/blocker-core-{{ version }}-*.pkg.tar.zst | grep -i pyside
+    {{ sudo }} pacman -U --noconfirm packaging/arch/blocker-core-{{ version }}-*.pkg.tar.zst
+    test ! -e /usr/bin/blocker
+    blockerctl --check-install
     {{ sudo }} pacman -U --noconfirm packaging/arch/blocker-{{ version }}-*.pkg.tar.zst
     blocker --version
     blocker --check-install
     {{ sudo }} pacman -R --noconfirm blocker
     test ! -e /usr/bin/blocker
+    blockerctl --check-install
+    {{ sudo }} pacman -R --noconfirm blocker-core
+    test ! -e /usr/bin/blockerctl
 
-# Build this distribution's package and install it (asks for sudo; pacman, apt or dnf)
-install:
+# Build this distribution's packages and install them (asks for sudo; pacman, apt or dnf).
+# `just install core` installs blocker-core alone: blockerctl and the helper, no Qt.
+install part="all":
     #!/usr/bin/env bash
     set -euo pipefail
+    case "{{ part }}" in
+        all) names=(blocker-core blocker) ;;
+        core) names=(blocker-core) ;;
+        *) echo "just install [all|core]"; exit 2 ;;
+    esac
+    files=()
     if command -v pacman >/dev/null; then
         just arch
-        {{ sudo }} pacman -U --noconfirm packaging/arch/blocker-{{ version }}-*-any.pkg.tar.zst
+        for n in "${names[@]}"; do files+=(packaging/arch/$n-{{ version }}-*-any.pkg.tar.zst); done
+        {{ sudo }} pacman -U --noconfirm "${files[@]}"
     elif command -v apt-get >/dev/null; then
         just deb
-        {{ sudo }} apt-get install -y ./target/debian/blocker_{{ version }}-*_all.deb
+        for n in "${names[@]}"; do files+=(./target/debian/${n}_{{ version }}-*_all.deb); done
+        {{ sudo }} apt-get install -y "${files[@]}"
     elif command -v dnf >/dev/null; then
         just rpm
-        {{ sudo }} dnf -y install target/rpm/RPMS/noarch/blocker-{{ version }}-*.noarch.rpm
+        for n in "${names[@]}"; do files+=(target/rpm/RPMS/noarch/$n-{{ version }}-*.noarch.rpm); done
+        {{ sudo }} dnf -y install "${files[@]}"
     else
-        echo "No pacman, apt or dnf here: build a package with just arch, deb or rpm"
+        echo "No pacman, apt or dnf here: build packages with just arch, deb or rpm"
         exit 1
     fi
-    blocker --version
+    blockerctl --version
 
-# Remove the installed package; your policies, sandboxes and history stay in your home folder
+# Remove the installed packages; your policies, sandboxes and history stay in your home folder
 uninstall:
     #!/usr/bin/env bash
     set -euo pipefail
-    if command -v pacman >/dev/null; then {{ sudo }} pacman -R --noconfirm blocker
-    elif command -v apt-get >/dev/null; then {{ sudo }} apt-get remove -y blocker
-    elif command -v dnf >/dev/null; then {{ sudo }} dnf -y remove blocker
+    if command -v pacman >/dev/null; then
+        mapfile -t names < <(pacman -Qq blocker blocker-core 2>/dev/null || true)
+        [ ${#names[@]} -eq 0 ] || {{ sudo }} pacman -R --noconfirm "${names[@]}"
+    elif command -v apt-get >/dev/null; then {{ sudo }} apt-get remove -y blocker blocker-core
+    elif command -v dnf >/dev/null; then
+        mapfile -t names < <(rpm -q --qf '%{NAME}\n' blocker blocker-core 2>/dev/null | grep -v 'not installed' || true)
+        [ ${#names[@]} -eq 0 ] || {{ sudo }} dnf -y remove "${names[@]}"
     else echo "No pacman, apt or dnf here"; exit 1; fi
 
 # ---- releases ------------------------------------------------------------

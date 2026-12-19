@@ -94,11 +94,8 @@ def choices_for(key: str, kernel: bool) -> list[Choice]:
         return out
     if key == "keys":
         return _toggle("hide_ssh_gpg", "Allowed", "Hidden", "deny_ssh_gpg", kernel, block_when=True)
-    if key == "private" and kernel:
-        return [
-            Choice("Not blocked in kernel", (), (("deny_private_files", False),)),
-            Choice("Blocked in kernel", (), (("deny_private_files", True),)),
-        ]
+    if key == "private":
+        return _toggle("hide_private", "Allowed", "Hidden", "deny_private_files", kernel, block_when=True)
     if key == "session_bus":
         return [
             Choice("Filtered", (("dbus_session", True), ("dbus_unfiltered", False))),

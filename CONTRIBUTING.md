@@ -20,7 +20,7 @@ just fmt          # auto-fix lint and format with ruff
 just check        # ruff lint + format check, bandit security scan, pytest, --check-install
 ```
 
-If you changed packaging files, also build the package for your distribution (`just arch`,
+If you changed packaging files, also build the packages for your distribution (`just arch`,
 `just deb` or `just rpm`), or install it with `just install`, then `just clean`.
 
 ## Translating

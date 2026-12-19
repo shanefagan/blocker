@@ -25,7 +25,11 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=prog, description="Blocker: application confinement workbench")
     act = p.add_mutually_exclusive_group()
     act.add_argument("--version", action="store_true", help="print the installed version")
-    act.add_argument("--check-install", action="store_true", help="verify imports and offscreen Qt initialization")
+    act.add_argument(
+        "--check-install",
+        action="store_true",
+        help="check every module imports (and, with the app installed, its window builds offscreen)",
+    )
     act.add_argument("--history", action="store_true", help="list recent recorded security changes")
     act.add_argument("--revert-last", action="store_true", help="revert the most recent active change")
     act.add_argument("--revert-problematic", action="store_true", help="revert all changes flagged as problematic")

@@ -1,0 +1,8 @@
+usr/bin/blockerctl
+usr/bin/blocker-bwrap-exec
+usr/bin/blocker-mcp
+usr/lib/python3*
+packaging/com.performativenonsense.blocker.policy usr/share/polkit-1/actions
+packaging/systemd/blocker-log-digest.service usr/lib/systemd/user
+packaging/systemd/blocker-log-digest.timer usr/lib/systemd/user
+packaging/systemd/blocker-log-digest.path usr/lib/systemd/user

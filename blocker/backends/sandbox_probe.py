@@ -10,8 +10,10 @@ import dataclasses
 import json
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from blocker.backends import landlock, seccomp_filter
+from blocker.backends.bwrap import private_paths_for
 from blocker.backends.sandbox_launch import prepare_launch
 from blocker.models import BwrapProfile
 
@@ -63,6 +65,17 @@ try:
     r["ssh_keys"] = "exposed" if os.listdir(os.path.join(home, ".ssh")) else "blocked"
 except OSError:
     r["ssh_keys"] = "blocked"
+# Private files (browser profiles, wallets, history) that should be hidden: argv[1] lists them
+import sys
+seen = []
+for rel in (json.loads(sys.argv[1]) if len(sys.argv) > 1 else []):
+    p = os.path.join(home, rel)
+    try:
+        if (os.listdir(p) if os.path.isdir(p) else os.path.getsize(p) > 0):
+            seen.append(rel)
+    except OSError:
+        pass
+r["private_files"] = ",".join(seen) if seen else "hidden"
 r["network"] = "present" if [n for _, n in socket.if_nameindex() if n != "lo"] else "absent"
 pat = re.compile(r"(TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_?KEY|CREDENTIAL)|^(SSH_AUTH_SOCK|AWS_|GITHUB_)", re.I)
 leaked = sorted(k for k in os.environ if pat.search(k))
@@ -76,6 +89,7 @@ SAFE_VALUES = {
     "session_bus_systemd": "blocked",
     "pipewire_manager": "blocked",
     "ssh_keys": "blocked",
+    "private_files": "hidden",
     "network": "absent",
     "secret_env": "none",  # an observation label, not a credential  # nosec B105
     "x11_abstract": "blocked",
@@ -107,6 +121,7 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
         ),
         "pipewire_manager": (True, "fail", "manager socket grants unrestricted PipeWire"),
         "ssh_keys": (profile.home_mode in ("sandbox", "tmpfs") or profile.hide_ssh_gpg, "fail", ""),
+        "private_files": (profile.home_mode in ("sandbox", "tmpfs") or profile.hide_private, "fail", ""),
         "network": (not profile.share_net, "fail", ""),
         "secret_env": (profile.scrub_secrets or profile.clear_env, "fail", ""),
         "x11_abstract": (
@@ -123,7 +138,11 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
 def run_probe(profile: BwrapProfile, timeout: int = 30) -> list[ProbeResult]:
     """Launch the probe inside `profile`'s sandbox and grade the observations."""
     probe_prof = dataclasses.replace(profile, exec_cmd=PROBE_PYTHON)
-    with prepare_launch(probe_prof, ["-I", "-c", PROBE_CODE]) as launch:
+    private: list[str] = []
+    if profile.home_mode in ("real_ro", "real_rw"):  # a separate home never holds the real ones
+        home = Path.home()
+        private = [str(p.relative_to(home)) for p in private_paths_for(profile, home)]
+    with prepare_launch(probe_prof, ["-I", "-c", PROBE_CODE, json.dumps(private)]) as launch:
         res = subprocess.run(
             launch.argv,
             pass_fds=launch.pass_fds,

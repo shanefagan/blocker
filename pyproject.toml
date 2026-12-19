@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blocker"
-version = "0.20.3"
+version = "0.21.0"
 description = "Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 readme = "README.md"
 license = "MIT"
@@ -27,6 +27,9 @@ classifiers = [
 dependencies = ["PyYAML>=6", "jeepney>=0.8"]
 
 [project.optional-dependencies]
+# The Qt app (`blocker`). Distribution packages split the same files: blocker-core is
+# everything but blocker/app.py, blocker/ui and blocker/icons, and needs no Qt.
+gui = ["PySide6>=6.5"]
 # Opt-in AI confinement suggestions over MCP (blocker-mcp). Never needed by the GUI or CLI.
 mcp = ["mcp>=1.2"]
 
@@ -88,6 +91,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101", "S104", "S108", "BLE001", "PTH", "E501"]
+"tools/*" = ["S104", "E501"]
 
 [tool.bandit]
 exclude_dirs = ["tests", ".venv"]

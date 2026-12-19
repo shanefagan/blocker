@@ -22,30 +22,49 @@ Vcs-Browser: https://github.com/shanefagan/blocker
 Vcs-Git: https://github.com/shanefagan/blocker.git
 Rules-Requires-Root: no
 
-Package: blocker
+Package: blocker-core
 Architecture: all
 Depends: ${misc:Depends},
          ${python3:Depends},
          bubblewrap,
          xdg-dbus-proxy,
-         hicolor-icon-theme,
          polkitd | policykit-1,
          pkexec,
-         python3-pyside6.qtcore,
-         python3-pyside6.qtdbus,
-         python3-pyside6.qtgui,
-         python3-pyside6.qtwidgets,
          python3-yaml,
          python3-jeepney
 Recommends: ufw | firewalld
-Suggests: apparmor,
+Suggests: blocker,
+          apparmor,
           passt
+Breaks: blocker (<< 0.21.0~)
+Replaces: blocker (<< 0.21.0~)
+Description: per-app permissions for native Linux apps (command line)
+ Blocker gives native Linux apps Flatseal-style permissions, enforced with
+ Bubblewrap sandboxes and, where AppArmor runs, AppArmor rules, described once
+ in layered YAML policy files.
+ .
+ This package holds everything that works without Qt: blockerctl with plan,
+ apply and status, the sandbox launcher, the transactional root helper, the
+ policy presets and the optional MCP server. It suits servers and remote
+ management; install blocker for the desktop app.
+
+Package: blocker
+Architecture: all
+Depends: ${misc:Depends},
+         ${python3:Depends},
+         blocker-core (= ${binary:Version}),
+         hicolor-icon-theme,
+         python3-pyside6.qtcore,
+         python3-pyside6.qtdbus,
+         python3-pyside6.qtgui,
+         python3-pyside6.qtwidgets
+Suggests: apparmor
 Description: per-app permissions for native Linux apps
  Blocker gives native Linux apps Flatseal-style permissions. It shows what
  each app can reach and enforces your choices with Bubblewrap sandboxes and,
  where AppArmor runs, AppArmor rules, described once in layered YAML policy
  files.
  .
- It also finds apps that use the network, manages UFW or firewalld, records
- every change for rollback, and has a Qt-free command line (blockerctl) with
- plan, apply and status for keeping a machine in line with its policies.
+ It also finds apps that use the network, manages UFW or firewalld and records
+ every change for rollback. This package is the Qt desktop app; the command
+ line and the root helper are in blocker-core.

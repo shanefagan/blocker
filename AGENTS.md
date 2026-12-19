@@ -33,14 +33,15 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `history_db.py` — SQLite ledger, inverse actions, incident detection, rollback.
   - `firewall.py` (backend detection), `ufw.py`, `firewalld.py` (D-Bus reads, typed `firewall-cmd` changes). `inbound.py` — ports each app listens on, their usual services and the firewall's verdict. `risk.py` — the low/medium/high rating.
   - `audit_log.py` — Where AppArmor logs (journal or auditd's `/var/log/audit`), whether it's readable, auditd's settings and the typed `log_group` / `audit_retention` changes. `log_digest.py` — Blocker's incremental per-day summary of that log (inode + offset, journal cursor, watched spans, losses) and the optional background units in `packaging/systemd/`.
-  - `net_intel.py`, `display_intel.py`, `flow_graph.py`, `ebpf_client.py` — Network exposure, Wayland vs XWayland, the flow map, the eBPF monitor client.
+  - `net_intel.py`, `display_intel.py`, `flow_graph.py` — Network exposure, Wayland vs XWayland, the flow map.
   - `priv_intel.py`, `portal_intel.py`, `autostart_intel.py` — Privilege tiers, portal permission store (jeepney), login autostart.
   - `log_tuner.py`, `enforce_advisor.py`, `profile_cloner.py` — Denials to rules, the Complain soak check, similar-profile suggestions.
   - `sync_bundle.py` — Rule export and import. `system_posture.py` — read-only platform and kernel checks.
 - `blocker/helper/` — Run as root through `pkexec`: `privileged_apply.py` (the transactional, allowlisted helper) and `ebpf_monitor.py`.
-- `blocker/ui/` — The Qt6 app. `theme.py` holds every colour; `plan_dialog.py`, `diff_dialog.py` review changes before applying.
+- `blocker/ui/` — The Qt6 app. `theme.py` holds every colour; `plan_dialog.py`, `diff_dialog.py` review changes before applying; `ebpf_client.py` drives the eBPF monitor helper over `QProcess`.
+- `blocker/selfcheck.py` — `--check-install`: every core module imports, and with the app installed its window builds offscreen.
 - `blocker/data/presets/` — Built-in policy presets.
-- `packaging/` — Arch `PKGBUILD` (+ `blocker.install`), Debian `debian/`, Fedora `blocker.spec`, Blocker's AppArmor profile, Polkit policy, `.desktop` file, man pages, `bump-version.sh`, `i18n.py`.
+- `packaging/` — Two packages from one build, the same split in every format: **blocker-core** (all of `blocker/` but `app.py`, `ui/` and `icons/`, plus `blockerctl`, `blocker-bwrap-exec`, `blocker-mcp`, the root helpers, the Polkit policy, the systemd user units and their man pages) and **blocker** (the Qt app: those three, `/usr/bin/blocker`, the `.desktop` file, icon, `blocker.1` and Blocker's AppArmor profile, which confines `/usr/bin/blocker`). Arch `PKGBUILD` (split package, + `blocker.install`), Debian `debian/`, Fedora `blocker.spec` (`blocker-core` subpackage), Blocker's AppArmor profile, Polkit policy, `.desktop` file, man pages, `bump-version.sh`, `i18n.py`.
 - `tests/` — `pytest` suite, one file per area (`test_policy.py`, `test_plan.py`, `test_apparmor_modes.py`, `test_permissions.py`, `test_versions.py`, …). `conftest.py` gives every test private policy layers.
 
 ## Critical Invariants (Do Not Break)
@@ -62,6 +63,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 12. **firewalld changes are typed**: only `firewall-cmd --permanent --zone=Z --add|remove-port|service=...`, validated again in the helper, applied permanently and at runtime, with the zone file snapshotted for rollback. Rich rules and targets are read-only in Blocker.
 13. **Plans are the reconciliation path**: anything Blocker can find drifted from the policy files or its own records (wrapped launchers, policy kernel rules, Blocker's `local/` section, modes in `99-blocker.conf`, stale `blocker.<name>` copies) belongs in `blocker/plan.py` as a `PlanItem` with a plain reason. Root changes stay `PrivilegedAction`s applied in one helper transaction; never edit a packaged profile file where a link or a copy can reach the mode.
 14. **Never read silence as safety**: anything that judges a profile from AppArmor's log (Enforce readiness, suggestions) must read it through `blocker.backends.log_digest`, and treat an unreadable auditd log (`AuditLogState.blind`) as "unknown", never as "no complaints". The only root changes to auditd are the typed `audit_log_group` (root, wheel, sudo or adm) and `audit_retention` (8–1024 MB × 2–99 files) actions, and nothing in Blocker signals, stops or restarts auditd: on some kernels a restarted auditd can't set the audit flag and exits.
+15. **blocker-core stays Qt-free**: nothing outside `blocker/app.py` and `blocker/ui/` may import PySide6, even lazily, so `blockerctl`, the helper and a future web or fleet front end run on machines without Qt. A module that needs Qt goes in `blocker/ui/`. `tests/test_packaging_split.py` imports every core module with PySide6 unavailable and checks that each package format splits the same files.
 
 ## Standard Verification Commands
 

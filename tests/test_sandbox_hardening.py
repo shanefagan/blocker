@@ -341,3 +341,42 @@ def test_home_parent_stays_a_mount_point_when_it_is_one_on_the_host(monkeypatch)
 
     monkeypatch.setattr(os.path, "ismount", lambda p: False)
     assert parent not in build_bwrap_argv(_profile())
+
+
+def test_private_files_hidden_in_a_real_home_except_the_apps_own(tmp_path, monkeypatch):
+    from blocker import policy, policy_render
+    from blocker.backends import bwrap
+    from blocker.models import BwrapProfile
+
+    home = tmp_path / "me"
+    for d in (".mozilla", ".config/BraveSoftware", ".local/share/kwalletd", ".config/gh"):
+        (home / d).mkdir(parents=True)
+    (home / ".bash_history").write_text("ssh root@prod\n")
+    (home / ".local/share/fish").mkdir(parents=True)
+    (home / ".local/share/fish/fish_history").write_text("- cmd: ls\n")
+    monkeypatch.setattr(bwrap.Path, "home", staticmethod(lambda: home))
+
+    brave = BwrapProfile(app_id="brave-browser", exec_cmd="/usr/bin/brave", home_mode="real_rw", hide_private=True)
+    argv = bwrap._home_args(brave, ensure_dirs=False)
+    tmpfs = {argv[i + 1] for i, a in enumerate(argv) if a == "--tmpfs"}
+    nulled = {argv[i + 2] for i, a in enumerate(argv) if a == "--ro-bind" and argv[i + 1] == "/dev/null"}
+    assert {str(home / ".mozilla"), str(home / ".local/share/kwalletd"), str(home / ".config/gh")} <= tmpfs
+    assert str(home / ".config/BraveSoftware") not in tmpfs  # Brave keeps its own profile
+    assert nulled == {str(home / ".bash_history"), str(home / ".local/share/fish/fish_history")}
+
+    # Off, or with a separate sandbox home, nothing is added
+    off = bwrap._home_args(BwrapProfile(app_id="x", home_mode="real_rw"), ensure_dirs=False)
+    assert str(home / ".mozilla") not in off
+    sandboxed = bwrap._home_args(BwrapProfile(app_id="x", home_mode="tmpfs", hide_private=True), ensure_dirs=False)
+    assert str(home / ".mozilla") not in sandboxed
+
+    # Lint warns about a real home that shows them
+    assert any(
+        "browser profiles" in m for _, m in bwrap.lint_bwrap_profile(BwrapProfile(app_id="x", home_mode="real_ro"))
+    )
+
+    # The policy key: hidden (and 0.20's "block") turn it on
+    for value in ("hidden", "block"):
+        res = policy.Resolved(app_id="x", settings={"files.private": policy.Setting(value=value, origin="test")})
+        assert policy_render.apply_to_bwrap(res, BwrapProfile(app_id="x")).hide_private
+    assert policy_render.policy_from_bwrap(BwrapProfile(app_id="x", hide_private=True))["files.private"] == "hidden"

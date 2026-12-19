@@ -31,6 +31,7 @@ _BOOL_FIELDS: dict[str, tuple[str, Any]] = {  # policy key -> (BwrapProfile fiel
     "usb": ("usb_devices", "allow"),
     "system-bus": ("dbus_system", "allow"),
     "files.keys": ("hide_ssh_gpg", "hidden"),
+    "files.private": ("hide_private", "hidden"),
     "isolation.processes": ("unshare_pid", "hidden"),
     "isolation.groups": ("unshare_user", "drop"),
     "isolation.syscalls": ("seccomp", "block"),
@@ -57,7 +58,7 @@ def apply_to_bwrap(res: policy.Resolved, base: BwrapProfile) -> BwrapProfile:
         v = setting.value
         if key in _BOOL_FIELDS:
             name, true_value = _BOOL_FIELDS[key]
-            setattr(out, name, v == true_value)
+            setattr(out, name, v == true_value or (key == "files.private" and v == "block"))
         elif key in _LAUNCHER_FIELDS:
             setattr(out, _LAUNCHER_FIELDS[key], bool(v))
         elif key == "network":
@@ -130,9 +131,6 @@ _KERNEL_FIELDS: dict[str, tuple[str, ...]] = {
     "files.keys": ("deny_ssh_gpg",),
     "files.private": ("deny_private_files",),
 }
-
-
-KERNEL_ONLY = ("files.private",)  # no launcher setting: only AppArmor can hold it
 
 
 def kernel_overrides(res: policy.Resolved, base: AppArmorManagedOverrides) -> AppArmorManagedOverrides:
@@ -304,10 +302,8 @@ def sync_user_policy(bw: BwrapProfile, *, sandbox: str | None = None, binary: st
         if base.get(key) and key not in wanted:
             flat[key] = []  # the base adds entries this sandbox doesn't have
     if pf is not None:
-        for key, (value, enforce) in policy.flatten_permissions(pf.doc.get("permissions", {}), pf).items():
-            if key in KERNEL_ONLY:
-                flat.setdefault(key, value)
-            elif enforce is not None and key in wanted:
+        for key, (_value, enforce) in policy.flatten_permissions(pf.doc.get("permissions", {}), pf).items():
+            if enforce is not None and key in wanted:
                 flat.setdefault(key, wanted[key])  # keep the kernel choice attached to its key
     if sandbox is None:
         old = pf.doc.get("sandbox") if pf is not None else None
@@ -335,7 +331,6 @@ def record_kernel_choices(app_id: str, picks: dict[str, bool], values: dict[str,
 
     `picks` maps a policy key to True (launcher and kernel) or False (back to the file default);
     `values` holds the sandbox's current values, for keys the file left out as unchanged.
-    Kernel-only keys keep their value here too, since no launcher setting stores it.
     """
     pf = _user_file(app_id)
     if pf is None or not picks:
@@ -343,10 +338,7 @@ def record_kernel_choices(app_id: str, picks: dict[str, bool], values: dict[str,
     flat = _user_flat(pf)
     enforce: dict[str, Any] = {}
     for key, kernel in picks.items():
-        if key in KERNEL_ONLY:
-            flat[key] = "block" if kernel else "allow"
-            enforce[key] = ["kernel"] if kernel else None
-        elif key in policy.ACCESS:
+        if key in policy.ACCESS:
             enforce[key] = ["launcher", "kernel"] if kernel else None
             if kernel and key not in flat and values and key in values:
                 flat[key] = values[key]

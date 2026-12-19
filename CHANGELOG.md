@@ -4,6 +4,16 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-19
+
+### Added
+- **`files.private: hidden` now works in the sandbox, not only in AppArmor.** With a real home, Bubblewrap hides other apps' private data: browser profiles, mail, chats, wallets and keyrings, token files (`.netrc`, `gh`, Docker, npm, Cargo, Claude and more) and shell history. Folders become an empty tmpfs and files read as empty; an app keeps its own (Brave still sees BraveSoftware). The Permissions tab offers Allowed / Hidden / Hidden, also in kernel. `blockerctl --probe` checks it from inside the sandbox, and `--lint-bwrap` warns about a real home that shows them. `block`, the value older versions wrote, still works and means the same.
+- **Two packages: blocker-core and blocker.** blocker-core holds everything that works without Qt: `blockerctl`, the sandbox launcher, the root helper, policies and presets, the background summary units and `blocker-mcp`. blocker is the desktop app on top of it. A server, or a machine you manage from elsewhere, can take blocker-core alone, and a web or fleet front end can build on it later. Arch builds both from one PKGBUILD, Debian from one source package, Fedora as a `blocker-core` subpackage; upgrading the old single package brings in both. `just install core` installs blocker-core alone.
+- `blockerctl --check-install` checks every core module imports, and the app's window too when the app is installed.
+
+### Changed
+- The eBPF monitor's client moved into the app (`blocker/ui/ebpf_client.py`): it's Qt, and blocker-core has no Qt. A test now imports every core module with PySide6 unavailable.
+
 ## [0.20.3] - 2026-12-19
 
 ### Fixed

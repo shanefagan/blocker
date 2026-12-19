@@ -151,17 +151,24 @@ home to its own folders and the files it manages. It is defence in depth, not a 
 ## Installing
 
 Packages for Arch, Debian/Ubuntu and Fedora are attached to each
-[release](https://github.com/shanefagan/blocker/releases). To build and install from a checkout:
+[release](https://github.com/shanefagan/blocker/releases), in two parts:
+
+- **blocker-core**: `blockerctl`, the sandbox launcher, the root helper, policies and presets,
+  and the optional MCP server. No Qt, so it fits servers and machines you manage remotely.
+- **blocker**: the desktop app, on top of blocker-core.
+
+To build and install from a checkout:
 
 ```bash
-just install      # builds this distribution's package (makepkg, dpkg-buildpackage or rpmbuild) and installs it
-just uninstall    # removes it; your policies, sandboxes and history stay in your home folder
+just install         # builds this distribution's packages (makepkg, dpkg-buildpackage or rpmbuild) and installs both
+just install core    # blocker-core alone
+just uninstall       # removes them; your policies, sandboxes and history stay in your home folder
 ```
 
 ## Command line
 
-`blockerctl` does the same without the GUI (it never imports Qt), for SSH sessions and timers.
-`blocker --<option>` works too.
+`blockerctl` does the same without the GUI (it never imports Qt, and blocker-core installs it
+without the app), for SSH sessions, servers and timers. `blocker --<option>` works too.
 
 ```bash
 blocker                                    # the app
@@ -181,7 +188,7 @@ blockerctl --revert ID [--force]           # roll back a change (--force: even i
 blockerctl --revert-last | --revert-problematic
 blockerctl --export-rules DIR|FILE.json [--sign-key ~/.ssh/id_ed25519]
 blockerctl --import-rules DIR|FILE.json    # a dry run; add --yes to apply
-blockerctl --check-install                 # every module imports and the GUI builds offscreen
+blockerctl --check-install                 # every module imports (and the app's window builds, if installed)
 blockerctl --version
 blocker-mcp                                # the optional MCP server (stdio)
 ```

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.20.3
+Version:        0.21.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -20,23 +20,36 @@ BuildRequires:  python3-jeepney
 BuildRequires:  desktop-file-utils
 BuildRequires:  systemd-rpm-macros
 
+Requires:       %{name}-core = %{version}-%{release}
 Requires:       python3dist(pyside6)
-Requires:       python3dist(pyyaml)
-Requires:       python3dist(jeepney)
-Requires:       bubblewrap
-Requires:       xdg-dbus-proxy
-Recommends:     passt
-Requires:       polkit
 Requires:       hicolor-icon-theme
-Recommends:     ufw
 
 %description
 Blocker gives native Linux apps Flatseal-style permissions. It shows what each
 app can reach and enforces your choices with Bubblewrap sandboxes and, where
 AppArmor runs, AppArmor rules, described once in layered YAML policy files. It
-also finds apps that use the network, manages UFW or firewalld, records every
-change for rollback, and has a Qt-free command line (blockerctl) with plan,
-apply and status for keeping a machine in line with its policies.
+also finds apps that use the network, manages UFW or firewalld and records
+every change for rollback. This package is the Qt desktop app; the command line
+and the root helper are in blocker-core.
+
+%package core
+Summary:        Per-app permissions for native Linux apps: command line, sandbox launcher and root helper
+Requires:       python3dist(pyyaml)
+Requires:       python3dist(jeepney)
+Requires:       bubblewrap
+Requires:       xdg-dbus-proxy
+Requires:       polkit
+Recommends:     passt
+Recommends:     (ufw or firewalld)
+Suggests:       %{name}
+
+%description core
+Blocker gives native Linux apps Flatseal-style permissions, enforced with
+Bubblewrap sandboxes and, where AppArmor runs, AppArmor rules, described once
+in layered YAML policy files. This package holds everything that works without
+Qt: blockerctl with plan, apply and status, the sandbox launcher, the
+transactional root helper, the policy presets and the optional MCP server. It
+suits servers and remote management; install blocker for the desktop app.
 
 %prep
 %autosetup
@@ -81,20 +94,19 @@ if [ "$1" -eq 0 ] && [ -d /sys/kernel/security/apparmor ] && [ -x /usr/sbin/appa
     /usr/sbin/apparmor_parser -R %{_sysconfdir}/apparmor.d/blocker 2>/dev/null || :
 fi
 
-%files -f %{pyproject_files}
+%files core -f %{pyproject_files}
 %license LICENSE
 %doc README.md docs/policy.md
-%{_bindir}/blocker
+%exclude %{python3_sitelib}/blocker/app.py
+%exclude %{python3_sitelib}/blocker/__pycache__/app.*
+%exclude %{python3_sitelib}/blocker/ui/
+%exclude %{python3_sitelib}/blocker/icons/
 %{_bindir}/blocker-bwrap-exec
 %{_bindir}/blockerctl
 %{_bindir}/blocker-mcp
 %{_prefix}/lib/blocker/blocker-apply
 %{_prefix}/lib/blocker/blocker-ebpf-monitor
-%{_datadir}/applications/blocker.desktop
 %{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
-%config(noreplace) %{_sysconfdir}/apparmor.d/blocker
-%{_datadir}/icons/hicolor/scalable/apps/blocker.svg
-%{_mandir}/man1/blocker.1*
 %{_mandir}/man1/blocker-bwrap-exec.1*
 %{_mandir}/man1/blockerctl.1*
 %{_mandir}/man1/blocker-mcp.1*
@@ -102,7 +114,22 @@ fi
 %{_userunitdir}/blocker-log-digest.timer
 %{_userunitdir}/blocker-log-digest.path
 
+%files
+%license LICENSE
+%{_bindir}/blocker
+%{python3_sitelib}/blocker/app.py
+%{python3_sitelib}/blocker/__pycache__/app.*
+%{python3_sitelib}/blocker/ui/
+%{python3_sitelib}/blocker/icons/
+%{_datadir}/applications/blocker.desktop
+%config(noreplace) %{_sysconfdir}/apparmor.d/blocker
+%{_datadir}/icons/hicolor/scalable/apps/blocker.svg
+%{_mandir}/man1/blocker.1*
+
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.0-1
+- Two packages, blocker-core and blocker; private files hidden in sandboxes
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.20.3-1
 - New release.
 

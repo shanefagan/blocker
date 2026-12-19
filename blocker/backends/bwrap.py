@@ -50,6 +50,77 @@ SENSITIVE_HOME_DIRS = (
     ".password-store",
 )
 
+# files.private: (path under home, apps it belongs to). Folders become an empty tmpfs and files
+# /dev/null when a sandbox shows the real home; an app whose ID or binary names an owner keeps
+# its own (Brave still sees BraveSoftware). Mirrors AppArmor's private-files abstractions, plus
+# the browsers, chats, wallets and token files of a current desktop.
+PRIVATE_HOME_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # Browser profiles
+    (".mozilla", ("firefox", "mozilla", "thunderbird")),
+    (".librewolf", ("librewolf",)),
+    (".config/BraveSoftware", ("brave",)),
+    (".config/google-chrome", ("chrome",)),
+    (".config/chromium", ("chromium",)),
+    (".config/vivaldi", ("vivaldi",)),
+    (".config/microsoft-edge", ("edge",)),
+    (".config/opera", ("opera",)),
+    # Mail
+    (".thunderbird", ("thunderbird",)),
+    (".mozilla-thunderbird", ("thunderbird",)),
+    (".config/evolution", ("evolution",)),
+    (".local/share/evolution", ("evolution",)),
+    (".local/share/akonadi", ("akonadi", "kmail", "kontact", "korganizer", "kaddressbook")),
+    (".local/share/local-mail", ("akonadi", "kmail", "kontact")),
+    # Chats
+    (".config/Signal", ("signal",)),
+    (".config/discord", ("discord",)),
+    (".local/share/TelegramDesktop", ("telegram",)),
+    (".config/Element", ("element",)),
+    # Wallets and keyrings
+    (".local/share/kwalletd", ("kwallet",)),
+    (".local/share/keyrings", ("keyring", "seahorse")),
+    (".config/kdeconnect", ("kdeconnect",)),
+    # Tokens and credentials
+    (".netrc", ()),
+    (".git-credentials", ("git",)),
+    (".docker/config.json", ("docker", "podman")),
+    (".config/gh", ("gh",)),
+    (".npmrc", ("npm", "node")),
+    (".pypirc", ("twine",)),
+    (".cargo/credentials.toml", ("cargo",)),
+    (".config/rclone", ("rclone",)),
+    (".claude", ("claude",)),
+    (".config/Claude", ("claude",)),
+    # Shell and tool history
+    (".bash_history", ()),
+    (".zsh_history", ()),
+    (".local/share/fish/fish_history", ()),
+    (".python_history", ()),
+    (".node_repl_history", ()),
+    (".psql_history", ()),
+    (".mysql_history", ()),
+    (".sqlite_history", ()),
+    (".lesshst", ()),
+    (".viminfo", ()),
+)
+
+
+def private_paths_for(profile: BwrapProfile, home: Path | None = None) -> list[Path]:
+    """The private paths that exist and aren't the app's own (what files.private hides)."""
+    home = home or Path.home()
+    names = {profile.app_id.lower()}
+    if profile.exec_cmd.strip():
+        names.add(Path(profile.exec_cmd.split()[0]).name.lower())
+    out = []
+    for rel, owners in PRIVATE_HOME_PATHS:
+        if any(o in n for o in owners for n in names):
+            continue
+        p = home / rel
+        if p.exists() and not p.is_symlink():
+            out.append(p)
+    return out
+
+
 # Old preset IDs (saved in settings and older scripts) -> built-in YAML preset names.
 _PRESET_ALIASES = {
     "offline_local": "offline-app",
@@ -223,6 +294,10 @@ def lint_bwrap_profile(profile: BwrapProfile) -> list[tuple[str, str]]:
         out.append(("danger", "Raw session D-Bus: the app can start unsandboxed processes via systemd --user."))
     if profile.home_mode == "real_rw":
         out.append(("warn", "Real home is writable: the app can edit shell start-up files and autostart entries."))
+    if profile.home_mode in ("real_ro", "real_rw") and not profile.hide_private:
+        out.append(
+            ("warn", "Real home with browser profiles, mail, wallets and shell history in view (files.private).")
+        )
     if not profile.seccomp:
         out.append(("warn", "Seccomp filter disabled (TIOCSTI, nested user namespaces, keyctl allowed)."))
     for eb in profile.extra_binds:
@@ -549,6 +624,9 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
         for sec_rel in SENSITIVE_HOME_DIRS:
             if (home_path / sec_rel).is_dir():
                 argv += ["--tmpfs", str(home_path / sec_rel)]
+    if profile.hide_private and real_home:
+        for p in private_paths_for(profile, home_path):
+            argv += ["--tmpfs", str(p)] if p.is_dir() else _bind("--ro-bind", "/dev/null", str(p))
 
     for folder, access in profile.xdg_folders.items():
         folder_abs = user_dir(folder, home_path)

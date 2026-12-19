@@ -36,7 +36,6 @@ from blocker.backends.audit_log import audit_log_state
 from blocker.backends.bwrap import is_bwrap_available
 from blocker.backends.coverage import apply_coverage
 from blocker.backends.desktop_apps import discover_desktop_apps
-from blocker.backends.ebpf_client import EbpfMonitorClient
 from blocker.backends.enforce_advisor import (
     ProfileComplaintStats,
     scan_complain_activity,
@@ -64,6 +63,7 @@ from blocker.ui.app_page import ApplicationsPage
 from blocker.ui.apparmor_page import AppArmorPage
 from blocker.ui.audit_log_dialog import LogInfo, free_space_mb
 from blocker.ui.diff_dialog import ReviewChangesDialog
+from blocker.ui.ebpf_client import EbpfMonitorClient
 from blocker.ui.history_page import HistoryPage
 from blocker.ui.posture_page import SystemPosturePage
 from blocker.ui.radar_page import NetworkRadarPage

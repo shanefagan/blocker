@@ -8,7 +8,15 @@ export QT_QPA_PLATFORM = offscreen
 %:
 	dh $@ --buildsystem=pybuild
 
+# pybuild installs the one wheel into debian/tmp; blocker-core.install takes it all, then the
+# app's modules (app.py, ui/, icons/) move to the blocker package.
 execute_after_dh_install:
-	install -Dm755 blocker/helper/privileged_apply.py debian/blocker/usr/lib/blocker/blocker-apply
-	install -Dm755 blocker/helper/ebpf_monitor.py debian/blocker/usr/lib/blocker/blocker-ebpf-monitor
+	install -Dm755 blocker/helper/privileged_apply.py debian/blocker-core/usr/lib/blocker/blocker-apply
+	install -Dm755 blocker/helper/ebpf_monitor.py debian/blocker-core/usr/lib/blocker/blocker-ebpf-monitor
+	set -e; for core in debian/blocker-core/usr/lib/python3*/*-packages/blocker; do \
+	    gui=debian/blocker/$${core#debian/blocker-core/}; \
+	    mkdir -p $$gui; \
+	    mv $$core/app.py $$core/ui $$core/icons $$gui/; \
+	    rm -f $$core/__pycache__/app.*; \
+	done
 	dh_apparmor --profile-name=blocker -pblocker

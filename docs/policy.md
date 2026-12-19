@@ -48,6 +48,7 @@ permissions:
     documents: ro               # hidden | ro | rw   (downloads, documents, pictures,
     downloads: rw               #                     music, videos, desktop)
     keys: hidden                # ~/.ssh, ~/.gnupg and similar: hidden | allow
+    private: hidden             # other apps' private data in a real home: hidden | allow (see below)
     extra:
       - {path: "${XDG_DOCUMENTS_DIR}/Papers", mode: rw}
   session-bus:
@@ -87,7 +88,7 @@ enforce: launcher               # the default for the whole file
 permissions:
   network: {access: block, enforce: [launcher, kernel]}
   files:
-    private: {access: block, enforce: kernel}   # only AppArmor can hold this one
+    private: {access: hidden, enforce: [launcher, kernel]}
 ```
 
 `enforce: auto` means every layer that can. Kernel enforcement needs an AppArmor profile that
@@ -149,6 +150,21 @@ locked: [files.keys, isolation.syscalls]
 A user value that is looser than a locked one is ignored with a warning; a stricter one still
 applies. Locks in user files are ignored. The Permissions tab shows locked rows without a choice, and
 names the file that locks them.
+
+## Private files
+
+With `files.home: allow` or `read-only`, the app sees your real home. `files.private: hidden` then
+hides other apps' private data from it: browser profiles (Firefox, Brave, Chrome, Chromium,
+Vivaldi, Edge, Opera, LibreWolf), mail (Thunderbird, Evolution, KMail), chats (Signal, Discord,
+Telegram, Element), wallets and keyrings (KDE Wallet, GNOME Keyring, KDE Connect's pairing keys),
+tokens (`.netrc`, `.git-credentials`, Docker, `gh`, npm, PyPI, Cargo, rclone, Claude) and shell
+and tool history (bash, zsh, fish, Python, psql, MySQL, SQLite, less, vim). Folders become an
+empty tmpfs and files read as empty. An app keeps its own data: Brave still sees `BraveSoftware`.
+With a separate sandbox home none of these exist in the first place.
+
+With `enforce: [launcher, kernel]` AppArmor holds it too, through its `private-files-strict`
+abstraction. `blockerctl --probe` checks from inside the sandbox that nothing on the list is
+readable.
 
 ## Incoming connections
 

@@ -344,10 +344,12 @@ def test_kernel_rules_only_where_asked_and_only_added(layers):
 
 def test_record_kernel_choices(layers):
     policy.write_user_policy("org.example.App", {"network": "block"})
-    policy_render.record_kernel_choices("org.example.App", {"network": True, "files.private": True})
+    policy_render.record_kernel_choices(
+        "org.example.App", {"network": True, "files.private": True}, {"files.private": "hidden"}
+    )
     res = _resolve()
     assert res.enforce_for("network") == ("launcher", "kernel")
-    assert res.value("files.private") == "block" and res.enforce_for("files.private") == ("kernel",)
+    assert res.value("files.private") == "hidden" and res.enforce_for("files.private") == ("launcher", "kernel")
     policy_render.record_kernel_choices("org.example.App", {"network": False})
     assert _resolve().enforce_for("network") == ("launcher",)
 
