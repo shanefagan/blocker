@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.21.1
+Version:        0.21.2
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -127,6 +127,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.2-1
+- Fix the Fedora package check
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.1-1
 - Fix the Debian and Fedora package builds
 

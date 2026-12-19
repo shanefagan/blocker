@@ -103,7 +103,8 @@ srpm:
 rpm-lint:
     rpmlint -r packaging/rpm/blocker.rpmlintrc target/rpm/RPMS/*/*.rpm target/rpm/SRPMS/*.rpm
 
-# Install blocker-core alone, then the app; check each loads; remove them (root; for a container or VM)
+# Install blocker-core alone, then the app; check each loads; remove them (root; for a container or VM).
+# rpm -e, not dnf remove: dnf would also remove firewalld and ipset, whose scriptlets fail without systemd.
 rpm-smoke:
     ! rpm -qp --requires target/rpm/RPMS/*/blocker-core-[0-9]*.rpm | grep -i pyside
     {{ sudo }} dnf -y install target/rpm/RPMS/*/blocker-core-[0-9]*.rpm
@@ -115,7 +116,7 @@ rpm-smoke:
     {{ sudo }} dnf -y remove blocker
     test ! -e /usr/bin/blocker
     blockerctl --check-install
-    {{ sudo }} dnf -y remove blocker-core
+    {{ sudo }} rpm -e blocker-core
     test ! -e /usr/bin/blockerctl
 
 # README screenshots from a fixed demo machine (never this one's apps, user or network)
