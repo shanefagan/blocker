@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.9.0
+Version:        0.9.1
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -85,6 +85,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.9.1-1
+- Package check() no longer fails under apparmor.d's makepkg profile (live coverage test skips when ptrace read is denied).
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.9.0-1
 - Sandbox coverage (wrapped apps running outside their sandbox), force-complain links instead of editing packaged AppArmor profiles, and a tighter self-profile.
 

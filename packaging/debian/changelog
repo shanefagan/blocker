@@ -1,3 +1,10 @@
+blocker (0.9.1-1) unstable; urgency=medium
+
+  * Package check() no longer fails under apparmor.d's makepkg profile
+    (live coverage test skips when ptrace read is denied).
+
+ -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 01:09:43 +0000
+
 blocker (0.9.0-1) unstable; urgency=medium
 
   * Sandbox coverage (wrapped apps running outside their sandbox),

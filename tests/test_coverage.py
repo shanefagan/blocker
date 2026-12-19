@@ -73,6 +73,9 @@ def test_live_bubblewrap_instance_is_inside() -> None:
         time.sleep(0.5)
         if inside.poll() is not None:
             pytest.skip("unprivileged user namespaces unavailable")
+        if coverage._mnt_ns(outside.pid) is None:
+            # e.g. apparmor.d's makepkg profile has `deny ptrace read`, which applies even in complain mode
+            pytest.skip("this test runner may not inspect other processes (ptrace read denied)")
         sandboxed = [k for c in _children(inside.pid) for k in (c, *_children(c))]
         assert sandboxed, "bwrap started no child"
         app = _app("org.example.Sleep", "Sleep", is_bwrap_overridden=True)

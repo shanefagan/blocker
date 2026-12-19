@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-19
+
+### Fixed
+- Building the package under apparmor.d's `makepkg` profile failed `check()`: that profile denies `ptrace read` (explicit denies apply even in Complain mode), so the live sandbox-coverage test could not inspect its own child process. The test now skips there instead of failing. Blocker itself is unaffected: its own profile allows read-only process inspection.
+
 ## [0.9.0] - 2026-12-19
 
 ### Added
