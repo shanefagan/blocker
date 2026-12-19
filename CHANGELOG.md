@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.5] - 2026-12-19
+
+### Fixed
+- **Modes chosen for some apparmor.d profiles were reset by the next package update.** apparmor.d installs a profile as `<name>.apparmor.d` when another package already owns `/etc/apparmor.d/<name>` (Brave, Signal, Thunderbird), but aa-install reads `<name>` in `flags.d`. Blocker wrote the file name, so aa-install ignored the entry. Blocker now writes aa-install's name, and the plan renames entries an older version wrote and sets those profiles back to the mode you chose.
+
 ## [0.16.4] - 2026-12-19
 
 ### Fixed

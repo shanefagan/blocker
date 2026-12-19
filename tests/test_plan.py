@@ -285,3 +285,32 @@ def test_cat_policy_lists_built_in_defaults(_isolated_policy_layers, capsys):
     assert "camera: allow  # " in out and "org.example.App.yaml" in out
     assert "sandbox: on-demand  # built-in default" in out
     assert "camera: block  # built-in default" not in out
+
+
+def test_flags_entries_use_aa_install_names(aa_dir, tmp_path, monkeypatch):
+    """apparmor.d installs brave as brave.apparmor.d; aa-install still reads `brave` in flags.d."""
+    flags = tmp_path / "99-blocker.conf"
+    monkeypatch.setattr(apparmor, "AA_INSTALL_FLAGS_FILE", flags)
+    monkeypatch.setattr(apparmor, "has_aa_install", lambda: True)
+    assert apparmor.flags_key("brave.apparmor.d") == "brave"
+    text = apparmor.update_blocker_flags_conf_text("", "brave.apparmor.d", AppArmorMode.ENFORCE)
+    assert "\nbrave enforce\n" in text and ".apparmor.d" not in text.split("\n\n", 1)[1]
+
+    # brave.apparmor.d is apparmor.d's own profile; brave belongs to another package and is disabled
+    (aa_dir / "brave.apparmor.d").write_text(PROFILE.replace("btop", "brave").replace("{", "flags=(complain) {", 1))
+    (aa_dir / "brave").write_text(PROFILE.replace("btop", "brave"))
+    (aa_dir / "disable").mkdir()
+    (aa_dir / "disable" / "brave").symlink_to(aa_dir / "brave")
+    profiles = {f: apparmor.parse_profile_file(aa_dir / f) for f in ("brave", "brave.apparmor.d")}
+
+    flags.write_text(
+        apparmor.update_blocker_flags_conf_text("", "x", AppArmorMode.ENFORCE) + "brave.apparmor.d enforce\n"
+    )
+    items = plan.build_plan([], profiles).items
+    assert [i.subject for i in items] == ["99-blocker.conf", "brave.apparmor.d"]
+    assert "brave enforce" in items[0].actions[0].new_content
+    assert "brave.apparmor.d" not in items[0].actions[0].new_content
+    assert items[1].actions[0].target_path == str(aa_dir / "brave.apparmor.d")
+
+    flags.write_text(items[0].actions[0].new_content)  # renamed: only the mode remains to fix
+    assert [i.subject for i in plan.build_plan([], profiles).items] == ["brave.apparmor.d"]

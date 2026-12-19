@@ -145,6 +145,19 @@ def mode_switch_by_link(profile: AppArmorProfile, target_mode: AppArmorMode) -> 
     return None
 
 
+AA_D_SUFFIX = ".apparmor.d"
+
+
+def flags_key(filename: str) -> str:
+    """The name aa-install knows a profile by in flags.d.
+
+    apparmor.d installs a profile as `<name>.apparmor.d` when another package already owns
+    /etc/apparmor.d/<name> (brave, signal-desktop, thunderbird); its flags.d entries still use
+    `<name>`, so an entry with the suffix is ignored and updates reset the mode.
+    """
+    return filename.removesuffix(AA_D_SUFFIX)
+
+
 def update_blocker_flags_conf_text(existing_text: str, profile_name: str, mode: AppArmorMode) -> str:
     """Update /etc/apparmor/flags.d/99-blocker.conf so aa-install preserves Blocker mode choices."""
     header = (
@@ -159,7 +172,8 @@ def update_blocker_flags_conf_text(existing_text: str, profile_name: str, mode: 
             continue
         parts = s.split(None, 1)
         if len(parts) == 2:
-            entries[parts[0]] = parts[1].strip()
+            entries[flags_key(parts[0])] = parts[1].strip()  # older Blocker wrote file names
+    profile_name = flags_key(profile_name)
 
     if mode == AppArmorMode.DISABLED:
         entries.pop(profile_name, None)

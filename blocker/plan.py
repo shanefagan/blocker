@@ -267,8 +267,8 @@ def _kernel_items(apps: list[DesktopApp], profiles: dict[str, AppArmorProfile], 
 # ---------------------------------------------------------------------------
 # AppArmor modes Blocker recorded for aa-install, and copies of packaged profiles
 # ---------------------------------------------------------------------------
-def recorded_modes() -> dict[str, AppArmorMode]:
-    """Modes in flags.d/99-blocker.conf, which Blocker writes where aa-install manages modes."""
+def recorded_entries() -> dict[str, AppArmorMode]:
+    """Entries of flags.d/99-blocker.conf as written, which Blocker keeps where aa-install manages modes."""
     from blocker.backends.apparmor import AA_INSTALL_FLAGS_FILE, has_aa_install
 
     if not has_aa_install():
@@ -288,16 +288,60 @@ def recorded_modes() -> dict[str, AppArmorMode]:
     return out
 
 
+def recorded_modes() -> dict[str, AppArmorMode]:
+    """Recorded modes by aa-install's profile name."""
+    from blocker.backends.apparmor import flags_key
+
+    return {flags_key(k): v for k, v in recorded_entries().items()}
+
+
+def _recorded_profile(key: str, profiles: dict[str, AppArmorProfile]) -> AppArmorProfile | None:
+    """The profile aa-install means by `key`: its own `<key>.apparmor.d` before another package's `<key>`."""
+    from blocker.backends.apparmor import AA_D_SUFFIX, flags_key
+
+    return profiles.get(flags_key(key) + AA_D_SUFFIX) or profiles.get(key)
+
+
+def _flags_name_item(entries: dict[str, AppArmorMode], plan: Plan) -> None:
+    from blocker.backends.apparmor import AA_D_SUFFIX, AA_INSTALL_FLAGS_FILE, update_blocker_flags_conf_text
+
+    wrong = sorted(k for k in entries if k.endswith(AA_D_SUFFIX))
+    if not wrong:
+        return
+    old = AA_INSTALL_FLAGS_FILE.read_text(encoding="utf-8", errors="replace")
+    new = update_blocker_flags_conf_text(old, "", AppArmorMode.DISABLED)  # rewrites every key by name
+    plan.items.append(
+        PlanItem(
+            "mode",
+            AA_INSTALL_FLAGS_FILE.name,
+            f"Rename {', '.join(wrong)} in {AA_INSTALL_FLAGS_FILE.name} to the names aa-install uses",
+            "aa-install ignores entries named after the installed file, so package updates reset those modes",
+            actions=[
+                PrivilegedAction(
+                    kind="write_file",
+                    description=f"Use aa-install's profile names in {AA_INSTALL_FLAGS_FILE.name} (plan)",
+                    target_path=str(AA_INSTALL_FLAGS_FILE),
+                    old_content=old,
+                    new_content=new,
+                )
+            ],
+        )
+    )
+
+
 def _mode_items(profiles: dict[str, AppArmorProfile], plan: Plan) -> None:
     from blocker.backends.apparmor import update_profile_mode_in_text
 
-    for fname, want in sorted(recorded_modes().items()):
-        prof = profiles.get(fname)
+    entries = recorded_entries()
+    _flags_name_item(entries, plan)
+    for key, want in sorted(entries.items()):
+        prof = _recorded_profile(key, profiles)
         if prof is None:
-            plan.notes.append(f"99-blocker.conf sets {fname} to {want.value}, but no such profile is installed")
+            plan.notes.append(f"99-blocker.conf sets {key} to {want.value}, but no such profile is installed")
             continue
+        fname = prof.filename
         if prof.is_disabled:
-            plan.notes.append(f"99-blocker.conf sets {fname} to {want.value}, but the profile is disabled")
+            plan.notes.append(f"99-blocker.conf sets {key} to {want.value}, but the profile is disabled")
             continue
         if prof.mode == want or not prof.readable:
             continue
