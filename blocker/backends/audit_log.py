@@ -124,7 +124,9 @@ def retention_action(size_mb: int, count: int, previous: tuple[int, int] = (8, 5
     """Root change: how much log auditd keeps (max_log_file MB x num_logs files)."""
     return PrivilegedAction(
         kind="audit_retention",
-        description=f"Set how much log auditd keeps: {count} files of {size_mb} MB (was {previous[1]} of {previous[0]} MB)",
+        description=(
+            f"Set how much log auditd keeps: {count} files of {size_mb} MB (was {previous[1]} of {previous[0]} MB)"
+        ),
         target_path=str(AUDITD_CONF),
         argv=[str(size_mb), str(count)],
         old_content=f"{previous[0]} {previous[1]}",
