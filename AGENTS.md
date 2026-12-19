@@ -20,6 +20,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 - `blocker/permissions.py` / `blocker/permission_edit.py` — The per-app permission list, protection labels, and turning row choices into sandbox and AppArmor changes.
 - `blocker/plan.py` — Desired state: builds the plan, applies it (root changes first, one transaction), verifies loaded modes. `blocker/status.py` — `--status` summary.
 - `blocker/cli.py` — Qt-free argparse CLI (`blockerctl`, and `blocker --<option>`).
+- `blocker/settings.py` — Blocker's own preferences (`~/.config/blocker/settings.json`).
 - `blocker/i18n.py` — gettext (`tr`, `trn`, `N_`); templates in `po/`, compiled catalogues in `blocker/locale/`.
 - `blocker/suggestions.py` / `blocker/suggestion_apply.py` / `blocker/mcp_server.py` — Opt-in AI suggestion inbox, per-suggestion diff and accept, and the `blocker-mcp` server.
 - `blocker/backends/` — System backends, no Qt widgets:
@@ -31,7 +32,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `polkit.py` — `ChangeQueue`, diff formatting, shell export, `pkexec` runner. `privileged_client.py` — the only client of the root helper.
   - `history_db.py` — SQLite ledger, inverse actions, incident detection, rollback.
   - `firewall.py` (backend detection), `ufw.py`, `firewalld.py` (D-Bus reads, typed `firewall-cmd` changes). `inbound.py` — ports each app listens on, their usual services and the firewall's verdict. `risk.py` — the low/medium/high rating.
-  - `audit_log.py` — Where AppArmor logs (journal or auditd's `/var/log/audit`), reading both, and the typed `log_group` change.
+  - `audit_log.py` — Where AppArmor logs (journal or auditd's `/var/log/audit`), whether it's readable, auditd's settings and the typed `log_group` / `audit_retention` changes. `log_digest.py` — Blocker's incremental per-day summary of that log (inode + offset, journal cursor, watched spans, losses) and the optional background units in `packaging/systemd/`.
   - `net_intel.py`, `display_intel.py`, `flow_graph.py`, `ebpf_client.py` — Network exposure, Wayland vs XWayland, the flow map, the eBPF monitor client.
   - `priv_intel.py`, `portal_intel.py`, `autostart_intel.py` — Privilege tiers, portal permission store (jeepney), login autostart.
   - `log_tuner.py`, `enforce_advisor.py`, `profile_cloner.py` — Denials to rules, the Complain soak check, similar-profile suggestions.
@@ -60,7 +61,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 11. **Words and colours go through one place each**: user-visible text is `tr("...")` / `trn()` from `blocker.i18n` with named `{placeholders}` and `.format(name=...)` (never f-strings inside `tr`); data translated later is marked `N_()`. JSON and MCP output stay English. Colours come from `blocker/ui/theme.py` only: status tones for meaning, palette roles (`muted()`, `hairline()`, `tint()`, `accent_text()`) for everything else; the main window restyles everything on `ApplicationPaletteChange` (`theme.repolish()` calls each widget's `restyle()`).
 12. **firewalld changes are typed**: only `firewall-cmd --permanent --zone=Z --add|remove-port|service=...`, validated again in the helper, applied permanently and at runtime, with the zone file snapshotted for rollback. Rich rules and targets are read-only in Blocker.
 13. **Plans are the reconciliation path**: anything Blocker can find drifted from the policy files or its own records (wrapped launchers, policy kernel rules, Blocker's `local/` section, modes in `99-blocker.conf`, stale `blocker.<name>` copies) belongs in `blocker/plan.py` as a `PlanItem` with a plain reason. Root changes stay `PrivilegedAction`s applied in one helper transaction; never edit a packaged profile file where a link or a copy can reach the mode.
-14. **Never read silence as safety**: anything that judges a profile from AppArmor's log (Enforce readiness, suggestions) must read it through `blocker.backends.audit_log`, and treat an unreadable auditd log (`AuditLogState.blind`) as "unknown", never as "no complaints". The only root changes to auditd are the typed `audit_log_group` (root, wheel, sudo or adm) and `audit_retention` (8–1024 MB × 2–99 files) actions, and nothing in Blocker signals, stops or restarts auditd: on some kernels a restarted auditd can't set the audit flag and exits.
+14. **Never read silence as safety**: anything that judges a profile from AppArmor's log (Enforce readiness, suggestions) must read it through `blocker.backends.log_digest`, and treat an unreadable auditd log (`AuditLogState.blind`) as "unknown", never as "no complaints". The only root changes to auditd are the typed `audit_log_group` (root, wheel, sudo or adm) and `audit_retention` (8–1024 MB × 2–99 files) actions, and nothing in Blocker signals, stops or restarts auditd: on some kernels a restarted auditd can't set the audit flag and exits.
 
 ## Standard Verification Commands
 

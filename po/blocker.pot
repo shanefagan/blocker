@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-19 18:45+0000\n"
+"POT-Creation-Date: 2026-12-19 18:59+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -2098,131 +2098,252 @@ msgid ""
 "{err}"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:73
+#: blocker/ui/apparmor_page.py:56
+msgid "Log Settings…"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:59
+msgid "Not Now"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:75
 msgid "Filter /etc/apparmor.d/ profiles…"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:79
+#: blocker/ui/apparmor_page.py:81
 msgid "Valid / Compilable Profiles"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:80
+#: blocker/ui/apparmor_page.py:82
 msgid "Core Package (apparmor)"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:81
+#: blocker/ui/apparmor_page.py:83
 msgid "Community Suite (apparmor.d)"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:82
+#: blocker/ui/apparmor_page.py:84
 msgid "All Files in /etc/apparmor.d/"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:83
+#: blocker/ui/apparmor_page.py:85
 msgid "Enforce Mode"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:84
+#: blocker/ui/apparmor_page.py:86
 msgid "Complain Mode"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:85
+#: blocker/ui/apparmor_page.py:87
 msgid "Quiet Complain (Ready to Enforce)"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:86
+#: blocker/ui/apparmor_page.py:88
 msgid "Has Recent Denials / Complaints"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:87
+#: blocker/ui/apparmor_page.py:89
 msgid "Unconfined Stubs"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:88
+#: blocker/ui/apparmor_page.py:90
 msgid "Disabled Profiles"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:89
+#: blocker/ui/apparmor_page.py:91
 msgid "With Local Overrides"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:90
+#: blocker/ui/apparmor_page.py:92
 msgid "Missing Shared Includes"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:94
+#: blocker/ui/apparmor_page.py:96
 msgid "0 profiles"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:141
+#: blocker/ui/apparmor_page.py:98
+msgid "AppArmor Log…"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:100
+msgid "Where AppArmor reports, Blocker's summary of it, and how much auditd keeps"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:150
 msgid "AppArmor's log is kept by auditd in /var/log/audit, which only root can read, so Blocker can't see what profiles block or would block. Until it can, no profile counts as ready to enforce."
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:146
+#: blocker/ui/apparmor_page.py:155
 #, python-brace-format
 msgid "auditd is set to let {group} read it, but applies that to the files it rotates only from its next start: reboot, or use the button to fix the current files until the next rotation."
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:152
+#: blocker/ui/apparmor_page.py:161
+#: blocker/ui/audit_log_dialog.py:145
 #, python-brace-format
 msgid "Let {group} Read It…"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:154
+#: blocker/ui/apparmor_page.py:164
 #, python-brace-format
-msgid "Sets log_group = {group} in /etc/audit/auditd.conf; you review the change first"
-msgstr ""
-
-#: blocker/ui/apparmor_page.py:161
-#, python-brace-format
-msgid "auditd keeps {num} files of {size} MB, only the last {hours} hours of AppArmor's log here, and deletes the rest. Blocker's Enforce check wants 7 days, so it only counts what it reads before auditd deletes it."
-msgstr ""
-
-#: blocker/ui/apparmor_page.py:167
-#, python-brace-format
-msgid "Keep {count} × {size} MB…"
+msgid "auditd deleted AppArmor's log from {start} to {end} before Blocker read it, so the Enforce check only counts from {end}."
 msgstr ""
 
 #: blocker/ui/apparmor_page.py:169
-msgid "Sets max_log_file and num_logs in /etc/audit/auditd.conf, from auditd's next start"
+msgid "Blocker can summarise the log in the background, whenever auditd rotates it."
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:227
+#: blocker/ui/apparmor_page.py:171
+msgid "Summarise in Background"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:173
+msgid "A system update can do this even with the background summary; keeping more log helps."
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:199
+#: blocker/ui/audit_log_dialog.py:224
+#, python-brace-format
+msgid "systemd said: {msg}"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:250
 msgid "⚠ Missing Inc"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:229
+#: blocker/ui/apparmor_page.py:252
 #, python-brace-format
 msgid "↪ {copy}"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:231
+#: blocker/ui/apparmor_page.py:254
 msgid "● Enforce"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:232
+#: blocker/ui/apparmor_page.py:255
 msgid "◐ Complain"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:233
+#: blocker/ui/apparmor_page.py:256
 msgid "○ Stub"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:234
+#: blocker/ui/apparmor_page.py:257
 msgid "✕ Disabled"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:237
+#: blocker/ui/apparmor_page.py:260
 msgid " · stale copy"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:237
+#: blocker/ui/apparmor_page.py:260
 msgid " · copy"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:246
+#: blocker/ui/apparmor_page.py:269
 #, python-brace-format
 msgid "{n_out} of {n_profiles} profiles"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:61
+#, python-brace-format
+msgid "{n} hours"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:62
+#, python-brace-format
+msgid "{n} days"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:67
+#, python-brace-format
+msgid "{count} files of {size} MB ({total} MB)"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:69
+msgid ", auditd's default"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:71
+#, python-brace-format
+msgid ", about {span} of log here"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:73
+msgid " (current)"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:88
+msgid "AppArmor Log"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:93
+msgid "Where AppArmor reports"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:99
+msgid "Blocker's summary"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:100
+msgid "Summarise the log in the background"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:106
+msgid "Blocker keeps a small summary of AppArmor's log (per profile and day, for 30 days) so its Enforce check and rule suggestions outlive auditd's rotation. It updates whenever Blocker or blockerctl --status runs; in the background it also runs when auditd rotates its log and every hour, as you, without root."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:119
+msgid "How much log auditd keeps"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:136
+msgid "Change Size…"
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:157
+msgid "auditd isn't running, so AppArmor reports to the journal, which Blocker reads."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:159
+msgid "auditd keeps AppArmor's log in /var/log/audit, which only root can read, so Blocker can't see it."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:163
+msgid "auditd keeps AppArmor's log in /var/log/audit, and Blocker can read it."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:165
+#, python-brace-format
+msgid "Blocker's summary covers the last {span} without a gap."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:169
+#, python-brace-format
+msgid "auditd deleted log from {start} to {end} before Blocker read it."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:177
+msgid "auditd deletes its oldest file once it has this many. With the background summary on, the default is usually enough; a bigger log helps when Blocker's summary is off or a system update floods it."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:183
+#, python-brace-format
+msgid "Here it grows by about {mb} MB a day."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:186
+#, python-brace-format
+msgid "Sizes above a tenth of the {free} GB free are greyed out."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:190
+msgid "auditd uses a new size from its next start (your next boot)."
+msgstr ""
+
+#: blocker/ui/audit_log_dialog.py:224
+msgid "Background Summary"
 msgstr ""
 
 #: blocker/ui/diff_dialog.py:90
@@ -2667,226 +2788,226 @@ msgid_plural "Roll back the {n} flagged changes, newest first?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:207
+#: blocker/ui/main_window.py:221
 #, python-brace-format
 msgid "{app_name} — App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:268
+#: blocker/ui/main_window.py:282
 #, python-brace-format
 msgid "v{version} · App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:315
+#: blocker/ui/main_window.py:329
 msgid "AppArmor: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:316
+#: blocker/ui/main_window.py:330
 msgid "UFW: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:317
+#: blocker/ui/main_window.py:331
 msgid "bwrap: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:318
+#: blocker/ui/main_window.py:332
 msgid "Platform: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:319
-#: blocker/ui/main_window.py:474
+#: blocker/ui/main_window.py:333
+#: blocker/ui/main_window.py:488
 msgid "○ Live Monitor: Idle"
 msgstr ""
 
-#: blocker/ui/main_window.py:320
+#: blocker/ui/main_window.py:334
 msgid "Policy: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:339
-#: blocker/ui/main_window.py:475
+#: blocker/ui/main_window.py:353
+#: blocker/ui/main_window.py:489
 #: blocker/ui/radar_page.py:88
 #: blocker/ui/radar_page.py:241
 msgid "▶ Start eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:340
+#: blocker/ui/main_window.py:354
 msgid "Start or stop the live eBPF network monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:341
+#: blocker/ui/main_window.py:355
 msgid "Optional live per-process network monitor (runs only while Blocker is open)"
 msgstr ""
 
-#: blocker/ui/main_window.py:347
+#: blocker/ui/main_window.py:361
 msgid "Enable MCP"
 msgstr ""
 
-#: blocker/ui/main_window.py:348
+#: blocker/ui/main_window.py:362
 msgid "Enable the blocker-mcp server for AI suggestions"
 msgstr ""
 
-#: blocker/ui/main_window.py:350
+#: blocker/ui/main_window.py:364
 msgid ""
 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
 "Its suggestions show up as \"✦ AI suggestion\" in the Applications list. You review each\n"
 "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
 msgstr ""
 
-#: blocker/ui/main_window.py:360
-#: blocker/ui/main_window.py:608
+#: blocker/ui/main_window.py:374
+#: blocker/ui/main_window.py:622
 msgid "↻ Refresh State (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:361
+#: blocker/ui/main_window.py:375
 msgid "Refresh system state"
 msgstr ""
 
-#: blocker/ui/main_window.py:382
+#: blocker/ui/main_window.py:396
 msgid "0 privileged changes staged"
 msgstr ""
 
-#: blocker/ui/main_window.py:385
+#: blocker/ui/main_window.py:399
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:389
+#: blocker/ui/main_window.py:403
 msgid "Review && Apply…"
 msgstr ""
 
-#: blocker/ui/main_window.py:426
+#: blocker/ui/main_window.py:440
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:454
+#: blocker/ui/main_window.py:468
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:456
+#: blocker/ui/main_window.py:470
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:471
+#: blocker/ui/main_window.py:485
 msgid "● Live Monitor: Active"
 msgstr ""
 
-#: blocker/ui/main_window.py:472
+#: blocker/ui/main_window.py:486
 #: blocker/ui/radar_page.py:234
 msgid "■ Stop eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:482
+#: blocker/ui/main_window.py:496
 #, python-brace-format
 msgid "● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s"
 msgstr ""
 
-#: blocker/ui/main_window.py:594
+#: blocker/ui/main_window.py:608
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:595
+#: blocker/ui/main_window.py:609
 msgid "Refreshing AppArmor, UFW, privileges, and history…"
-msgstr ""
-
-#: blocker/ui/main_window.py:630
-#, python-brace-format
-msgid "● AppArmor: {value} ({repo_n} repo)"
-msgstr ""
-
-#: blocker/ui/main_window.py:633
-#, python-brace-format
-msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
-msgstr ""
-
-#: blocker/ui/main_window.py:641
-#, python-brace-format
-msgid "● firewalld: {default_zone}"
 msgstr ""
 
 #: blocker/ui/main_window.py:644
 #, python-brace-format
+msgid "● AppArmor: {value} ({repo_n} repo)"
+msgstr ""
+
+#: blocker/ui/main_window.py:647
+#, python-brace-format
+msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
+msgstr ""
+
+#: blocker/ui/main_window.py:655
+#, python-brace-format
+msgid "● firewalld: {default_zone}"
+msgstr ""
+
+#: blocker/ui/main_window.py:658
+#, python-brace-format
 msgid "● UFW: {value} ({n_rules} rules)"
 msgstr ""
 
-#: blocker/ui/main_window.py:648
+#: blocker/ui/main_window.py:662
 #, python-brace-format
 msgid "● bwrap: {value}"
 msgstr ""
 
-#: blocker/ui/main_window.py:651
+#: blocker/ui/main_window.py:665
 #, python-brace-format
 msgid "{sb_dot} SB: {secure_boot_state} · {tpm_state}"
 msgstr ""
 
-#: blocker/ui/main_window.py:656
+#: blocker/ui/main_window.py:670
 #, python-brace-format
 msgid "Lockdown: {lockdown_state} · Boot: {boot_mode}"
 msgstr ""
 
-#: blocker/ui/main_window.py:665
+#: blocker/ui/main_window.py:679
 #, python-brace-format
 msgid "  History && Rollback ({prob_n}⚠)"
 msgstr ""
 
-#: blocker/ui/main_window.py:667
+#: blocker/ui/main_window.py:681
 msgid "  History && Rollback"
 msgstr ""
 
-#: blocker/ui/main_window.py:697
+#: blocker/ui/main_window.py:711
 #, python-brace-format
 msgid "{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · "
 msgstr ""
 
-#: blocker/ui/main_window.py:700
+#: blocker/ui/main_window.py:714
 #, python-brace-format
 msgid "{n_profiles} AppArmor profiles · "
 msgstr ""
 
-#: blocker/ui/main_window.py:702
+#: blocker/ui/main_window.py:716
 #, python-brace-format
 msgid "firewalld zone {default_zone} · "
 msgstr ""
 
-#: blocker/ui/main_window.py:704
+#: blocker/ui/main_window.py:718
 #, python-brace-format
 msgid "{n_rules} UFW rules · "
 msgstr ""
 
-#: blocker/ui/main_window.py:706
+#: blocker/ui/main_window.py:720
 #, python-brace-format
 msgid "{n_changes} DB history entries"
 msgstr ""
 
-#: blocker/ui/main_window.py:714
+#: blocker/ui/main_window.py:728
 #, python-brace-format
 msgid "⚡ {count} change to system files is staged. Review it and apply with your password."
 msgid_plural "⚡ {count} changes to system files are staged. Review them and apply with your password."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:723
+#: blocker/ui/main_window.py:737
 msgid "○ Policy: could not check"
 msgstr ""
 
-#: blocker/ui/main_window.py:724
+#: blocker/ui/main_window.py:738
 msgid "Working out the plan failed; see the log."
 msgstr ""
 
-#: blocker/ui/main_window.py:726
+#: blocker/ui/main_window.py:740
 msgid "● Policy: in sync"
 msgstr ""
 
-#: blocker/ui/main_window.py:727
+#: blocker/ui/main_window.py:741
 msgid "The system matches its policy files and Blocker's records."
 msgstr ""
 
-#: blocker/ui/main_window.py:730
+#: blocker/ui/main_window.py:744
 #, python-brace-format
 msgid "▲ Policy: {n} change · <a href=\"plan\">Review</a>"
 msgid_plural "▲ Policy: {n} changes · <a href=\"plan\">Review</a>"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:738
+#: blocker/ui/main_window.py:752
 #, python-brace-format
 msgid "Changes that bring the system in line with policy: {layers}"
 msgstr ""

@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.19.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.20.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -63,6 +63,18 @@ the app. Given an app ID, show its reasons and every port it listens on, with th
 port is usually for and whether the firewall lets other machines in. Add
 .B \-\-json
 for machine-readable output.
+.TP
+.B \-\-digest
+Read what is new in AppArmor's log (the journal, and auditd's
+.I /var/log/audit
+files where auditd runs and you may read them) into Blocker's summary,
+.IR ~/.local/share/blocker/apparmor_digest.json ,
+and say how much of the log it has covered without a gap. The optional background job runs this:
+.B blocker\-log\-digest.timer
+(hourly) and
+.B blocker\-log\-digest.path
+(when auditd rotates its log), systemd user units turned on from the AppArmor page or with
+.BR "systemctl \-\-user enable \-\-now blocker\-log\-digest.timer blocker\-log\-digest.path" .
 .TP
 .B \-\-coverage
 List apps whose launcher Blocker wraps that are running outside their sandbox, for example

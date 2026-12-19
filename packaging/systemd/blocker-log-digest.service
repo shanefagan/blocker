@@ -1,0 +1,9 @@
+[Unit]
+Description=Blocker: summarise AppArmor's log
+Documentation=man:blockerctl(1)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/blockerctl --digest
+Nice=19
+IOSchedulingClass=idle

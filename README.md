@@ -92,10 +92,14 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   Enforce only after a profile has run quietly in Complain for 7 days. It reads the journal and,
   where auditd runs, `/var/log/audit/audit.log`. That file is root-only by default; until your
   admin group may read it (one reviewed change on the AppArmor page), Blocker says it can't see
-  the log and never calls a profile ready to enforce. auditd keeps only the newest part of its
-  log, so Blocker notes what it has read and waits until it has seen the whole 7 days, counted
-  from when AppArmor was first seen applying the profile to the app, with use on 3 separate days.
-  Where auditd deletes log the check still needs, the AppArmor page offers to keep more of it.
+  the log and never calls a profile ready to enforce. The 7 days count from when AppArmor was
+  first seen applying the profile to the app, with use on 3 separate days.
+- Keeps its own small summary of AppArmor's log (per profile and day, 30 days, in
+  `~/.local/share/blocker/apparmor_digest.json`), read incrementally, so suggestions and the
+  Enforce check outlive auditd's rotation. **AppArmor Log…** on the AppArmor page turns on a
+  background summary (a systemd user timer and path unit that run `blockerctl --digest` when
+  auditd rotates its log and hourly, as you) and sets how much log auditd keeps, offering only
+  sizes that fit the disk. Blocker says when auditd deleted log before it was read.
 - For apps without a profile, suggests similar confined profiles to adapt, keeping the original
   copyright and licence header.
 - Checks every staged change with `apparmor_parser` before asking for your password.
@@ -166,6 +170,7 @@ blockerctl --plan [--diff] [--out FILE]    # changes that make the system match 
 blockerctl --apply [FILE] [--yes]          # apply the plan as one transaction, then verify it
 blockerctl --permissions APP_ID [--json]   # what an app can reach and which layer enforces each limit
 blockerctl --risk [APP_ID] [--json]        # apps rated low/medium/high with reasons; one app with its ports
+blockerctl --digest                        # read what's new in AppArmor's log into Blocker's summary
 blockerctl --coverage [--json]             # sandboxed apps running outside their sandbox (exit 3)
 blockerctl --cat-policy APP_ID             # an app's merged policy, with the file and line of each value
 blockerctl --check-policy                  # validate every policy file and preset

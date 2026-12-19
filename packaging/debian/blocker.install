@@ -2,3 +2,6 @@ packaging/blocker.desktop usr/share/applications
 packaging/com.performativenonsense.blocker.policy usr/share/polkit-1/actions
 packaging/apparmor/blocker etc/apparmor.d
 blocker/icons/blocker.svg usr/share/icons/hicolor/scalable/apps
+packaging/systemd/blocker-log-digest.service usr/lib/systemd/user
+packaging/systemd/blocker-log-digest.timer usr/lib/systemd/user
+packaging/systemd/blocker-log-digest.path usr/lib/systemd/user

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.19.0
+Version:        0.20.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -18,6 +18,7 @@ BuildRequires:  python3-pyside6
 BuildRequires:  python3-pyyaml
 BuildRequires:  python3-jeepney
 BuildRequires:  desktop-file-utils
+BuildRequires:  systemd-rpm-macros
 
 Requires:       python3dist(pyside6)
 Requires:       python3dist(pyyaml)
@@ -60,6 +61,8 @@ install -Dpm0644 packaging/man/blocker.1 %{buildroot}%{_mandir}/man1/blocker.1
 install -Dpm0644 packaging/man/blocker-bwrap-exec.1 %{buildroot}%{_mandir}/man1/blocker-bwrap-exec.1
 install -Dpm0644 packaging/man/blockerctl.1 %{buildroot}%{_mandir}/man1/blockerctl.1
 install -Dpm0644 packaging/man/blocker-mcp.1 %{buildroot}%{_mandir}/man1/blocker-mcp.1
+install -Dpm0644 -t %{buildroot}%{_userunitdir} packaging/systemd/blocker-log-digest.service \
+    packaging/systemd/blocker-log-digest.timer packaging/systemd/blocker-log-digest.path
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/blocker.desktop
@@ -95,8 +98,14 @@ fi
 %{_mandir}/man1/blocker-bwrap-exec.1*
 %{_mandir}/man1/blockerctl.1*
 %{_mandir}/man1/blocker-mcp.1*
+%{_userunitdir}/blocker-log-digest.service
+%{_userunitdir}/blocker-log-digest.timer
+%{_userunitdir}/blocker-log-digest.path
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.20.0-1
+- New release.
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.19.0-1
 - New release.
 

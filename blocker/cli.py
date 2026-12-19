@@ -46,6 +46,11 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
         "--status", action="store_true", help="summarise layers, policy, plan, coverage and health (exit 2/3)"
     )
     act.add_argument(
+        "--digest",
+        action="store_true",
+        help="read what's new in AppArmor's log into Blocker's summary (run by the background job)",
+    )
+    act.add_argument(
         "--risk",
         nargs="?",
         const="",
@@ -97,6 +102,7 @@ def wants_cli(ns: argparse.Namespace) -> bool:
             ns.lint_bwrap,
             ns.probe,
             ns.risk is not None,
+            ns.digest,
             ns.coverage,
             ns.permissions,
             ns.cat_policy,
@@ -553,6 +559,30 @@ def _status(*, as_json: bool) -> int:
     return exit_code(report)
 
 
+def _digest() -> int:
+    """Update Blocker's summary of AppArmor's log and say what it covers."""
+    from blocker.backends import audit_log, log_digest
+
+    state = audit_log.audit_log_state()
+    digest = log_digest.update(force=True)
+    now = time.time()
+    since = digest.watched_since(now)
+    days = sum(1 for d in digest.days.values() if d)
+    if state.blind:
+        print("auditd keeps AppArmor's log root-only; Blocker can't read it (see the AppArmor page)")
+    elif since is None:
+        print("No AppArmor log read yet")
+    else:
+        hours = (now - since) / 3600
+        span = f"{hours:.0f} hours" if hours < 48 else f"{hours / 24:.1f} days"
+        print(f"AppArmor log summarised without a gap for the last {span} ({days} days with messages kept)")
+    loss = digest.recent_loss(now - 7 * 86400)
+    if loss is not None:
+        start, end = (time.strftime("%Y-%m-%d %H:%M", time.localtime(x)) for x in loss)
+        print(f"auditd deleted log from {start} to {end} before Blocker read it")
+    return 0
+
+
 def _risk(app_id: str, *, as_json: bool) -> int:
     """Every app's risk level and reasons, highest first; or one app with its incoming ports."""
     from blocker.backends.inbound import load_firewall_view
@@ -628,6 +658,8 @@ def run(ns: argparse.Namespace) -> int:
         return _status(as_json=ns.json)
     if ns.risk is not None:
         return _risk(ns.risk, as_json=ns.json)
+    if ns.digest:
+        return _digest()
     if ns.plan:
         return _plan(as_json=ns.json, diff=ns.diff, out=ns.out)
     if ns.apply is not None:

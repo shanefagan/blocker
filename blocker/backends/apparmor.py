@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from blocker.models import (
@@ -199,18 +200,22 @@ def is_apparmor_d_installed() -> bool:
     return False
 
 
-def is_apparmor_d_in_repos() -> bool:
-    if not shutil.which("pacman"):
-        return False
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        res = subprocess.run(
-            ["pacman", "-Si", "apparmor.d"],
-            capture_output=True,
-            timeout=4,
-            check=False,
-        )
-        return res.returncode == 0
-    return False
+_in_repos: tuple[float, bool] | None = None
+
+
+def is_apparmor_d_in_repos(max_age: float = 3600.0) -> bool:
+    """Whether a pacman repository offers apparmor.d (asked at most hourly: `pacman -Si` starts
+    GPGME and probes the network, which Blocker's own profile refuses and logs)."""
+    global _in_repos
+    if _in_repos is not None and time.monotonic() - _in_repos[0] < max_age:
+        return _in_repos[1]
+    found = False
+    if shutil.which("pacman"):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            res = subprocess.run(["pacman", "-Si", "apparmor.d"], capture_output=True, timeout=4, check=False)
+            found = res.returncode == 0
+    _in_repos = (time.monotonic(), found)
+    return found
 
 
 def is_apparmor_lsm_enabled() -> bool:

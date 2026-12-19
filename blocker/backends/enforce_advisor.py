@@ -15,14 +15,9 @@ from blocker.i18n import count
 from blocker.models import AppArmorMode, AppArmorProfile
 
 PROFILE_SEEN_PATH = Path.home() / ".local" / "share" / "blocker" / "profile_seen.json"
-# What Blocker has seen of AppArmor's log: when it watched, and each profile's last complaint.
-# auditd rotates its log by size (on a busy desktop about a day's worth), so a 7-day quiet
-# check only holds if Blocker read the log often enough to see every part of those 7 days.
-LEDGER_PATH = Path.home() / ".local" / "share" / "blocker" / "complaint_ledger.json"
 MIN_USE_DAYS = 3  # separate days Blocker must see an app in use under its profile before Enforce
 DAYS_KEY = "@confined_days"  # in PROFILE_SEEN_PATH: {profile: [YYYY-MM-DD, ...]} seen applied by the kernel
-LEDGER_GAP = 3600.0  # reads this far apart still count as watching continuously
-LEDGER_KEEP_DAYS = 30
+LEDGER_GAP = 3600.0  # the summary's watched stretch may end this long before now
 
 _AA_ALLOWED_RE = re.compile(
     r"^(\d+(?:\.\d+)?)\s+.*apparmor=\"ALLOWED\""
@@ -163,62 +158,12 @@ def parse_allowed_journal_lines(lines: list[str]) -> dict[str, ProfileComplaintS
     return by_prof
 
 
-def _load_ledger(path: Path) -> dict:
-    with contextlib.suppress(OSError, ValueError):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {"watched": list(data.get("watched", [])), "last": dict(data.get("last", {}))}
-    return {"watched": [], "last": {}}
-
-
-def update_ledger(
-    activity: dict[str, ProfileComplaintStats], covered_from: float, now: float, path: Path | None = None
-) -> tuple[float, dict[str, list]]:
-    """Record this read of the log; returns (watched without a gap since, {profile: [last ts, sample]})."""
-    path = path or LEDGER_PATH
-    ledger = _load_ledger(path)
-    spans = sorted([*ledger["watched"], [covered_from, now]])
-    merged: list[list[float]] = []
-    for start, end in spans:
-        if merged and start <= merged[-1][1] + LEDGER_GAP:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-    keep_after = now - LEDGER_KEEP_DAYS * 86400
-    ledger["watched"] = [s for s in merged if s[1] >= keep_after]
-    for prof, st in activity.items():
-        old = ledger["last"].get(prof)
-        if not old or st.last_complaint_ts > old[0]:
-            ledger["last"][prof] = [st.last_complaint_ts, st.samples[-1] if st.samples else ""]
-    ledger["last"] = {k: v for k, v in ledger["last"].items() if v[0] >= keep_after}
-    with contextlib.suppress(OSError):
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(ledger, fh)
-        tmp.replace(path)
-    current = ledger["watched"][-1] if ledger["watched"] else [now, now]
-    watched_since = current[0] if current[1] >= now - LEDGER_GAP else now
-    return watched_since, ledger["last"]
-
-
 def scan_complain_activity(window_days: int = 7) -> ComplaintActivity:
-    """AppArmor ALLOWED events over the last `window_days` days, from the journal and auditd's log,
-    plus complaints Blocker noted earlier that auditd has since rotated away."""
-    from blocker.backends.audit_log import apparmor_log_lines, log_coverage
+    """AppArmor ALLOWED events over the last `window_days` days, from Blocker's summary of the log
+    (updated first with whatever is new in the journal and auditd's files)."""
+    from blocker.backends import log_digest
 
-    now = time.time()
-    found = parse_allowed_journal_lines(apparmor_log_lines(window_days, ("ALLOWED",)))
-    watched_since, last = update_ledger(found, log_coverage(window_days, ("ALLOWED",)), now)
-    out = ComplaintActivity(found)
-    out.watched_since = watched_since
-    cutoff = now - window_days * 86400
-    for prof, (ts, sample) in last.items():
-        if prof not in out and ts >= cutoff:
-            note = f"{sample} (noted earlier; auditd has since rotated it out of its log)".strip()
-            out[prof] = ProfileComplaintStats(profile=prof, complaint_count=1, last_complaint_ts=ts, samples=[note])
-    return out
+    return log_digest.complaint_activity(log_digest.update(), window_days)
 
 
 def _span(seconds: float) -> str:

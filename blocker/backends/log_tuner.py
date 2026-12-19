@@ -81,7 +81,7 @@ def _normalize_apparmor_path(raw_path: str, fsuid: str = "", ouid: str = "") -> 
 
     if home and home != "/" and (p == home or p.startswith(f"{home}/")):
         prefix, rest = "@{HOME}", p[len(home) :] or "/"
-        is_owner = True
+        is_owner = not (fsuid and ouid and fsuid != ouid)
     elif p.startswith(f"/run/user/{uid}/"):
         prefix, rest = "@{run}/user/@{uid}/", p[len(f"/run/user/{uid}/") :]
         is_owner = True
@@ -207,7 +207,8 @@ def parse_apparmor_log_suggestions(lines: list[str]) -> dict[str, list[AppArmorL
 
 
 def scan_apparmor_log_suggestions(window_days: int = 7) -> dict[str, list[AppArmorLogSuggestion]]:
-    """Recent AppArmor DENIED/ALLOWED events (journal and auditd's log) turned into rule suggestions."""
-    from blocker.backends.audit_log import apparmor_log_lines
+    """Rule suggestions from recent AppArmor DENIED/ALLOWED events, kept in Blocker's summary of
+    the log so they outlive auditd's rotation."""
+    from blocker.backends import log_digest
 
-    return parse_apparmor_log_suggestions(apparmor_log_lines(window_days))
+    return log_digest.suggestions(log_digest.update(), window_days)

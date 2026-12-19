@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,13 +25,14 @@ from PySide6.QtWidgets import (
 )
 
 from blocker import APP_NAME, __version__
+from blocker.backends import log_digest
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
     is_apparmor_service_active,
     load_all_profiles,
     scan_running_processes,
 )
-from blocker.backends.audit_log import AuditLogState, audit_log_state, log_coverage
+from blocker.backends.audit_log import audit_log_state
 from blocker.backends.bwrap import is_bwrap_available
 from blocker.backends.coverage import apply_coverage
 from blocker.backends.desktop_apps import discover_desktop_apps
@@ -60,6 +62,7 @@ from blocker.plan import LAYER_LABELS, Plan, build_plan
 from blocker.ui import theme
 from blocker.ui.app_page import ApplicationsPage
 from blocker.ui.apparmor_page import AppArmorPage
+from blocker.ui.audit_log_dialog import LogInfo, free_space_mb
 from blocker.ui.diff_dialog import ReviewChangesDialog
 from blocker.ui.history_page import HistoryPage
 from blocker.ui.posture_page import SystemPosturePage
@@ -86,9 +89,22 @@ class _SystemStateSnapshot:
     aa_d_in_repo: bool
     firewall_backend: str
     firewalld_state: FirewalldState | None = None
-    audit_state: AuditLogState | None = None
-    audit_covered_since: float | None = None
+    log_info: LogInfo | None = None
     plan: Plan | None = None  # None: the plan could not be worked out
+
+
+def _log_info() -> LogInfo:
+    """AppArmor log facts for the AppArmor page (systemctl and file reads: worker thread only)."""
+    now = time.time()
+    digest = log_digest.update()  # cached: the complain scan just read the log
+    return LogInfo(
+        state=audit_log_state(),
+        watched_since=digest.watched_since(now),
+        loss=digest.recent_loss(now - 7 * 86400),
+        background=log_digest.background_enabled(),
+        growth_mb_day=log_digest.growth_per_day(),
+        free_mb=free_space_mb(),
+    )
 
 
 class _StateRefreshWorker(QThread):
@@ -134,8 +150,7 @@ class _StateRefreshWorker(QThread):
         aa_d_in_repo = is_apparmor_d_in_repos() if mac.apparmor else False
         firewall_backend = detect_firewall_backend()
         firewalld_state = load_firewalld_state() if firewall_backend == "firewalld" else None
-        audit_state = audit_log_state() if mac.apparmor else None
-        audit_covered = log_coverage(7, ("ALLOWED",)) if audit_state is not None and audit_state.running else None
+        log_info = _log_info() if mac.apparmor else None
         try:
             view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state)
             plan = build_plan(apps, {p.filename: p for p in profiles}, bwrap_ok=bwrap_ok, firewall=view)
@@ -162,8 +177,7 @@ class _StateRefreshWorker(QThread):
                 aa_d_in_repo=aa_d_in_repo,
                 firewall_backend=firewall_backend,
                 firewalld_state=firewalld_state,
-                audit_state=audit_state,
-                audit_covered_since=audit_covered,
+                log_info=log_info,
                 plan=plan,
             )
         )
@@ -677,8 +691,8 @@ class MainWindow(QMainWindow):
             log_suggestions=snap.log_suggestions,
         )
         self.radar_page.set_data(apps, profiles)
-        if snap.audit_state is not None:
-            self.apparmor_page.set_audit_state(snap.audit_state, snap.audit_covered_since)
+        if snap.log_info is not None:
+            self.apparmor_page.set_log_info(snap.log_info)
         self.apparmor_page.set_profiles(
             profiles,
             complain_activity=snap.complain_activity,

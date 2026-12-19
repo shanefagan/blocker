@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from blocker.backends import audit_log, enforce_advisor, log_tuner, polkit
+from blocker.backends import audit_log, enforce_advisor, polkit
 from blocker.helper import privileged_apply as pa
 from blocker.models import AppArmorProfile
 
@@ -28,66 +28,13 @@ def _avc(ts: float, serial: int, verdict: str, profile: str, name: str, enriched
 def audit_dir(tmp_path, monkeypatch):
     d = tmp_path / "var-log-audit"  # the path conftest points audit_log.AUDIT_DIR at
     d.mkdir()
-    monkeypatch.setattr(audit_log, "_journal_lines", lambda kinds, days: [])
     monkeypatch.setattr(audit_log, "auditd_running", lambda: True)
     return d
 
 
-def test_audit_lines_become_journal_shaped_and_respect_the_window(audit_dir):
-    (audit_dir / "audit.log").write_text(
-        "\n".join(
-            [
-                'type=SYSCALL msg=audit(1.0:1): arch=c000003e syscall=59 success=yes comm="ls"',
-                _avc(NOW - 10 * 86400, 2, "ALLOWED", "ghostty", "/usr/bin/old"),
-                _avc(NOW - 60, 3, "ALLOWED", "ghostty", "/usr/bin/arch-update"),
-                _avc(NOW - 30, 4, "DENIED", "brave", "/etc/shadow", enriched=False),
-            ]
-        )
-        + "\n"
-    )
-    lines = audit_log.apparmor_log_lines(7)
-    assert len(lines) == 2 and lines[0].split()[1] == "audit:" and "\x1d" not in lines[0]
-    assert float(lines[0].split()[0]) == pytest.approx(NOW - 60, abs=0.01)
-    assert audit_log.apparmor_log_lines(7, ("ALLOWED",)) != lines  # cached per kinds
-
-
-def test_rotated_logs_are_read_newest_first_and_old_files_skipped(audit_dir):
-    (audit_dir / "audit.log").write_text(_avc(NOW - 5, 30, "ALLOWED", "ghostty", "/usr/bin/a") + "\n")
-    (audit_dir / "audit.log.1").write_text(_avc(NOW - 3600, 20, "ALLOWED", "ghostty", "/usr/bin/b") + "\n")
-    old = audit_dir / "audit.log.2"
-    old.write_text(_avc(NOW - 3700, 10, "ALLOWED", "ghostty", "/usr/bin/c") + "\n")
-    stale = NOW - 30 * 86400
-    os.utime(old, (stale, stale))  # whole file older than the window: never opened
-    lines = audit_log.apparmor_log_lines(7, ("ALLOWED",))
-    assert [line.split('name="')[1].split('"')[0] for line in lines] == ["/usr/bin/b", "/usr/bin/a"]
-
-
-def test_events_in_both_journal_and_audit_log_count_once(audit_dir, monkeypatch):
-    (audit_dir / "audit.log").write_text(_avc(NOW - 60, 7, "ALLOWED", "ghostty", "/usr/bin/x") + "\n")
-    journal = (
-        f'{NOW - 60:.6f} host kernel: audit: type=1400 audit({NOW - 60:.3f}:7): apparmor="ALLOWED" profile="ghostty"'
-    )
-    monkeypatch.setattr(audit_log, "_journal_lines", lambda kinds, days: [journal])
-    assert audit_log.apparmor_log_lines(7, ("ALLOWED",)) == [journal]
-
-
-def test_complain_scan_and_suggestions_read_the_audit_log(audit_dir):
-    (audit_dir / "audit.log").write_text(
-        _avc(NOW - 60, 1, "ALLOWED", "ghostty", "/usr/bin/arch-update")
-        + "\n"
-        + _avc(NOW - 50, 2, "ALLOWED", "ghostty", "/usr/bin/arch-update")
-        + "\n"
-    )
-    stats = enforce_advisor.scan_complain_activity(7)
-    assert stats["ghostty"].complaint_count == 2
-    suggestions = log_tuner.scan_apparmor_log_suggestions(7)
-    assert any("/usr/bin/arch-update" in s.suggested_rule for s in suggestions["ghostty"])
-
-
 def test_state_needs_a_running_auditd_and_a_readable_log(audit_dir, monkeypatch):
-    assert audit_log.audit_log_state() == audit_log.AuditLogState(running=True, readable=False)
+    assert audit_log.audit_log_state() == audit_log.AuditLogState(running=True, readable=False, files=0)
     assert audit_log.audit_log_state().blind
-    assert audit_log.log_coverage(7) == pytest.approx(time.time(), abs=5)  # blind: nothing watched
     (audit_dir / "audit.log").write_text("")
     audit_log.AUDITD_CONF.write_text("log_file = /var/log/audit/audit.log\nlog_group = wheel\n")
     audit_log._cache.clear()
@@ -199,48 +146,6 @@ def test_auditd_is_found_by_pid_file_or_process(tmp_path):
     assert not audit_log.find_auditd((tmp_path / "missing.pid",), proc)
 
 
-def test_coverage_is_how_far_back_the_rotated_logs_reach(audit_dir):
-    (audit_dir / "audit.log").write_text(
-        "type=DAEMON_START msg=audit(%.3f:1): op=start\n" % (NOW - 5 * 3600)
-        + _avc(NOW - 60, 2, "ALLOWED", "ghostty", "/usr/bin/x")
-        + "\n"
-    )
-    assert audit_log.log_coverage(7) == pytest.approx(NOW - 5 * 3600, abs=0.01)
-    audit_log._cache.clear()
-    (audit_dir / "audit.log.1").write_text("type=DAEMON_START msg=audit(%.3f:0): op=start\n" % (NOW - 9 * 86400))
-    assert audit_log.log_coverage(7) == pytest.approx(NOW - 7 * 86400, abs=5)
-
-
-def test_ledger_joins_reads_and_keeps_rotated_complaints(tmp_path):
-    ledger = tmp_path / "ledger.json"
-    day = 86400.0
-    t0 = NOW - 8 * day
-    quiet: dict = {}
-    # Daily reads, each reaching back past the one before: continuous coverage
-    for i in range(8):
-        now = t0 + i * day
-        since, _ = enforce_advisor.update_ledger(quiet, now - 1.02 * day, now, ledger)
-    assert since == pytest.approx(t0 - 1.02 * day)
-    # A two-day gap breaks it
-    since, _ = enforce_advisor.update_ledger(quiet, NOW + 2 * day - 0.5 * day, NOW + 2 * day, ledger)
-    assert since == pytest.approx(NOW + 1.5 * day)
-
-    stats = {
-        "ghostty": enforce_advisor.ProfileComplaintStats("ghostty", 3, NOW - day, ["exec -> /usr/bin/arch-update"])
-    }
-    _, last = enforce_advisor.update_ledger(stats, NOW - 0.5 * day, NOW, ledger)
-    assert last["ghostty"][0] == NOW - day and "arch-update" in last["ghostty"][1]
-
-
-def test_scan_remembers_complaints_auditd_rotated_away(audit_dir):
-    (audit_dir / "audit.log").write_text(_avc(NOW - 60, 1, "ALLOWED", "ghostty", "/usr/bin/arch-update") + "\n")
-    assert enforce_advisor.scan_complain_activity(7)["ghostty"].complaint_count == 1
-    (audit_dir / "audit.log").write_text(_avc(NOW - 30, 2, "ALLOWED", "brave", "/etc/os-release") + "\n")
-    audit_log._cache.clear()
-    act = enforce_advisor.scan_complain_activity(7)
-    assert "rotated" in act["ghostty"].samples[0] and act["brave"].complaint_count == 1
-
-
 def test_short_watch_is_not_a_quiet_week(tmp_path):
     prof = AppArmorProfile(
         filename="ghostty",
@@ -286,41 +191,16 @@ def test_helper_sets_retention_and_validates_it(fake_audit):
             pa.validate_action({"kind": "audit_retention", "argv": bad})
 
 
-def test_retention_action_review_and_need(audit_dir):
+def test_retention_action_review_and_state(audit_dir):
     act = audit_log.retention_action(64, 10, previous=(8, 5))
     shown = polkit.format_actions_diff([act])
     assert "max_log_file = 64" in shown and "num_logs = 10" in shown
     assert any("640 MB" in w for w in polkit.collect_batch_warnings([act]))
-
-    busy = audit_log.AuditLogState(running=True, readable=True, max_log_file=8, num_logs=5, files=5)
-    assert audit_log.needs_more_retention(busy, NOW - 5 * 3600)
-    assert not audit_log.needs_more_retention(busy, NOW - 8 * 86400)  # the log reaches back far enough
-    fresh = audit_log.AuditLogState(running=True, readable=True, max_log_file=8, num_logs=5, files=2)
-    assert not audit_log.needs_more_retention(fresh, NOW - 5 * 3600)  # nothing deleted yet
-    pending = audit_log.AuditLogState(running=True, readable=True, max_log_file=64, num_logs=10, files=5)
-    assert not audit_log.needs_more_retention(pending, NOW - 5 * 3600)  # bigger setting waits for a boot
-
     (audit_dir / "audit.log").write_text("")
     audit_log.AUDITD_CONF.write_text("max_log_file = 16\nnum_logs = 7\n")
     audit_log._cache.clear()
     state = audit_log.audit_log_state()
     assert (state.max_log_file, state.num_logs, state.files, state.log_group) == (16, 7, 1, "root")
-
-
-def test_rotated_files_are_parsed_once_and_follow_renames(audit_dir, monkeypatch):
-    (audit_dir / "audit.log.1").write_text(_avc(NOW - 7200, 1, "ALLOWED", "ghostty", "/usr/bin/a") + "\n")
-    (audit_dir / "audit.log").write_text(_avc(NOW - 60, 2, "ALLOWED", "ghostty", "/usr/bin/b") + "\n")
-    assert len(audit_log.apparmor_log_lines(7, ("ALLOWED",))) == 2
-    calls = []
-    real = audit_log.parse_audit_lines
-    monkeypatch.setattr(audit_log, "parse_audit_lines", lambda *a: calls.append(a) or real(*a))
-    # auditd rotates: .1 -> .2, current -> .1, a new current file appears
-    (audit_dir / "audit.log.1").rename(audit_dir / "audit.log.2")
-    (audit_dir / "audit.log").rename(audit_dir / "audit.log.1")
-    (audit_dir / "audit.log").write_text(_avc(NOW - 5, 3, "ALLOWED", "ghostty", "/usr/bin/c") + "\n")
-    audit_log._cache.clear()
-    assert len(audit_log.apparmor_log_lines(7, ("ALLOWED",))) == 3
-    assert len(calls) == 1  # only the new file was read
 
 
 def test_history_can_undo_retention_and_log_group():
@@ -335,33 +215,3 @@ def test_history_can_undo_retention_and_log_group():
     db = HistoryDB()
     rec = db.get_change(db.record_privileged_batch(paired))
     assert rec.layer == "auditd"
-
-
-def test_apparmor_page_offers_the_right_fix(monkeypatch):
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-
-    from blocker.ui import apparmor_page
-
-    app = QApplication.instance() or QApplication([])
-    page = apparmor_page.AppArmorPage(polkit.ChangeQueue())
-    monkeypatch.setattr(apparmor_page, "admin_group", lambda: "wheel")
-    page.editor.reviewRequested.connect(lambda: None)
-
-    page.set_audit_state(audit_log.AuditLogState(running=True, readable=False))
-    assert not page.audit_banner.isHidden() and "Let wheel Read It" in page.audit_fix_btn.text()
-    page.audit_fix_btn.click()
-    assert [a.kind for a in page.queue.actions] == ["audit_log_group"]
-    page.queue.clear()
-
-    busy = audit_log.AuditLogState(running=True, readable=True, log_group="wheel", files=5)
-    page.set_audit_state(busy, NOW - 5 * 3600)
-    assert not page.audit_banner.isHidden() and "Keep 10 × 64 MB" in page.audit_fix_btn.text()
-    assert "5 hours" in page.audit_banner.label.text()
-    page.audit_fix_btn.click()
-    (act,) = page.queue.actions
-    assert act.kind == "audit_retention" and act.argv == ["64", "10"] and act.old_content == "8 5"
-
-    page.set_audit_state(busy, NOW - 8 * 86400)
-    assert page.audit_banner.isHidden()
-    _ = app

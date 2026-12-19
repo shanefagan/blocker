@@ -68,6 +68,9 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /etc/passwd r,
   /etc/group r,
   /etc/nsswitch.conf r,
+  # glibc's systemd NSS module asks systemd-userdb over local sockets (not the network)
+  /run/systemd/userdb/ r,
+  /run/systemd/userdb/io.systemd.* rw,
   # pacman -Q / -Qo (package: conditions, the apparmor.d check) read pacman's configuration
   /etc/pacman.conf r,
   /etc/pacman.d/{,**} r,
@@ -162,6 +165,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/aa-enabled ix,
   /usr/bin/aa-install r,
   /usr/bin/pacman ix,
+  # pacman starts GPGME for signature checks a local lookup never needs: refuse it quietly
+  deny /usr/bin/gpgconf x,
   /usr/bin/systemctl ix,
   /usr/bin/journalctl ix,
   /usr/bin/ss ix,
@@ -179,6 +184,10 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /var/log/audit/{,**} r,
   /etc/audit/auditd.conf r,
   @{run}/auditd.pid r,
+  @{run}/audit/auditd.pid r,
+  # The optional background summary: systemctl --user is-enabled / enable / disable its units
+  /usr/lib/systemd/user/{,**} r,
+  owner @{HOME}/.config/systemd/user/{,**} r,
 
   # Privilege elevation (Polkit) and launching user apps inside Bubblewrap sandboxes.
   # The sandbox runner keeps Blocker's profile; bwrap and pasta leave it because the apps they

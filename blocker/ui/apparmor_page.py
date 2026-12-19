@@ -18,21 +18,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker.backends.audit_log import (
-    RECOMMENDED_RETENTION,
-    AuditLogState,
-    admin_group,
-    log_group_action,
-    needs_more_retention,
-    retention_action,
-)
+from blocker import settings
+from blocker.backends import log_digest
+from blocker.backends.audit_log import AuditLogState, admin_group, log_group_action
 from blocker.backends.enforce_advisor import ProfileComplaintStats, assess_promotion, scan_complain_activity
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
 from blocker.i18n import tr
 from blocker.models import AppArmorMode, AppArmorProfile, ProfileOrigin
 from blocker.ui.apparmor_editor import AppArmorProfileEditor
-from blocker.ui.widgets import BannerBox
+from blocker.ui.audit_log_dialog import AuditLogDialog, LogInfo
+from blocker.ui.widgets import BannerBox, run_off_gui_thread
 
 
 class AppArmorPage(QWidget):
@@ -51,12 +47,18 @@ class AppArmorPage(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
 
         # auditd keeps AppArmor's log root-only: say so, and offer to let the admin group read it
-        self._audit_state = AuditLogState(running=False, readable=False)
-        self._audit_fix = ""  # "group" (let the admin group read it) | "retention" (keep more of it)
+        self._log_info = LogInfo(state=AuditLogState(running=False, readable=False))
+        self._audit_fix = ""  # "group" (let the admin group read it) | "background" (summarise it)
         self.audit_banner = BannerBox("", "amber", self)
         self.audit_fix_btn = QPushButton(self.audit_banner)
-        self.audit_fix_btn.clicked.connect(self._stage_audit_fix)
+        self.audit_fix_btn.clicked.connect(self._audit_banner_fix)
         self.audit_banner.add_action_widget(self.audit_fix_btn)
+        self.audit_settings_btn = QPushButton(tr("Log Settings…"), self.audit_banner)
+        self.audit_settings_btn.clicked.connect(self.open_log_settings)
+        self.audit_banner.add_action_widget(self.audit_settings_btn)
+        self.audit_dismiss_btn = QPushButton(tr("Not Now"), self.audit_banner)
+        self.audit_dismiss_btn.clicked.connect(self._dismiss_loss)
+        self.audit_banner.add_action_widget(self.audit_dismiss_btn)
         self.audit_banner.setVisible(False)
         layout.addWidget(self.audit_banner)
 
@@ -93,10 +95,16 @@ class AppArmorPage(QWidget):
 
         self.count_lbl = QLabel(tr("0 profiles"))
         sb_layout.addWidget(self.count_lbl)
+        self.log_settings_btn = QPushButton(tr("AppArmor Log…"))
+        self.log_settings_btn.setToolTip(
+            tr("Where AppArmor reports, Blocker's summary of it, and how much auditd keeps")
+        )
+        self.log_settings_btn.clicked.connect(self.open_log_settings)
 
         self.list_widget = QListWidget()
         self.list_widget.currentRowChanged.connect(self._on_row_changed)
         sb_layout.addWidget(self.list_widget, stretch=1)
+        sb_layout.addWidget(self.log_settings_btn)
 
         # Right editor
         self.editor = AppArmorProfileEditor(queue=self.queue, parent=splitter)
@@ -132,11 +140,12 @@ class AppArmorPage(QWidget):
         self.editor.set_log_suggestions(self._log_suggestions)
         self._apply_filter(restore_filename=prev_file)
 
-    def set_audit_state(self, state: AuditLogState, covered_since: float | None = None) -> None:
-        """Show the banner while Blocker can't read AppArmor's log, or auditd deletes log it needs."""
-        self._audit_state = state
-        group = admin_group()
+    def set_log_info(self, info: LogInfo) -> None:
+        """Banner while Blocker can't read AppArmor's log, or auditd deleted log before Blocker read it."""
+        self._log_info = info
+        state, group = info.state, admin_group()
         self._audit_fix = ""
+        self.audit_dismiss_btn.setVisible(False)
         if state.blind:
             text = tr(
                 "AppArmor's log is kept by auditd in /var/log/audit, which only root can read, so Blocker can't "
@@ -150,41 +159,55 @@ class AppArmorPage(QWidget):
             if group is not None:
                 self._audit_fix = "group"
                 self.audit_fix_btn.setText(tr("Let {group} Read It…").format(group=group))
-                self.audit_fix_btn.setToolTip(
-                    tr("Sets log_group = {group} in /etc/audit/auditd.conf; you review the change first").format(
-                        group=group
-                    )
-                )
-        elif covered_since is not None and needs_more_retention(state, covered_since):
-            hours = max(1, round((time.time() - covered_since) / 3600))
-            size, count = RECOMMENDED_RETENTION
+        elif info.loss is not None and info.loss[1] > float(settings.get("log_loss_dismissed", 0)):
+            start, end = (time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) for t in info.loss)
             text = tr(
-                "auditd keeps {num} files of {size} MB, only the last {hours} hours of AppArmor's log here, and "
-                "deletes the rest. Blocker's Enforce check wants 7 days, so it only counts what it reads before "
-                "auditd deletes it."
-            ).format(num=state.num_logs, size=state.max_log_file, hours=hours)
-            self._audit_fix = "retention"
-            self.audit_fix_btn.setText(tr("Keep {count} × {size} MB…").format(count=count, size=size))
-            self.audit_fix_btn.setToolTip(
-                tr("Sets max_log_file and num_logs in /etc/audit/auditd.conf, from auditd's next start")
-            )
-        if not self._audit_fix and not state.blind:
+                "auditd deleted AppArmor's log from {start} to {end} before Blocker read it, so the Enforce check "
+                "only counts from {end}."
+            ).format(start=start, end=end)
+            if not info.background:
+                text += " " + tr("Blocker can summarise the log in the background, whenever auditd rotates it.")
+                self._audit_fix = "background"
+                self.audit_fix_btn.setText(tr("Summarise in Background"))
+            else:
+                text += " " + tr(
+                    "A system update can do this even with the background summary; keeping more log helps."
+                )
+            self.audit_dismiss_btn.setVisible(True)
+        else:
             self.audit_banner.setVisible(False)
             return
         self.audit_banner.set_text(text)
         self.audit_fix_btn.setVisible(bool(self._audit_fix))
         self.audit_banner.setVisible(True)
 
-    def _stage_audit_fix(self) -> None:
-        state = self._audit_state
+    def _audit_banner_fix(self) -> None:
+        info = self._log_info
         if self._audit_fix == "group" and (group := admin_group()) is not None:
-            self.queue.stage(log_group_action(group, previous=state.log_group))
-        elif self._audit_fix == "retention":
-            previous = (state.max_log_file, state.num_logs)
-            self.queue.stage(retention_action(*RECOMMENDED_RETENTION, previous=previous))
-        else:
-            return
-        self.editor.reviewRequested.emit()
+            self.queue.stage(log_group_action(group, previous=info.state.log_group))
+            self.editor.reviewRequested.emit()
+        elif self._audit_fix == "background":
+            self.audit_fix_btn.setEnabled(False)
+            try:
+                ok, msg = run_off_gui_thread(log_digest.set_background, True)
+            finally:
+                self.audit_fix_btn.setEnabled(True)
+            if ok:
+                info.background = True
+                self.set_log_info(info)
+            else:
+                self.audit_banner.set_text(tr("systemd said: {msg}").format(msg=msg))
+
+    def _dismiss_loss(self) -> None:
+        if self._log_info.loss is not None:
+            settings.put("log_loss_dismissed", self._log_info.loss[1])
+        self.audit_banner.setVisible(False)
+
+    def open_log_settings(self) -> None:
+        dlg = AuditLogDialog(self.queue, self._log_info, self)
+        dlg.reviewRequested.connect(self.editor.reviewRequested.emit)
+        dlg.exec()
+        self.set_log_info(self._log_info)
 
     def select_profile_by_filename(self, filename: str) -> None:
         # Ensure filter allows finding it

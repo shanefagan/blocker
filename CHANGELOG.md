@@ -4,6 +4,17 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-19
+
+### Added
+- **Blocker's own summary of AppArmor's log.** Per profile and day, for 30 days: complaints, denials, a few samples and the rule it would suggest, in `~/.local/share/blocker/apparmor_digest.json` (about 200 KB). It reads only what's new (auditd's files by inode and offset, so rotation never makes it start over; the journal by cursor). Log suggestions and the 7-day Enforce check work from it, so they outlive auditd deleting its oldest file; before, a denial could vanish before you looked at it. Blocker also records when auditd deleted log it hadn't read yet, and the Enforce check counts only from after that.
+- **Background summary (off by default).** `blockerctl --digest`, run by systemd user units shipped in the packages: `blocker-log-digest.path` when auditd rotates its log, and `blocker-log-digest.timer` hourly. It runs as you, without root. Turn it on from the AppArmor page.
+- **AppArmor Log settings.** A dialog on the AppArmor page: where AppArmor reports, what Blocker's summary covers, the background summary, and how much log auditd keeps. Sizes run from auditd's default (5 × 8 MB) to 10 × 128 MB, each with how long it lasts at your log's growth rate; sizes above a tenth of the free disk space are greyed out. The banner now appears only when auditd deleted log before Blocker read it (or Blocker can't read the log at all), offers the background summary first, and has Not Now. It no longer pushes a bigger log.
+
+### Fixed
+- Suggested rules for files in your home that you don't own (such as a root-made build folder) were `owner` rules that could never match.
+- More of Blocker's own profile: glibc's user lookups through systemd-userdb are allowed, pacman's GPGME start-up is refused quietly, and the apparmor.d repository check runs at most hourly, since pacman's network probe is (rightly) refused and logged.
+
 ## [0.19.0] - 2026-12-19
 
 ### Added

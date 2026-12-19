@@ -1,0 +1,11 @@
+[Unit]
+Description=Blocker: summarise AppArmor's log when auditd rotates it
+Documentation=man:blockerctl(1)
+
+[Path]
+# auditd renames audit.log to audit.log.1 when it rotates; read the finished file before it ages out
+PathChanged=/var/log/audit/audit.log.1
+Unit=blocker-log-digest.service
+
+[Install]
+WantedBy=paths.target

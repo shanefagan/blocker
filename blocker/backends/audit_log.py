@@ -1,10 +1,11 @@
-"""Where AppArmor's messages go, and reading them from the journal and auditd's log.
+"""Where AppArmor's messages go, whether Blocker can read them, and auditd's settings for them.
 
 While auditd runs, the kernel hands audit messages (AppArmor's ALLOWED and DENIED among them) to
 auditd, which writes /var/log/audit/audit.log; the journal then only has what was logged before
 auditd started. That file is root-only unless auditd's `log_group` names a group the user is in,
-so Blocker reads both sources, and says when it can't see the log rather than reading silence as
-"no complaints".
+so Blocker says when it can't see the log rather than reading silence as "no complaints".
+Reading the log is `log_digest`'s job; this module covers the daemon, its files and the typed
+root changes (log_group, retention).
 """
 
 from __future__ import annotations
@@ -13,8 +14,6 @@ import contextlib
 import grp
 import os
 import re
-import shutil
-import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,13 +26,10 @@ AUDITD_CONF = Path("/etc/audit/auditd.conf")
 # audit 4 keeps its pid file in /run/audit/, older releases in /run/
 AUDITD_PIDS = (Path("/run/audit/auditd.pid"), Path("/run/auditd.pid"))
 ADMIN_GROUPS = ("wheel", "sudo", "adm")  # the groups the root helper may give read access
-MAX_LINES = 200_000  # about a week of a busy desktop's complain-mode messages
 _FILE_RE = re.compile(r"^audit\.log(?:\.(\d{1,3}))?$")
-_AUDIT_RE = re.compile(r"msg=audit\((\d+(?:\.\d+)?):(\d+)\):\s*(.*)$")
-_JOURNAL_ID_RE = re.compile(r"audit\((\d+(?:\.\d+)?:\d+)\)")
 _CONF_RE = re.compile(r"^[ \t]*(log_group|max_log_file|num_logs)[ \t]*=[ \t]*(\S+)", re.MULTILINE)
-RECOMMENDED_RETENTION = (64, 10)  # MB per file, files: about two weeks of a busy desktop's log
-_file_cache: dict[tuple[int, int, int, tuple[str, ...]], tuple[list[tuple[str, str]], float | None]] = {}
+# (MB per file, files) Blocker offers for auditd's log; the first is auditd's default
+RETENTION_PRESETS = ((8, 5), (16, 5), (32, 10), (64, 10), (128, 10))
 _cache: dict[tuple, tuple[float, Any]] = {}
 _CACHE_SECONDS = 30.0
 
@@ -143,14 +139,6 @@ def retention_shell_lines(size_mb: str, count: str) -> list[str]:
     ]
 
 
-def needs_more_retention(state: AuditLogState, covered_since: float, window_days: int = 7) -> bool:
-    """auditd is deleting log Blocker's Enforce check still needs (and no larger setting is pending)."""
-    short = covered_since > time.time() - window_days * 86400 + 3600
-    rotating = state.files >= state.num_logs
-    pending = state.max_log_file * state.num_logs >= RECOMMENDED_RETENTION[0] * RECOMMENDED_RETENTION[1]
-    return state.running and state.readable and short and rotating and not pending
-
-
 def audit_shell_lines(group: str) -> list[str]:
     """What the helper does for an audit_log_group action, as shell commands for review."""
     dmode, fmode = ("0700", "0600") if group == "root" else ("0750", "0640")
@@ -173,125 +161,3 @@ def _audit_files() -> list[Path]:
             if m := _FILE_RE.match(f.name):
                 found.append((int(m.group(1) or 0), f))
     return [f for _, f in sorted(found)]
-
-
-def parse_audit_lines(raw: bytes, kinds: tuple[str, ...], since: float) -> list[tuple[str, str]]:
-    """[(event id, line in journalctl short-unix shape)] for AppArmor messages in an audit.log."""
-    wanted = tuple(f'apparmor="{k}"'.encode() for k in kinds)
-    out = []
-    for bline in raw.splitlines():
-        if not any(w in bline for w in wanted):
-            continue
-        line = bline.decode("utf-8", errors="replace").replace("\x1d", " ")
-        m = _AUDIT_RE.search(line)
-        if m is None or float(m.group(1)) < since:
-            continue
-        out.append((f"{m.group(1)}:{m.group(2)}", f"{m.group(1)} audit: {m.group(3)}"))
-    return out
-
-
-def _first_timestamp(raw: bytes) -> float | None:
-    m = _AUDIT_RE.search(raw[:4096].split(b"\n", 1)[0].decode("utf-8", errors="replace"))
-    return float(m.group(1)) if m else None
-
-
-def _audit_lines(kinds: tuple[str, ...], since: float) -> tuple[list[tuple[str, str]], float]:
-    """AppArmor lines from auditd's files, and when those files start (`since` if they reach back
-    that far; auditd rotates by size, so a busy log may hold less than the window)."""
-    lines: list[tuple[str, str]] = []
-    start = time.time()
-    for f in _audit_files():
-        try:
-            st = f.stat()
-            if st.st_mtime < since:
-                return lines, since  # this file and every older one end before the window
-            key = (st.st_ino, st.st_size, st.st_mtime_ns, kinds)
-            hit = _file_cache.get(key)
-            if hit is None:
-                raw = f.read_bytes()
-                hit = (parse_audit_lines(raw, kinds, 0.0), _first_timestamp(raw))
-                _file_cache[key] = hit
-        except OSError:
-            continue
-        parsed, first = hit
-        if first is not None:
-            start = min(start, first)
-        lines = [x for x in parsed if float(x[0].split(":", 1)[0]) >= since] + lines
-        if first is not None and first <= since:
-            return lines, since
-    return lines, max(start, since)
-
-
-def _journal_lines(kinds: tuple[str, ...], window_days: int) -> list[str]:
-    if not shutil.which("journalctl"):
-        return []
-    pattern = 'apparmor="(' + "|".join(kinds) + ')"'
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        res = subprocess.run(
-            [
-                "journalctl",
-                "--since",
-                f"{window_days} days ago",
-                "-g",
-                pattern,
-                "-n",
-                "3000",
-                "--no-pager",
-                "-o",
-                "short-unix",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=6,
-            check=False,
-        )
-        return res.stdout.splitlines()
-    return []
-
-
-def apparmor_log_lines(window_days: int = 7, kinds: tuple[str, ...] = ("ALLOWED", "DENIED")) -> list[str]:
-    """AppArmor messages from the last `window_days` days, oldest first, in `journalctl -o
-    short-unix` shape, from the journal and auditd's log (each message once)."""
-    return _read(window_days, kinds)[0]
-
-
-def log_coverage(window_days: int = 7, kinds: tuple[str, ...] = ("ALLOWED", "DENIED")) -> float:
-    """From when the readable logs cover the window: its start, or later where auditd has rotated
-    older messages away. While auditd runs and its log is unreadable, nothing is covered (now)."""
-    return _read(window_days, kinds)[1]
-
-
-def _read(window_days: int, kinds: tuple[str, ...]) -> tuple[list[str], float]:
-    key = (window_days, kinds)
-    hit = _cache.get(key)
-    if hit is not None and time.monotonic() - hit[0] < _CACHE_SECONDS:
-        return hit[1]
-    since = time.time() - window_days * 86400
-    seen: set[str] = set()
-    merged: list[tuple[float, str]] = []
-    for line in _journal_lines(kinds, window_days):
-        m = _JOURNAL_ID_RE.search(line)
-        if m is not None:
-            seen.add(m.group(1))
-        ts = line.split(maxsplit=1)[0] if line else ""
-        with contextlib.suppress(ValueError):
-            merged.append((float(ts), line))
-    state = audit_log_state()
-    covered = since
-    if state.running:
-        audit, covered = _audit_lines(kinds, since) if state.readable else ([], time.time())
-        for event_id, line in audit:
-            if event_id not in seen:
-                merged.append((float(event_id.split(":", 1)[0]), line))
-    merged.sort(key=lambda x: x[0])
-    if len(merged) > MAX_LINES:  # what's kept starts later than the files do
-        covered = max(covered, merged[-MAX_LINES][0])
-    inodes = set()
-    for f in _audit_files():
-        with contextlib.suppress(OSError):
-            inodes.add(f.stat().st_ino)
-    for stale in [k for k in _file_cache if k[0] not in inodes]:  # files auditd has deleted
-        del _file_cache[stale]
-    result = ([line for _, line in merged[-MAX_LINES:]], covered)
-    _cache[key] = (time.monotonic(), result)
-    return result

@@ -40,7 +40,6 @@ def _private_home_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(bwrap, "WRAPPER_BIN", home / ".local/bin/blocker-bwrap-exec")
     monkeypatch.setattr(bwrap, "LOG_DIR", home / ".local/state/blocker/logs")
     monkeypatch.setattr(enforce_advisor, "PROFILE_SEEN_PATH", home / ".local/share/blocker/profile_seen.json")
-    monkeypatch.setattr(enforce_advisor, "LEDGER_PATH", home / ".local/share/blocker/complaint_ledger.json")
     monkeypatch.setattr(net_intel, "OBSERVED_CACHE_PATH", home / ".local/share/blocker/network_observed.json")
     monkeypatch.setattr(sync_bundle, "SYNC_CONFIG_PATH", home / ".config/blocker/sync.json")
     monkeypatch.setattr(suggestions, "INBOX_DIR", home / ".local/share/blocker/suggestions")
@@ -51,8 +50,15 @@ def _private_home_paths(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_host_audit_log(tmp_path, monkeypatch):
-    """Tests never see the machine's auditd: no daemon, no log, nothing cached between tests."""
-    from blocker.backends import audit_log
+    """Tests never see the machine's auditd or journal: no daemon, no log, nothing cached between tests."""
+    from blocker import settings
+    from blocker.backends import audit_log, log_digest
+
+    monkeypatch.setattr(log_digest, "DIGEST_PATH", tmp_path / "home/.local/share/blocker/apparmor_digest.json")
+    monkeypatch.setattr(log_digest, "_read_journal", lambda digest, days: [])
+    monkeypatch.setattr(log_digest, "background_enabled", lambda: False)
+    monkeypatch.setattr(settings, "SETTINGS_PATH", tmp_path / "home/.config/blocker/settings.json")
+    log_digest._cache.clear()
 
     monkeypatch.setattr(audit_log, "AUDIT_DIR", tmp_path / "var-log-audit")
     monkeypatch.setattr(audit_log, "AUDITD_PIDS", (tmp_path / "auditd.pid",))
