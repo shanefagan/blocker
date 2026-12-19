@@ -203,6 +203,91 @@ def _read_running_proc_uid(pids: list[tuple[int, str]]) -> int | None:
     return None
 
 
+def _owner_name(uid: int) -> str:
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def _group_name(gid: int) -> str:
+    try:
+        return grp.getgrgid(gid).gr_name
+    except KeyError:
+        return str(gid)
+
+
+def _binary_privileges(binary_path: str) -> tuple[str, str, list[str]]:
+    """(setuid owner, setgid group, file capabilities) of the app's resolved binary."""
+    if not binary_path or not Path(binary_path).exists():
+        return "", "", []
+    bin_real = Path(binary_path).resolve()
+    if not bin_real.is_file():
+        return "", "", []
+    setuid_user = setgid_group = ""
+    with contextlib.suppress(OSError):
+        st = bin_real.stat()
+        if st.st_mode & stat.S_ISUID:
+            setuid_user = _owner_name(st.st_uid)
+        if st.st_mode & stat.S_ISGID:
+            setgid_group = _group_name(st.st_gid)
+    return setuid_user, setgid_group, read_file_capabilities(bin_real)
+
+
+def _matching_polkit_actions(app: DesktopApp, polkit_index: list[tuple[str, str, str]]) -> list[str]:
+    """Polkit actions that belong to the app by id, policy file or helper path (short names never match)."""
+    tokens = {t for t in (app.app_id.lower(), app.binary_name.lower()) if len(t) >= 5}
+    by_exec = len(app.binary_name) >= 5
+    matched: list[str] = []
+    for act_id, stem, exec_path in polkit_index:
+        act_low = act_id.lower()
+        is_match = any(tok == act_low or act_low.startswith(f"{tok}.") or stem == tok for tok in tokens) or (
+            by_exec and exec_path.endswith(f"/{app.binary_name}")
+        )
+        if is_match and act_id not in matched:
+            matched.append(act_id)
+    return matched
+
+
+def _elevation_reasons(
+    escalation: str, setuid_user: str, live_euid: int | None, setgid_group: str, file_caps: list[str], polkit: list[str]
+) -> tuple[PrivilegeTier, bool, list[str]]:
+    """(tier, runs as root, reasons) from the launcher and the binary, in the order they are shown."""
+    reasons: list[str] = []
+    as_root = False
+    tier = PrivilegeTier.USER
+    if escalation:
+        as_root = True
+        reasons.append(f"Launcher escalates to root via {escalation}")
+    if setuid_user == "root" or live_euid == 0:
+        as_root = True
+        reasons.append("Runs with effective UID 0 (root)")
+    elif setuid_user:
+        tier = PrivilegeTier.ELEVATED
+        reasons.append(f"Setuid binary owned by '{setuid_user}'")
+    if setgid_group:
+        reasons.append(f"Setgid binary ('{setgid_group}' group)")
+    if file_caps:
+        reasons.append(f"File capabilities on binary: {', '.join(file_caps)}")
+    if polkit:
+        reasons.append(f"Polkit privileged helper: {', '.join(polkit[:2])}")
+    if as_root:
+        tier = PrivilegeTier.ROOT
+    elif setgid_group or file_caps or polkit:
+        tier = PrivilegeTier.ELEVATED
+    return tier, as_root, reasons
+
+
+def _user_reason(user_ctx: HostUserContext, groups_isolated: bool) -> str:
+    who = f"{user_ctx.username} (uid={user_ctx.uid})"
+    if groups_isolated:
+        return f"Runs as {who} with bwrap --unshare-user (supplementary host groups & file caps stripped)"
+    if user_ctx.sensitive_groups:
+        grp_list = ", ".join(g for g, _ in user_ctx.sensitive_groups[:6])
+        return f"Runs as {who} inheriting {len(user_ctx.groups)} groups including: {grp_list}"
+    return f"Runs as standard user {who}"
+
+
 def analyze_app_privilege(
     app: DesktopApp,
     user_ctx: HostUserContext,
@@ -210,103 +295,23 @@ def analyze_app_privilege(
     profiles_by_file: dict[str, AppArmorProfile],
 ) -> AppPrivilegeReport:
     """Assess whether an app runs as root, holds file caps/Polkit helpers, or inherits user groups."""
-    reasons: list[str] = []
     escalation = _detect_exec_escalation(app.exec_line)
-    file_caps: list[str] = []
-    setuid_user = ""
-    setgid_group = ""
-    matched_polkit: list[str] = []
+    setuid_user, setgid_group, file_caps = _binary_privileges(app.binary_path)
+    matched_polkit = _matching_polkit_actions(app, polkit_index)
+    tier, as_root, reasons = _elevation_reasons(
+        escalation, setuid_user, _read_running_proc_uid(app.running_pids), setgid_group, file_caps, matched_polkit
+    )
+    run_user, run_uid = ("root", 0) if as_root else (user_ctx.username, user_ctx.uid)
 
-    bin_real = Path(app.binary_path).resolve() if (app.binary_path and Path(app.binary_path).exists()) else None
-    if bin_real and bin_real.is_file():
-        with contextlib.suppress(OSError):
-            st = bin_real.stat()
-            if st.st_mode & stat.S_ISUID:
-                try:
-                    setuid_user = pwd.getpwuid(st.st_uid).pw_name
-                except KeyError:
-                    setuid_user = str(st.st_uid)
-            if st.st_mode & stat.S_ISGID:
-                try:
-                    setgid_group = grp.getgrgid(st.st_gid).gr_name
-                except KeyError:
-                    setgid_group = str(st.st_gid)
-        file_caps = read_file_capabilities(bin_real)
-
-    # Match Polkit root helper policies
-    app_tokens = {
-        app.app_id.lower(),
-        app.binary_name.lower(),
-    }
-    app_tokens.discard("")
-    # Avoid self-matching Blocker's own polkit policy to unrelated apps
-    for act_id, stem, exec_path in polkit_index:
-        act_low = act_id.lower()
-        is_match = any(
-            len(tok) >= 5 and (tok == act_low or act_low.startswith(f"{tok}.") or stem == tok) for tok in app_tokens
-        ) or (bool(app.binary_name) and len(app.binary_name) >= 5 and exec_path.endswith(f"/{app.binary_name}"))
-        if is_match and act_id not in matched_polkit:
-            matched_polkit.append(act_id)
-
-    live_euid = _read_running_proc_uid(app.running_pids)
-
-    # Determine PrivilegeTier
-    tier = PrivilegeTier.USER
-    run_user = user_ctx.username
-    run_uid = user_ctx.uid
-
-    if escalation:
-        tier = PrivilegeTier.ROOT
-        run_user = "root"
-        run_uid = 0
-        reasons.append(f"Launcher escalates to root via {escalation}")
-    if setuid_user == "root" or live_euid == 0:
-        tier = PrivilegeTier.ROOT
-        run_user = "root"
-        run_uid = 0
-        reasons.append("Runs with effective UID 0 (root)")
-    elif setuid_user:
-        tier = PrivilegeTier.ELEVATED
-        reasons.append(f"Setuid binary owned by '{setuid_user}'")
-
-    if setgid_group:
-        if tier == PrivilegeTier.USER:
-            tier = PrivilegeTier.ELEVATED
-        reasons.append(f"Setgid binary ('{setgid_group}' group)")
-
-    if file_caps:
-        if tier == PrivilegeTier.USER:
-            tier = PrivilegeTier.ELEVATED
-        reasons.append(f"File capabilities on binary: {', '.join(file_caps)}")
-
-    if matched_polkit:
-        if tier == PrivilegeTier.USER:
-            tier = PrivilegeTier.ELEVATED
-        reasons.append(f"Polkit privileged helper: {', '.join(matched_polkit[:2])}")
-
-    # Check matched AppArmor profile capabilities
-    for fname in app.matched_apparmor:
-        prof = profiles_by_file.get(fname)
-        if prof and prof.capabilities:
-            reasons.append(f"AppArmor profile declares capabilities: {', '.join(prof.capabilities[:4])}")
-            break
+    profile_caps = next(
+        (p.capabilities for f in app.matched_apparmor if (p := profiles_by_file.get(f)) and p.capabilities), None
+    )
+    if profile_caps:
+        reasons.append(f"AppArmor profile declares capabilities: {', '.join(profile_caps[:4])}")
 
     groups_isolated = (app.is_bwrap_overridden or app.has_saved_bwrap) and app.bwrap_unshares_user
-
     if tier == PrivilegeTier.USER:
-        if groups_isolated:
-            reasons.append(
-                f"Runs as {user_ctx.username} (uid={user_ctx.uid}) with bwrap --unshare-user "
-                "(supplementary host groups & file caps stripped)"
-            )
-        elif user_ctx.sensitive_groups:
-            grp_list = ", ".join(g for g, _ in user_ctx.sensitive_groups[:6])
-            reasons.append(
-                f"Runs as {user_ctx.username} (uid={user_ctx.uid}) inheriting {len(user_ctx.groups)} "
-                f"groups including: {grp_list}"
-            )
-        else:
-            reasons.append(f"Runs as standard user {user_ctx.username} (uid={user_ctx.uid})")
+        reasons.append(_user_reason(user_ctx, groups_isolated))
 
     return AppPrivilegeReport(
         tier=tier,

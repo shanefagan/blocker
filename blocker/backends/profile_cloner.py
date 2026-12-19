@@ -349,6 +349,111 @@ def _attachment_pattern_for_binary(bin_path: str, wrapper_targets: list[str]) ->
     return "{" + ",".join(paths) + "}"
 
 
+@dataclass
+class _CloneTarget:
+    """What a cloned profile says about the app it is for."""
+
+    name: str  # the new profile name
+    bin_path: str
+    wrappers: list[str]
+    attachment: str
+    exec_val: str
+    lib_dirs: list[str]
+    cfg_slugs: list[str]  # sorted
+
+    @classmethod
+    def for_app(cls, app: DesktopApp, name: str) -> _CloneTarget:
+        bin_path = app.binary_path
+        wrappers = resolve_wrapper_targets(bin_path)
+        exec_entries = [bin_path] + [w for w in wrappers if w != bin_path]
+        lib_dirs = [f"@{{lib}}/{name}"]
+        for wt in wrappers:
+            parent = str(Path(wt).parent)
+            if parent.startswith(("/opt/", "/usr/lib/", "/usr/share/")) and parent not in lib_dirs:
+                lib_dirs.append(parent)
+        slugs = {name}
+        if app.binary_name:
+            slugs.add(app.binary_name)
+        app_slug = re.sub(r"[^A-Za-z0-9._-]+", "", app.name.replace(" ", ""))
+        if app_slug and app_slug.lower() != name.lower():
+            slugs.add(app_slug)
+        return cls(
+            name=name,
+            bin_path=bin_path,
+            wrappers=wrappers,
+            attachment=_attachment_pattern_for_binary(bin_path, wrappers),
+            exec_val=" ".join(p for p in exec_entries if p.startswith("/")) or bin_path,
+            lib_dirs=lib_dirs,
+            cfg_slugs=sorted(slugs),
+        )
+
+    def extra_rules(self) -> list[str]:
+        """The app's own binary and per-user config, cache and data paths."""
+        rules = [
+            "",
+            f"  # Target binary & user config/cache paths added by Blocker for {self.name}",
+            f"  {self.bin_path} mrix,",
+        ]
+        rules += [f"  {wt} mrix," for wt in self.wrappers if wt != self.bin_path]
+        for slug in self.cfg_slugs:
+            rules += [
+                f"  owner @{{HOME}}/.config/{slug}/{{,**}} rwk,",
+                f"  owner @{{HOME}}/.cache/{slug}/{{,**}} rwk,",
+                f"  owner @{{HOME}}/.local/share/{slug}/{{,**}} rwk,",
+            ]
+        return rules
+
+    def variable_line(self, line: str, prefix: str, vname: str, old_val: str) -> str | None:
+        """A donor @{variable} line rewritten for the app; None drops variables Blocker does not set."""
+        if vname == "att":
+            return line if old_val.strip() == '""' else f"{prefix}/att/{self.name}/"
+        values = {
+            "name": self.name,
+            "exec_path": self.exec_val,
+            "lib_dirs": " ".join(self.lib_dirs),
+            "config_dirs": " ".join(f"@{{user_config_dirs}}/{s}" for s in self.cfg_slugs),
+            "cache_dirs": " ".join(f"@{{user_cache_dirs}}/{s}" for s in self.cfg_slugs),
+        }
+        return f"{prefix}{values[vname]}" if vname in values else None
+
+
+def _cloned_header(donor: AppArmorProfile, app: DesktopApp) -> list[str]:
+    """The donor's copyright and licence header (or an SPDX line) followed by Blocker's banner."""
+    banner = (
+        f"# Adapted by Blocker for {app.name} ({app.binary_path})\n"
+        f"# Cloned from template peer: {donor.file_path} (original copyright & license preserved above)"
+    )
+    orig_header = extract_header_comments(donor.raw_content)
+    if orig_header:
+        return [orig_header, "#", banner, ""]
+    return ["# SPDX-License-Identifier: GPL-2.0-only", banner, ""]
+
+
+def _body_start(lines: list[str]) -> int:
+    """Index of the first line after the leading comments and blank lines."""
+    for idx, ln in enumerate(lines):
+        s = ln.strip()
+        if s and not s.startswith("#"):
+            return idx
+    return len(lines)
+
+
+def _profile_decl(match: re.Match[str], target: _CloneTarget, mode: AppArmorMode) -> str:
+    p_kw, _old_name, _old_att, old_flags_csv, brace_tail = match.groups()
+    flags = [f.strip() for f in (old_flags_csv or "").split(",") if f.strip()]
+    flags = [f for f in flags if f not in ("unconfined", "complain")] or ["attach_disconnected"]
+    if mode == AppArmorMode.COMPLAIN:
+        flags.append("complain")
+    return f"{p_kw}{target.name} {target.attachment} flags=({','.join(flags)}) {brace_tail}"
+
+
+def _insert_before_last_brace(out_lines: list[str], block: list[str]) -> None:
+    for r_idx in range(len(out_lines) - 1, -1, -1):
+        if out_lines[r_idx].strip() == "}":
+            out_lines[r_idx:r_idx] = block
+            return
+
+
 def adapt_profile_for_app(
     donor: AppArmorProfile,
     target_app: DesktopApp,
@@ -357,126 +462,28 @@ def adapt_profile_for_app(
     mode: AppArmorMode = AppArmorMode.COMPLAIN,
 ) -> str:
     """Clone `donor` AppArmor profile for `target_app`, preserving upstream copyright/license headers."""
-    bin_path = target_app.binary_path
-    wrapper_targets = resolve_wrapper_targets(bin_path)
-    attachment = _attachment_pattern_for_binary(bin_path, wrapper_targets)
-
-    exec_entries = [bin_path] + [w for w in wrapper_targets if w != bin_path]
-    exec_val = " ".join(p for p in exec_entries if p.startswith("/")) or bin_path
-
-    lib_dirs: list[str] = [f"@{{lib}}/{new_profile_name}"]
-    for wt in wrapper_targets:
-        parent = str(Path(wt).parent)
-        if parent.startswith(("/opt/", "/usr/lib/", "/usr/share/")) and parent not in lib_dirs:
-            lib_dirs.append(parent)
-
-    app_slug = re.sub(r"[^A-Za-z0-9._-]+", "", target_app.name.replace(" ", ""))
-    cfg_slugs = {new_profile_name}
-    if target_app.binary_name:
-        cfg_slugs.add(target_app.binary_name)
-    if app_slug and app_slug.lower() != new_profile_name.lower():
-        cfg_slugs.add(app_slug)
-
-    orig_header = extract_header_comments(donor.raw_content)
-    adapt_banner = (
-        f"# Adapted by Blocker for {target_app.name} ({bin_path})\n"
-        f"# Cloned from template peer: {donor.file_path} (original copyright & license preserved above)"
-    )
-
+    target = _CloneTarget.for_app(target_app, new_profile_name)
+    extra_rules = target.extra_rules()
     lines = donor.raw_content.splitlines()
-    # Skip original leading header lines so we can emit orig_header + adapt_banner cleanly once
-    body_start = 0
-    for idx, ln in enumerate(lines):
-        s = ln.strip()
-        if not s or s.startswith("#"):
-            body_start = idx + 1
-            continue
-        break
+    out_lines = _cloned_header(donor, target_app)
+    wrote_local_inc = in_profile_body = False
 
-    out_lines: list[str] = []
-    if orig_header:
-        out_lines.append(orig_header)
-        out_lines.append("#")
-        out_lines.append(adapt_banner)
-    else:
-        out_lines.append("# SPDX-License-Identifier: GPL-2.0-only")
-        out_lines.append(adapt_banner)
-    out_lines.append("")
-
-    wrote_local_inc = False
-    in_profile_body = False
-
-    extra_target_rules = [
-        "",
-        f"  # Target binary & user config/cache paths added by Blocker for {new_profile_name}",
-        f"  {bin_path} mrix,",
-    ]
-    for wt in wrapper_targets:
-        if wt != bin_path:
-            extra_target_rules.append(f"  {wt} mrix,")
-    for slug in sorted(cfg_slugs):
-        extra_target_rules.append(f"  owner @{{HOME}}/.config/{slug}/{{,**}} rwk,")
-        extra_target_rules.append(f"  owner @{{HOME}}/.cache/{slug}/{{,**}} rwk,")
-        extra_target_rules.append(f"  owner @{{HOME}}/.local/share/{slug}/{{,**}} rwk,")
-
-    for ln in lines[body_start:]:
+    for ln in lines[_body_start(lines) :]:
         if not in_profile_body:
-            vm = _VAR_LINE_RE.match(ln)
-            if vm:
-                prefix, vname, old_val = vm.groups()
-                if vname == "name":
-                    out_lines.append(f"{prefix}{new_profile_name}")
-                elif vname == "exec_path":
-                    out_lines.append(f"{prefix}{exec_val}")
-                elif vname == "att":
-                    if old_val.strip() == '""':
-                        out_lines.append(ln)
-                    else:
-                        out_lines.append(f"{prefix}/att/{new_profile_name}/")
-                elif vname == "lib_dirs":
-                    out_lines.append(f"{prefix}{' '.join(lib_dirs)}")
-                elif vname == "config_dirs":
-                    cdirs = " ".join(f"@{{user_config_dirs}}/{s}" for s in sorted(cfg_slugs))
-                    out_lines.append(f"{prefix}{cdirs}")
-                elif vname == "cache_dirs":
-                    kdirs = " ".join(f"@{{user_cache_dirs}}/{s}" for s in sorted(cfg_slugs))
-                    out_lines.append(f"{prefix}{kdirs}")
+            if vm := _VAR_LINE_RE.match(ln):
+                if (rewritten := target.variable_line(ln, *vm.groups())) is not None:
+                    out_lines.append(rewritten)
                 continue
-
-            pm = _PROFILE_DECL_RE.match(ln)
-            if pm:
-                p_kw, _old_name, _old_att, old_flags_csv, brace_tail = pm.groups()
-                flags = [f.strip() for f in (old_flags_csv or "").split(",") if f.strip()]
-                flags = [f for f in flags if f not in ("unconfined", "complain")]
-                if not flags:
-                    flags.append("attach_disconnected")
-                if mode == AppArmorMode.COMPLAIN:
-                    flags.append("complain")
-                flags_part = f" flags=({','.join(flags)})" if flags else ""
-                out_lines.append(f"{p_kw}{new_profile_name} {attachment}{flags_part} {brace_tail}")
+            if pm := _PROFILE_DECL_RE.match(ln):
+                out_lines.append(_profile_decl(pm, target, mode))
                 in_profile_body = True
                 continue
-
-        lm = _LOCAL_INC_RE.match(ln)
-        if lm and in_profile_body:
-            out_lines.extend(extra_target_rules)
-            out_lines.append("")
-            out_lines.append(f"{lm.group(1)}{new_profile_name}{lm.group(3)}")
+        if in_profile_body and (lm := _LOCAL_INC_RE.match(ln)):
+            out_lines += [*extra_rules, "", f"{lm.group(1)}{new_profile_name}{lm.group(3)}"]
             wrote_local_inc = True
             continue
-
         out_lines.append(ln)
 
     if in_profile_body and not wrote_local_inc:
-        # Insert extra rules + local include right before the final closing '}'
-        for r_idx in range(len(out_lines) - 1, -1, -1):
-            if out_lines[r_idx].strip() == "}":
-                insert_block = [
-                    *extra_target_rules,
-                    "",
-                    f"  include if exists <local/{new_profile_name}>",
-                ]
-                out_lines[r_idx:r_idx] = insert_block
-                break
-
+        _insert_before_last_brace(out_lines, [*extra_rules, "", f"  include if exists <local/{new_profile_name}>"])
     return "\n".join(out_lines) + "\n"

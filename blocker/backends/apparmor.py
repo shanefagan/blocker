@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import re
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from blocker.models import (
     AppArmorMode,
     AppArmorProfile,
     CustomAppArmorPath,
+    PrivilegedAction,
     ProfileOrigin,
 )
 from blocker.xdg_dirs import apparmor_dir_expr
@@ -500,6 +502,232 @@ def managed_deny_matches(overrides: AppArmorManagedOverrides, event: dict[str, s
     return False
 
 
+# ---------------------------------------------------------------------------
+# Copies of packaged profiles: changing a package's file would leave .pacnew/.rpmnew files or dpkg
+# prompts and stop upstream fixes, so Blocker writes blocker.<name> with only the mode changed,
+# disables the packaged file, and flags the copy when the package updates the original.
+# ---------------------------------------------------------------------------
+COPY_PREFIX = "blocker."
+_COPY_HEADER_RE = re.compile(r"^# Blocker: copy of (/\S+) \(sha256 ([0-9a-f]{64})\)")
+
+
+def _sha256_file(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _copy_origin(raw: str) -> tuple[str, bool]:
+    """(packaged file this is a copy of, whether that file changed since) from a copy's first line."""
+    m = _COPY_HEADER_RE.match(raw)
+    if not m:
+        return "", False
+    return m.group(1), _sha256_file(Path(m.group(1))) != m.group(2)
+
+
+def copy_path_for(profile: AppArmorProfile) -> Path:
+    return Path(profile.file_path).parent / f"{COPY_PREFIX}{profile.filename}"
+
+
+def is_minimal_stub(profile: AppArmorProfile) -> bool:
+    return "unconfined" in profile.flags and not profile.abstractions and not profile.file_rules
+
+
+def needs_copy(profile: AppArmorProfile, target_mode: AppArmorMode) -> bool:
+    """True when reaching target_mode would mean editing a package's own file (and no other way exists)."""
+    return (
+        profile.is_repo_owned
+        and not profile.copy_of
+        and not has_aa_install()
+        and target_mode in (AppArmorMode.ENFORCE, AppArmorMode.COMPLAIN)
+        and target_mode != profile.file_mode
+        and mode_switch_by_link(profile, target_mode) is None
+        and not is_minimal_stub(profile)  # stubs become Blocker's own template profile, not a copy
+    )
+
+
+def build_profile_copy(profile: AppArmorProfile, target_mode: AppArmorMode) -> str:
+    """The packaged profile's own text with only its mode changed, under a line saying where it came from."""
+    original = Path(profile.copy_of or profile.file_path)
+    body = update_profile_mode_in_text(profile, target_mode)
+    return (
+        f"# Blocker: copy of {original} (sha256 {_sha256_file(original)}) in {target_mode.value} mode.\n"
+        "# The packaged file is unchanged and disabled; Blocker flags this copy when a package update changes it.\n"
+        + body
+    )
+
+
+def copy_actions(
+    profile: AppArmorProfile, target_mode: AppArmorMode, tag: str = "", *, reload: bool = True
+) -> list[PrivilegedAction]:
+    """Write blocker.<name> in target_mode, stop loading the packaged file, load the copy in its place.
+
+    The packaged file is disabled without unloading (same profile name), so running instances stay
+    confined and simply switch to the copy's mode.
+    """
+    path = copy_path_for(profile)
+    old = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    sfx = f" {tag}" if tag else ""
+    actions = [
+        PrivilegedAction(
+            kind="write_file",
+            description=f"Copy packaged profile {profile.filename} to {path.name} in {target_mode.value} mode{sfx}",
+            target_path=str(path),
+            old_content=old,
+            new_content=build_profile_copy(profile, target_mode),
+        ),
+        PrivilegedAction(
+            kind="set_disable_symlink",
+            description=f"Stop loading the packaged {profile.filename} at boot (its copy replaces it){sfx}",
+            target_path=profile.file_path,
+            enabled=True,
+            keep_loaded=True,
+        ),
+    ]
+    if reload:
+        actions.append(
+            PrivilegedAction(
+                kind="reload_apparmor",
+                description=f"Load {path.name} in {target_mode.value} mode{sfx}",
+                target_path=str(path),
+            )
+        )
+    return actions
+
+
+def original_file_mode(copy: AppArmorProfile) -> AppArmorMode | None:
+    """The mode the packaged file of a Blocker copy says, or None when it is gone."""
+    original = Path(copy.copy_of)
+    if not copy.copy_of or not original.is_file():
+        return None
+    return parse_profile_file(original).file_mode
+
+
+def revert_copy_actions(copy: AppArmorProfile, tag: str = "") -> list[PrivilegedAction]:
+    """Back to the packaged profile: load it again (it replaces the copy by name), then remove the copy."""
+    sfx = f" {tag}" if tag else ""
+    name = Path(copy.copy_of).name
+    return [
+        PrivilegedAction(
+            kind="set_disable_symlink",
+            description=f"Load the packaged {name} again{sfx}",
+            target_path=copy.copy_of,
+            enabled=False,
+        ),
+        PrivilegedAction(
+            kind="delete_file",
+            description=f"Remove Blocker's copy {copy.filename}{sfx}",
+            target_path=copy.file_path,
+        ),
+    ]
+
+
+def refresh_copy_actions(copy: AppArmorProfile) -> list[PrivilegedAction]:
+    """Rebuild a stale copy from the packaged file as it is now, keeping the copy's mode."""
+    original = parse_profile_file(Path(copy.copy_of))
+    new = build_profile_copy(original, copy.file_mode)
+    return [
+        PrivilegedAction(
+            kind="write_file",
+            description=f"Refresh {copy.filename} from the updated packaged {original.filename}",
+            target_path=copy.file_path,
+            old_content=copy.raw_content,
+            new_content=new,
+        ),
+        PrivilegedAction(
+            kind="reload_apparmor", description=f"Load the refreshed {copy.filename}", target_path=copy.file_path
+        ),
+    ]
+
+
+def _parse_variables(raw: str) -> dict[str, list[str]]:
+    """@{VAR} = ... and @{VAR} += ... definitions, in order."""
+    variables: dict[str, list[str]] = {}
+    for line in raw.splitlines():
+        m = _VAR_RE.match(line)
+        if m:
+            tokens = [t.strip('"') for t in m.group(2).split() if not t.startswith("#")]
+            variables.setdefault(m.group(1), []).extend(tokens)
+    return variables
+
+
+def _split_flags(text: str) -> list[str]:
+    return [f.strip() for f in text.split(",") if f.strip()]
+
+
+def _parse_profile_header(raw: str, filename: str) -> tuple[str, str, list[str]]:
+    """(profile name, attachment, flags) from the first profile line; the filename when there is none."""
+    m_kw = _PROFILE_KW_RE.search(raw)
+    if m_kw:
+        name = m_kw.group(1).strip()
+        maybe_att = (m_kw.group(2) or "").strip()
+        if maybe_att.startswith("flags=(") and not m_kw.group(3):
+            return name, "", _split_flags(maybe_att[len("flags=(") : -1])
+        return name, maybe_att, _split_flags(m_kw.group(3)) if m_kw.group(3) else []
+    m_path = _PATH_PROFILE_RE.search(raw)
+    if m_path:
+        attachment = m_path.group(1).strip()
+        return attachment, attachment, _split_flags(m_path.group(2)) if m_path.group(2) else []
+    return filename, "", []
+
+
+def _parse_includes(raw: str, filename: str) -> tuple[list[str], list[str], str]:
+    """(abstractions, missing includes, local include) of a profile."""
+    abstractions: list[str] = []
+    missing_includes: list[str] = []
+    local_include: str | None = None
+    for m_inc in _INCLUDE_RE.finditer(raw):
+        if_exists = bool(m_inc.group(1))
+        inc_target = m_inc.group(2).strip()
+        if inc_target.startswith("abstractions/"):
+            abstractions.append(inc_target[len("abstractions/") :])
+        if inc_target.startswith("local/"):
+            local_include = inc_target
+        if not if_exists and not (APPARMOR_DIR / inc_target).exists():
+            missing_includes.append(inc_target)
+    return abstractions, missing_includes, local_include or f"local/{filename}"
+
+
+def _read_local_override(local_file: Path) -> tuple[str, AppArmorManagedOverrides]:
+    """The hand-written part and Blocker's managed part of a local/ override; empty when absent."""
+    if local_file.exists():
+        with contextlib.suppress(OSError):
+            return parse_local_override_file(local_file.read_text(encoding="utf-8", errors="replace"))
+    return "", AppArmorManagedOverrides()
+
+
+def _parse_file_rules(raw: str) -> list[str]:
+    rules: list[str] = []
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s or s.startswith(("#", "include", "abi")):
+            continue
+        if s.startswith(("owner /", "owner @{", "/", "@{")) and s.endswith(","):
+            rules.append(s)
+    return rules
+
+
+def _profile_origin(raw: str, filename: str, is_core: bool, is_aa_d_pkg: bool) -> ProfileOrigin:
+    head_txt = raw[:400]
+    if is_core:
+        return ProfileOrigin.CORE_REPO
+    if (
+        is_aa_d_pkg
+        or filename.endswith(".apparmor.d")
+        or "apparmor.d - Full set of apparmor profiles" in head_txt
+        or "abstractions/base-strict" in raw
+    ):
+        return ProfileOrigin.APPARMOR_D
+    if "# Blocker custom baseline profile" in head_txt or "# Generated by Blocker" in head_txt:
+        return ProfileOrigin.BLOCKER
+    return ProfileOrigin.CUSTOM
+
+
+def _link_exists(link: Path) -> bool:
+    return link.exists() or link.is_symlink()
+
+
 def parse_profile_file(
     path: Path,
     repo_owned: set[str] | None = None,
@@ -507,12 +735,9 @@ def parse_profile_file(
 ) -> AppArmorProfile:
     """Parse a single AppArmor profile in /etc/apparmor.d/."""
     filename = path.name
-    dis_link = DISABLE_DIR / filename
-    is_disabled = dis_link.exists() or dis_link.is_symlink()
-    fc_link = FORCE_COMPLAIN_DIR / filename
-    force_complain = fc_link.exists() or fc_link.is_symlink()
-    is_core = filename in repo_owned if repo_owned is not None else False
-    is_aa_d_pkg = filename in apparmor_d_owned if apparmor_d_owned is not None else False
+    is_disabled = _link_exists(DISABLE_DIR / filename)
+    is_core = repo_owned is not None and filename in repo_owned
+    is_aa_d_pkg = apparmor_d_owned is not None and filename in apparmor_d_owned
 
     try:
         raw = path.read_text(encoding="utf-8", errors="replace")
@@ -528,88 +753,11 @@ def parse_profile_file(
             readable=False,
         )
 
-    variables: dict[str, list[str]] = {}
-    for line in raw.splitlines():
-        m = _VAR_RE.match(line)
-        if m:
-            var_name, rhs = m.group(1), m.group(2)
-            tokens = [t.strip('"') for t in rhs.split() if not t.startswith("#")]
-            variables.setdefault(var_name, []).extend(tokens)
-
-    profile_name = filename
-    attachment = ""
-    flags: list[str] = []
-
-    m_kw = _PROFILE_KW_RE.search(raw)
-    if m_kw:
-        profile_name = m_kw.group(1).strip()
-        maybe_att = (m_kw.group(2) or "").strip()
-        if maybe_att.startswith("flags=(") and not m_kw.group(3):
-            flags_inner = maybe_att[len("flags=(") : -1]
-            flags = [f.strip() for f in flags_inner.split(",") if f.strip()]
-        else:
-            attachment = maybe_att
-            if m_kw.group(3):
-                flags = [f.strip() for f in m_kw.group(3).split(",") if f.strip()]
-    else:
-        m_path = _PATH_PROFILE_RE.search(raw)
-        if m_path:
-            attachment = m_path.group(1).strip()
-            profile_name = attachment
-            if m_path.group(2):
-                flags = [f.strip() for f in m_path.group(2).split(",") if f.strip()]
-
-    abstractions: list[str] = []
-    missing_includes: list[str] = []
-    local_include: str | None = None
-
-    for m_inc in _INCLUDE_RE.finditer(raw):
-        if_exists = bool(m_inc.group(1))
-        inc_target = m_inc.group(2).strip()
-        if inc_target.startswith("abstractions/"):
-            abstractions.append(inc_target[len("abstractions/") :])
-        if inc_target.startswith("local/"):
-            local_include = inc_target
-        if not if_exists and not (APPARMOR_DIR / inc_target).exists():
-            missing_includes.append(inc_target)
-
-    if not local_include:
-        local_include = f"local/{filename}"
-
+    copy_of, copy_stale = _copy_origin(raw)
+    profile_name, attachment, flags = _parse_profile_header(raw, filename)
+    abstractions, missing_includes, local_include = _parse_includes(raw, filename)
     local_file = APPARMOR_DIR / local_include
-    local_unmanaged = ""
-    managed_overrides = AppArmorManagedOverrides()
-    if local_file.exists():
-        with contextlib.suppress(OSError):
-            lraw = local_file.read_text(encoding="utf-8", errors="replace")
-            local_unmanaged, managed_overrides = parse_local_override_file(lraw)
-
-    capabilities = sorted(set(_CAP_RE.findall(raw)))
-    network_rules = [m.group(0).strip() for m in _NET_RE.finditer(raw)]
-    deny_rules = [m.group(0).strip() for m in _DENY_RE.finditer(raw)]
-
-    file_rules: list[str] = []
-    for line in raw.splitlines():
-        s = line.strip()
-        if not s or s.startswith(("#", "include", "abi")):
-            continue
-        if s.startswith(("owner /", "owner @{", "/", "@{")) and s.endswith(","):
-            file_rules.append(s)
-
-    head_txt = raw[:400]
-    if is_core:
-        origin = ProfileOrigin.CORE_REPO
-    elif (
-        is_aa_d_pkg
-        or filename.endswith(".apparmor.d")
-        or "apparmor.d - Full set of apparmor profiles" in head_txt
-        or "abstractions/base-strict" in raw
-    ):
-        origin = ProfileOrigin.APPARMOR_D
-    elif "# Blocker custom baseline profile" in head_txt or "# Generated by Blocker" in head_txt:
-        origin = ProfileOrigin.BLOCKER
-    else:
-        origin = ProfileOrigin.CUSTOM
+    local_unmanaged, managed_overrides = _read_local_override(local_file)
 
     return AppArmorProfile(
         filename=filename,
@@ -618,22 +766,24 @@ def parse_profile_file(
         attachment=attachment,
         flags=flags,
         is_disabled=is_disabled,
-        force_complain=force_complain,
+        force_complain=_link_exists(FORCE_COMPLAIN_DIR / filename),
         is_repo_owned=is_core or is_aa_d_pkg,
-        origin=origin,
+        origin=_profile_origin(raw, filename, is_core, is_aa_d_pkg),
         readable=True,
         abstractions=abstractions,
-        capabilities=capabilities,
-        network_rules=network_rules,
-        deny_rules=deny_rules,
-        file_rules=file_rules,
-        variables=variables,
+        capabilities=sorted(set(_CAP_RE.findall(raw))),
+        network_rules=[m.group(0).strip() for m in _NET_RE.finditer(raw)],
+        deny_rules=[m.group(0).strip() for m in _DENY_RE.finditer(raw)],
+        file_rules=_parse_file_rules(raw),
+        variables=_parse_variables(raw),
         local_include=local_include,
         local_file_path=str(local_file),
         local_unmanaged_content=local_unmanaged,
         managed_overrides=managed_overrides,
         raw_content=raw,
         missing_includes=missing_includes,
+        copy_of=copy_of,
+        copy_stale=copy_stale,
     )
 
 

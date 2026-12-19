@@ -440,6 +440,10 @@ def _act_set_disable_symlink(act: dict) -> tuple[bool, str]:
     if bool(act.get("enabled", False)):
         if not link_path.exists() and not link_path.is_symlink():
             link_path.symlink_to(f"../{prof_path.name}")
+        if bool(act.get("keep_loaded", False)):
+            # A Blocker copy with the same profile name loads next and replaces it in place, so
+            # running instances stay confined; unloading first would leave them unconfined.
+            return True, f"{prof_path.name} will not load at boot; its copy replaces it"
         if not apparmor_running():
             return True, f"Disabled {prof_path.name}"
         ok, msg = _run_checked([parser, "-R", str(prof_path)])

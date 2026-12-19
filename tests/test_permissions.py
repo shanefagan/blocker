@@ -105,3 +105,37 @@ def test_protection_labels_are_plain_outcomes():
         ranks.append(p.rank)
     assert protection(launch=LAUNCH_WRAPPED, aa_mode=None, outside=True).rank == 0
     assert ranks[:-1] == sorted(ranks[:-1])  # stronger protection sorts higher
+
+
+def test_style_sheets_follow_a_colour_scheme_switch():
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QApplication, QFrame, QLabel, QVBoxLayout
+
+    from blocker.ui import theme
+    from blocker.ui.widgets import StatusBadge
+
+    app = QApplication.instance() or QApplication([])
+    before = app.palette()
+    frame = QFrame()
+    frame.setStyleSheet("QFrame { border: 1px solid gray; }")
+    lay = QVBoxLayout(frame)
+    inner = QLabel("text")
+    inner.setStyleSheet("background: transparent;")
+    lay.addWidget(inner)
+    badge = StatusBadge("x", "green")
+    lay.addWidget(badge)
+    frame.show()
+    app.processEvents()
+    try:
+        dark = QPalette(before)
+        dark.setColor(QPalette.ColorRole.Window, QColor("#202326"))
+        dark.setColor(QPalette.ColorRole.WindowText, QColor("#fcfcfc"))
+        app.setPalette(dark)
+        app.processEvents()
+        theme.repolish(frame)
+        app.processEvents()
+        assert inner.palette().color(QPalette.ColorRole.WindowText).name() == "#fcfcfc"
+        assert theme.TONES["green"][0] in badge.styleSheet()  # the dark tone, restyled on the change
+    finally:
+        app.setPalette(before)
+        frame.close()

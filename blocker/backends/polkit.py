@@ -130,7 +130,9 @@ class ChangeQueue:
                 blocks.append(f"{header}\nrm -f {shlex.quote(act.target_path)}")
             elif act.kind == "set_disable_symlink":
                 prof_name = Path(act.target_path).name
-                if act.enabled:
+                if act.enabled and act.keep_loaded:
+                    cmd = f"ln -sf ../{shlex.quote(prof_name)} /etc/apparmor.d/disable/{shlex.quote(prof_name)}"
+                elif act.enabled:
                     cmd = (
                         f"ln -sf ../{shlex.quote(prof_name)} /etc/apparmor.d/disable/{shlex.quote(prof_name)}\n"
                         f"apparmor_parser -R {shlex.quote(act.target_path)}"
@@ -188,7 +190,8 @@ class ChangeQueue:
                 q_prof = shlex.quote(prof_name)
                 if act.enabled:
                     lines.append(f"ln -sf ../{q_prof} /etc/apparmor.d/disable/{q_prof}")
-                    lines.append(f"apparmor_parser -R {shlex.quote(act.target_path)} || true")
+                    if not act.keep_loaded:
+                        lines.append(f"apparmor_parser -R {shlex.quote(act.target_path)} || true")
                 else:
                     lines.append(f"rm -f /etc/apparmor.d/disable/{q_prof}")
                     lines.append(f"apparmor_parser -r {shlex.quote(act.target_path)}")

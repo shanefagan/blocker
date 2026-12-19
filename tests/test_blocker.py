@@ -248,6 +248,24 @@ def test_aa_install_flags_conf_persistence_and_helper_allowlist() -> None:
             _assert_inside_apparmor("/etc/apparmor/parser.conf")
 
 
+def test_root_launcher_wins_over_a_non_root_setuid_owner(monkeypatch) -> None:
+    from blocker.backends import priv_intel
+
+    monkeypatch.setattr(priv_intel, "_binary_privileges", lambda path: ("games", "", []))
+    app = DesktopApp(
+        app_id="org.example.tool",
+        desktop_filename="tool.desktop",
+        desktop_path="/usr/share/applications/tool.desktop",
+        name="Tool",
+        exec_line="pkexec /usr/bin/tool",
+        binary_path="/usr/bin/tool",
+        binary_name="tool",
+    )
+    rep = analyze_app_privilege(app, get_current_user_context(), polkit_index=[], profiles_by_file={})
+    assert (rep.tier, rep.run_uid) == (PrivilegeTier.ROOT, 0)  # was shown as Elevated while running as root
+    assert "Setuid binary owned by 'games'" in rep.reasons
+
+
 def test_privilege_intelligence_tiers_and_unshare_user() -> None:
     host_ctx = get_current_user_context()
     assert host_ctx.username

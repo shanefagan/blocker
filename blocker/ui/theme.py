@@ -103,3 +103,20 @@ def accent_text() -> str:
 
 def accent_soft(alpha: float = 0.20) -> str:
     return rgba(accent(), alpha)
+
+
+def repolish(root) -> None:
+    """Re-apply every style sheet under `root` so they pick up a new palette.
+
+    Qt resolves a style-sheeted widget's palette once, when it is polished; after a colour-scheme
+    switch such widgets (and the plain ones inside them) keep the old colours until re-polished.
+    Only top-level windows are told about the switch, so the main window calls this for the rest.
+    """
+    from PySide6.QtWidgets import QWidget
+
+    for w in [root, *root.findChildren(QWidget)]:
+        restyle = getattr(w, "restyle", None)
+        if callable(restyle):
+            restyle()  # Blocker's own widgets rebuild their sheets from the new palette
+        elif sheet := w.styleSheet():
+            w.setStyleSheet(sheet)

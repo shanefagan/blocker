@@ -210,6 +210,7 @@ class MainWindow(QMainWindow):
         self._cached_profiles: list[AppArmorProfile] = []
         self._cached_ufw = UfwState()
         self._cached_apps: list[DesktopApp] = []
+        self._restyle_pending = False
         self._elf_cache: dict[str, tuple[list[str], bool]] = {}
         self._net_worker: _NetTickWorker | None = None
         self._refresh_worker: _StateRefreshWorker | None = None
@@ -508,10 +509,22 @@ class MainWindow(QMainWindow):
         )
         self.pending_lbl.setStyleSheet(f"color: {p_fg}; font-weight: bold; background: transparent;")
 
-    def changeEvent(self, event) -> None:
-        if event.type() == QEvent.Type.ApplicationPaletteChange:
-            self._apply_chrome_style()  # the KDE colour scheme or accent changed while running
-        super().changeEvent(event)
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.ApplicationPaletteChange and not self._restyle_pending:
+            # The KDE colour scheme or accent changed while running: restyle once events settle.
+            # Only top-level windows hear about it, so this window restyles everything inside it.
+            self._restyle_pending = True
+            QTimer.singleShot(0, self._restyle_for_palette)
+        return super().event(event)
+
+    def _restyle_for_palette(self) -> None:
+        self._restyle_pending = False
+        self._apply_chrome_style()
+        theme.repolish(self)
+        if self._cached_apps:  # table cells carry colours set when they were filled
+            self.radar_page.set_data(self._cached_apps, self._cached_profiles)
+            self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
+        self.reload_system_state()  # history, posture and the AppArmor list repaint on the refresh
 
     def _fit_rail(self) -> None:
         """Size the rail to its widest control so labels never clip at larger fonts or display scaling."""

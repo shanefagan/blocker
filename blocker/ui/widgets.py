@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QEvent, QEventLoop, Qt, QThread
+from PySide6.QtCore import QEventLoop, Qt, QThread
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -30,12 +30,6 @@ BADGE_COLORS = theme.TONES  # kept for older imports
 
 def qcolor_for_variant(variant: str) -> QColor:
     return theme.tone_color(variant)
-
-
-def _restyle_on_palette_change(event: QEvent, restyle: Callable[[], None]) -> None:
-    """Follow a KDE colour scheme switch while Blocker runs."""
-    if event.type() == QEvent.Type.ApplicationPaletteChange:
-        restyle()
 
 
 class StatusBadge(QLabel):
@@ -65,9 +59,8 @@ class StatusBadge(QLabel):
         bg, fg = theme.tone(self._variant)
         self.setStyleSheet(f"QLabel {{ background-color: {bg}; color: {fg}; border-radius: 5px; }}")
 
-    def changeEvent(self, event: QEvent) -> None:
-        _restyle_on_palette_change(event, self._apply_style)
-        super().changeEvent(event)
+    def restyle(self) -> None:
+        self._apply_style()
 
 
 class MetricTile(QFrame):
@@ -135,9 +128,8 @@ class MetricTile(QFrame):
         for lbl in (self.title_lbl, self.detail_lbl):
             lbl.setStyleSheet(f"color: {theme.muted()}; background: transparent;")
 
-    def changeEvent(self, event: QEvent) -> None:
-        _restyle_on_palette_change(event, self._apply_style)
-        super().changeEvent(event)
+    def restyle(self) -> None:
+        self._apply_style()
 
 
 class PanelBox(QFrame):
@@ -188,9 +180,8 @@ class PanelBox(QFrame):
         if self._subtitle_lbl is not None:
             self._subtitle_lbl.setStyleSheet(f"color: {theme.muted()}; background: transparent;")
 
-    def changeEvent(self, event: QEvent) -> None:
-        _restyle_on_palette_change(event, self._apply_style)
-        super().changeEvent(event)
+    def restyle(self) -> None:
+        self._apply_style()
 
 
 class CheckItem(QWidget):
@@ -277,9 +268,8 @@ class BannerBox(QFrame):
         )
         self.label.setStyleSheet(f"color: {fg}; background: transparent;")
 
-    def changeEvent(self, event: QEvent) -> None:
-        _restyle_on_palette_change(event, lambda: self.set_variant(self._variant))
-        super().changeEvent(event)
+    def restyle(self) -> None:
+        self.set_variant(self._variant)
 
 
 class _CallThread(QThread):

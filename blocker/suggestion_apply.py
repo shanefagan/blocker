@@ -16,8 +16,13 @@ from pathlib import Path
 from blocker.backends.apparmor import (
     AA_INSTALL_FLAGS_FILE,
     APPARMOR_DIR,
+    build_profile_copy,
+    copy_actions,
     has_aa_install,
     mode_switch_by_link,
+    needs_copy,
+    original_file_mode,
+    revert_copy_actions,
     serialize_local_override,
     update_blocker_flags_conf_text,
     update_profile_mode_in_text,
@@ -85,6 +90,27 @@ def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list
     new_local = serialize_local_override(profile.local_unmanaged_content, ov)
 
     mode = AppArmorMode(sug.apparmor["mode"]) if "mode" in sug.apparmor else profile.mode
+    tag = f"(AI suggestion {sug.id})"
+    reverting = bool(profile.copy_of) and mode != profile.mode and mode == original_file_mode(profile)
+    if reverting or (mode != profile.mode and needs_copy(profile, mode)):
+        # A package-owned profile changes mode through Blocker's copy, never by editing its file
+        if not reverting:
+            ok, err = validate_profile_text(build_profile_copy(profile, mode), staged_rel_files={local_rel: new_local})
+            if not ok:
+                raise ValueError(
+                    f"The suggested AppArmor policy does not compile: {err.splitlines()[0] if err else ''}"
+                )
+        if new_local != old_local:
+            actions.append(
+                PrivilegedAction(
+                    kind="write_file",
+                    description=f"Update local AppArmor overrides for {profile.profile_name} {tag}",
+                    target_path=str(local_abs),
+                    old_content=old_local,
+                    new_content=new_local,
+                )
+            )
+        return actions + (revert_copy_actions(profile, tag) if reverting else copy_actions(profile, mode, tag))
     link = mode_switch_by_link(profile, mode) if mode != profile.mode else None
     if link is not None or mode == profile.mode:
         new_base = profile.raw_content  # package-owned file stays untouched; a link sets the mode
@@ -95,7 +121,6 @@ def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list
     if not ok:
         raise ValueError(f"The suggested AppArmor policy does not compile: {err.splitlines()[0] if err else ''}")
 
-    tag = f"(AI suggestion {sug.id})"
     if link is not None:
         actions.append(
             PrivilegedAction(
@@ -197,6 +222,16 @@ def plan_diff(plan: SuggestionPlan) -> str:
                 else f"rm /etc/apparmor.d/force-complain/{name}\napparmor_parser -r {act.target_path}"
             )
             blocks.append(f"=== {act.description} ===\n{cmd}\n")
+        elif act.kind == "set_disable_symlink":
+            name = Path(act.target_path).name
+            if not act.enabled:
+                cmd = f"rm /etc/apparmor.d/disable/{name}\napparmor_parser -r {act.target_path}"
+            else:
+                cmd = f"ln -s ../{name} /etc/apparmor.d/disable/{name}"
+                cmd += "" if act.keep_loaded else f"\napparmor_parser -R {act.target_path}"
+            blocks.append(f"=== {act.description} ===\n{cmd}\n")
+        elif act.kind == "delete_file":
+            blocks.append(f"=== {act.description} ===\nrm {act.target_path}\n")
         else:
             blocks.append(f"=== {act.description} ===\napparmor_parser -r {act.target_path}\n")
     if plan.notes:

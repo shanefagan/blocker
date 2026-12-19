@@ -12,6 +12,16 @@ Blocker is designed around least privilege and auditability:
 - **Ephemeral eBPF monitor**: Opt-in only, runs solely while Blocker is open, and detaches kernel tracepoints on stop or exit.
 - **AI suggestions are review-only and off by default**: the optional `blocker-mcp` server refuses every request until the user enables it in the GUI, and no tool can change that setting. It can read app confinement and queue suggestions in a restricted vocabulary; it cannot apply changes or propose raw rules, custom arguments or weaker hardening. Each suggestion is accepted individually after its diff is shown, never in bulk. Once enabled, data returned by its read tools (app names, confinement settings, recent denials with home paths normalised to `@{HOME}`) goes to whichever AI provider your MCP client uses.
 
+## What Blocker's own profile does not stop
+
+These are by design, so reports about them alone are not vulnerabilities:
+
+- **`bwrap`, `pasta` and `pkexec` run outside Blocker's AppArmor profile (`ux`).** An app started in a sandbox must not inherit the rules written for Blocker itself, and the Polkit helper has to run as root with its own checks.
+- **A compromised Blocker can change how apps launch.** It writes your policy files, sandbox profiles and launcher overrides under `~/.config` and `~/.local/share`, and the next launch follows them. The same user account can edit those files directly, so confining Blocker harder would not protect them.
+- **Root changes still need you.** Every change to the system goes through `pkexec` with `auth_admin` and no cached grant, and the helper re-validates the plan whoever sends it. A compromised Blocker can ask; it cannot approve.
+
+Moving policy ownership into a root service (with policies the user process cannot write) is what would turn the profile into a boundary. Until then it limits what a bug in Blocker can reach, nothing more.
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability (especially in `blocker/helper/privileged_apply.py`, `blocker/helper/ebpf_monitor.py`, the Polkit policy, Bubblewrap command generation, the seccomp/Landlock/D-Bus proxy layers, or `blocker/mcp_server.py`):

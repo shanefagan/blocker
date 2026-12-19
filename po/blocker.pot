@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-19 12:16+0000\n"
+"POT-Creation-Date: 2026-12-19 12:41+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -772,12 +772,12 @@ msgid "Mounts empty tmpfs over credential dirs in Real Home modes"
 msgstr ""
 
 #: blocker/ui/app_page.py:839
-#: blocker/ui/apparmor_editor.py:404
+#: blocker/ui/apparmor_editor.py:426
 msgid "Read-Only"
 msgstr ""
 
 #: blocker/ui/app_page.py:840
-#: blocker/ui/apparmor_editor.py:403
+#: blocker/ui/apparmor_editor.py:425
 msgid "Read/Write"
 msgstr ""
 
@@ -806,7 +806,7 @@ msgid "+ Bind"
 msgstr ""
 
 #: blocker/ui/app_page.py:866
-#: blocker/ui/apparmor_editor.py:427
+#: blocker/ui/apparmor_editor.py:449
 msgid "Remove"
 msgstr ""
 
@@ -1354,311 +1354,315 @@ msgstr ""
 msgid "<b>{name}</b> (<code>{ports}</code>) — {description}"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:127
+#: blocker/ui/apparmor_editor.py:141
 msgid "Select a profile"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:136
+#: blocker/ui/apparmor_editor.py:150
 msgid "Source"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:138
+#: blocker/ui/apparmor_editor.py:152
 msgid "Valid"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:142
+#: blocker/ui/apparmor_editor.py:156
 msgid "Validate && Review Diff…"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:144
+#: blocker/ui/apparmor_editor.py:158
 msgid "Compile-check with apparmor_parser, stage changes, and open the unified diff preview"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:158
+#: blocker/ui/apparmor_editor.py:172
 msgid "Upstream AppArmor 4.x <b>flags=(unconfined)</b> stub: names the binary and grants userns, but ignores deny rules until switched to <b>Complain</b> or <b>Enforce</b>."
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:169
+#: blocker/ui/apparmor_editor.py:183
+msgid "Refresh Copy"
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:191
 msgid "Promote to Enforce (Block && Log)…"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:178
+#: blocker/ui/apparmor_editor.py:200
 msgid "Observed Denials & Complaints (journalctl — Last 7 Days)"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:179
+#: blocker/ui/apparmor_editor.py:201
 msgid "Select an observed access below to append an allow rule into /etc/apparmor.d/local/<profile>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:183
+#: blocker/ui/apparmor_editor.py:205
 msgid "Event"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:183
+#: blocker/ui/apparmor_editor.py:205
 msgid "Count"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:183
+#: blocker/ui/apparmor_editor.py:205
 msgid "Suggested local/ Rule"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:183
+#: blocker/ui/apparmor_editor.py:205
 msgid "Operation / Note"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:202
+#: blocker/ui/apparmor_editor.py:224
 msgid "+ Allow Selected Rule in local/"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:212
+#: blocker/ui/apparmor_editor.py:234
 msgid "⚠ Missing Shared AppArmor Include Files"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:213
+#: blocker/ui/apparmor_editor.py:235
 msgid "Why this profile cannot compile right now & what each option does"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:228
+#: blocker/ui/apparmor_editor.py:250
 msgid "Install apparmor.d Package from Repo…"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:231
+#: blocker/ui/apparmor_editor.py:253
 msgid "Queues 'pacman -S --needed apparmor.d' to restore missing apparmor.d-base abstractions without overwriting this profile file."
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:239
+#: blocker/ui/apparmor_editor.py:261
 msgid "Disable Orphaned Profile…"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:241
+#: blocker/ui/apparmor_editor.py:263
 msgid "Keeps this file untouched on disk and symlinks /etc/apparmor.d/disable/<name> so AppArmor skips it."
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:246
+#: blocker/ui/apparmor_editor.py:268
 msgid "Overwrite with Custom Blocker Template…"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:248
+#: blocker/ui/apparmor_editor.py:270
 msgid "Replaces this file with a basic desktop baseline template written by Blocker (original file is backed up in /etc/apparmor.d/.blocker-backups/)."
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:262
+#: blocker/ui/apparmor_editor.py:284
 msgid "Enforcement State"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:262
+#: blocker/ui/apparmor_editor.py:284
 msgid "Kernel MAC mode in /etc/apparmor.d/"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:290
+#: blocker/ui/apparmor_editor.py:312
 msgid "Log blocked attempts to kernel journal (audit deny)"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:291
+#: blocker/ui/apparmor_editor.py:313
 msgid "Prefixes Blocker deny rules with 'audit deny' so blocks appear in journalctl & History"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:302
+#: blocker/ui/apparmor_editor.py:324
 msgid "Network & Session Bus"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:302
+#: blocker/ui/apparmor_editor.py:324
 msgid "Written to /etc/apparmor.d/local/<profile>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:304
+#: blocker/ui/apparmor_editor.py:326
 msgid "Deny IPv4 sockets"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:304
+#: blocker/ui/apparmor_editor.py:326
 msgid "deny network inet,"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:307
+#: blocker/ui/apparmor_editor.py:329
 msgid "Deny IPv6 sockets"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:307
+#: blocker/ui/apparmor_editor.py:329
 msgid "deny network inet6,"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:310
+#: blocker/ui/apparmor_editor.py:332
 msgid "Deny raw packet sockets"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:310
+#: blocker/ui/apparmor_editor.py:332
 msgid "deny network raw,"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:313
+#: blocker/ui/apparmor_editor.py:335
 msgid "Allow TCP/UDP inet"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:313
+#: blocker/ui/apparmor_editor.py:335
 msgid "network inet/inet6 stream & dgram"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:316
+#: blocker/ui/apparmor_editor.py:338
 msgid "Allow Wayland socket"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:316
+#: blocker/ui/apparmor_editor.py:338
 msgid "include <abstractions/wayland>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:319
+#: blocker/ui/apparmor_editor.py:341
 msgid "Deny X11 / XWayland"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:319
+#: blocker/ui/apparmor_editor.py:341
 msgid "deny /tmp/.X11-unix/* rw,"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:322
+#: blocker/ui/apparmor_editor.py:344
 msgid "Allow X11 socket"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:322
+#: blocker/ui/apparmor_editor.py:344
 msgid "include <abstractions/X>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:325
+#: blocker/ui/apparmor_editor.py:347
 msgid "Allow Session D-Bus"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:325
+#: blocker/ui/apparmor_editor.py:347
 msgid "include <abstractions/dbus-session>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:342
+#: blocker/ui/apparmor_editor.py:364
 msgid "Hardware, Audio, Camera & Secrets"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:342
+#: blocker/ui/apparmor_editor.py:364
 msgid "Note: AppArmor 'deny' rules always take precedence"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:345
+#: blocker/ui/apparmor_editor.py:367
 msgid "Block SSH, GPG & Cloud Keys"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:346
+#: blocker/ui/apparmor_editor.py:368
 msgid "Denies ~/.ssh, ~/.gnupg, ~/.aws, ~/.kube"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:350
+#: blocker/ui/apparmor_editor.py:372
 msgid "Strict Private Files Abstraction"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:351
+#: blocker/ui/apparmor_editor.py:373
 msgid "include <abstractions/private-files-strict>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:355
+#: blocker/ui/apparmor_editor.py:377
 msgid "Allow 3D GPU (DRI/Mesa/Vulkan)"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:356
+#: blocker/ui/apparmor_editor.py:378
 msgid "dri-common, mesa, opengl, vulkan"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:360
+#: blocker/ui/apparmor_editor.py:382
 msgid "Deny Audio & Microphone"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:361
+#: blocker/ui/apparmor_editor.py:383
 msgid "Denies /dev/snd/**, PipeWire & Pulse"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:365
+#: blocker/ui/apparmor_editor.py:387
 msgid "Allow Audio & PipeWire"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:366
+#: blocker/ui/apparmor_editor.py:388
 msgid "include <abstractions/audio> + sockets"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:370
+#: blocker/ui/apparmor_editor.py:392
 msgid "Deny Camera (/dev/video*)"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:370
+#: blocker/ui/apparmor_editor.py:392
 msgid "deny /dev/video* rwlkm,"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:373
+#: blocker/ui/apparmor_editor.py:395
 msgid "Allow Camera"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:373
+#: blocker/ui/apparmor_editor.py:395
 msgid "include <abstractions/video>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:376
+#: blocker/ui/apparmor_editor.py:398
 msgid "Deny Raw USB (/dev/bus/usb)"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:376
+#: blocker/ui/apparmor_editor.py:398
 msgid "deny /dev/bus/usb/** rwlkm,"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:379
+#: blocker/ui/apparmor_editor.py:401
 msgid "Allow Raw USB"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:379
+#: blocker/ui/apparmor_editor.py:401
 msgid "include <abstractions/devices-usb>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:396
+#: blocker/ui/apparmor_editor.py:418
 msgid "User Home Directory Overrides"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:396
+#: blocker/ui/apparmor_editor.py:418
 #, python-brace-format
 msgid "Per-folder local rules under @{HOME}/"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:402
+#: blocker/ui/apparmor_editor.py:424
 msgid "Default"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:405
+#: blocker/ui/apparmor_editor.py:427
 #: blocker/ui/ufw_page.py:258
 msgid "Deny"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:414
+#: blocker/ui/apparmor_editor.py:436
 msgid "Custom Path Glob Rules"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:414
+#: blocker/ui/apparmor_editor.py:436
 #, python-brace-format
 msgid "e.g. @{HOME}/Projects/** or /mnt/games/**"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:417
+#: blocker/ui/apparmor_editor.py:439
 #, python-brace-format
 msgid "@{HOME}/Projects/**"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:420
+#: blocker/ui/apparmor_editor.py:442
 msgid "rwk"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:422
+#: blocker/ui/apparmor_editor.py:444
 msgid "deny"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:424
+#: blocker/ui/apparmor_editor.py:446
 msgid "+ Add"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:451
+#: blocker/ui/apparmor_editor.py:473
 msgid "Staged Local Override (/etc/apparmor.d/local/)"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:459
+#: blocker/ui/apparmor_editor.py:481
 #, python-brace-format
 msgid ""
 "Optional raw AppArmor rules, e.g.:\n"
@@ -1666,65 +1670,65 @@ msgid ""
 "  owner @{HOME}/.custom/** rw,"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:464
+#: blocker/ui/apparmor_editor.py:486
 msgid "Custom Raw Statements"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:469
+#: blocker/ui/apparmor_editor.py:491
 msgid "Base Profile Source"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:474
+#: blocker/ui/apparmor_editor.py:496
 msgid "Parsed Capabilities && Rules"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:506
+#: blocker/ui/apparmor_editor.py:528
 msgid "No AppArmor profile selected"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:522
+#: blocker/ui/apparmor_editor.py:544
 msgid "Includes OK"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:528
+#: blocker/ui/apparmor_editor.py:550
 msgid "Missing Include"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:571
+#: blocker/ui/apparmor_editor.py:594
 #, python-brace-format
 msgid "<b>✓ Ready to Enforce:</b> {summary}"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:577
+#: blocker/ui/apparmor_editor.py:600
 #, python-brace-format
 msgid "<b>Complain Soak Check:</b> {summary}"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:584
+#: blocker/ui/apparmor_editor.py:607
 #, python-brace-format
 msgid "<b>Complain Activity:</b> {summary}"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:585
+#: blocker/ui/apparmor_editor.py:608
 #, python-brace-format
 msgid "<br>{sample_txt}"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:595
+#: blocker/ui/apparmor_editor.py:618
 #, python-brace-format
 msgid "<b>Profile:</b> <code>{file_path}</code> &nbsp;·&nbsp; <b>Attachment:</b> <code>{att_display}</code> &nbsp;·&nbsp; <b>Local:</b> <code>/etc/apparmor.d/{local_include}</code>"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:685
+#: blocker/ui/apparmor_editor.py:708
 #, python-brace-format
 msgid "{n_items} distinct suggestion(s) — click '+ Allow Selected Rule in local/' then Validate & Review Diff."
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:700
+#: blocker/ui/apparmor_editor.py:723
 msgid "Sensitive Rule Warning"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:701
+#: blocker/ui/apparmor_editor.py:724
 #, python-brace-format
 msgid ""
 "{sensitive_warning}\n"
@@ -1732,11 +1736,11 @@ msgid ""
 "Append '{suggested_rule}' to local/ override anyway?"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:798
+#: blocker/ui/apparmor_editor.py:821
 msgid "Overwrite with Custom Blocker Template?"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:799
+#: blocker/ui/apparmor_editor.py:822
 #, python-brace-format
 msgid ""
 "This will replace '{file_path}' (currently from {value}) with a basic desktop profile generated by Blocker in Complain mode.\n"
@@ -1749,15 +1753,58 @@ msgid ""
 "The original file (including its copyright & GPLv2 license header) will be preserved at the top, backed up to /etc/apparmor.d/.blocker-backups/, and stored in Blocker's rollback history. Continue?"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:830
+#: blocker/ui/apparmor_editor.py:853
 msgid "Template Ready (Unstaged)"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:863
+#: blocker/ui/apparmor_editor.py:951
+#, python-brace-format
+msgid "Blocker's copy <code>{copy}</code> replaces this packaged profile, which stays disabled. Change the mode on the copy; choosing this file's own mode there brings it back."
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:965
+#, python-brace-format
+msgid "<b>The package updated {original}</b> after Blocker copied it. Refresh the copy to pick up upstream fixes; it keeps its mode."
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:971
+#, python-brace-format
+msgid "<b>{original} is gone</b>, probably removed with its package. This copy still loads."
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:976
+#, python-brace-format
+msgid "Blocker's copy of the packaged <code>{original}</code>, so the packaged file stays untouched. Choosing the packaged file's own mode goes back to it and removes the copy."
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:992
+msgid "Can't Refresh the Copy"
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:1013
+msgid "Change the Copy Instead"
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:1014
+#, python-brace-format
+msgid "{copy} replaces this profile. Open it to change the mode."
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:1037
+msgid "No Changes"
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:1037
+msgid "Profile settings match the current files on disk."
+msgstr ""
+
+#: blocker/ui/apparmor_editor.py:1048
+#: blocker/ui/apparmor_editor.py:935
 msgid "AppArmor Syntax Validation Failed"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:864
+#: blocker/ui/apparmor_editor.py:1049
+#: blocker/ui/apparmor_editor.py:936
 #, python-brace-format
 msgid ""
 "apparmor_parser reported an error in the staged policy:\n"
@@ -1765,71 +1812,96 @@ msgid ""
 "{err}"
 msgstr ""
 
-#: blocker/ui/apparmor_editor.py:1031
-msgid "No Changes"
-msgstr ""
-
-#: blocker/ui/apparmor_editor.py:1031
-msgid "Profile settings match the current files on disk."
-msgstr ""
-
-#: blocker/ui/apparmor_page.py:51
+#: blocker/ui/apparmor_page.py:53
 msgid "Filter /etc/apparmor.d/ profiles…"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:57
+#: blocker/ui/apparmor_page.py:59
 msgid "Valid / Compilable Profiles"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:58
+#: blocker/ui/apparmor_page.py:60
 msgid "Core Package (apparmor)"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:59
+#: blocker/ui/apparmor_page.py:61
 msgid "Community Suite (apparmor.d)"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:60
+#: blocker/ui/apparmor_page.py:62
 msgid "All Files in /etc/apparmor.d/"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:61
+#: blocker/ui/apparmor_page.py:63
 msgid "Enforce Mode"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:62
+#: blocker/ui/apparmor_page.py:64
 msgid "Complain Mode"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:63
+#: blocker/ui/apparmor_page.py:65
 msgid "Quiet Complain (Ready to Enforce)"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:64
+#: blocker/ui/apparmor_page.py:66
 msgid "Has Recent Denials / Complaints"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:65
+#: blocker/ui/apparmor_page.py:67
 msgid "Unconfined Stubs"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:66
+#: blocker/ui/apparmor_page.py:68
 msgid "Disabled Profiles"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:67
+#: blocker/ui/apparmor_page.py:69
 msgid "With Local Overrides"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:68
+#: blocker/ui/apparmor_page.py:70
 msgid "Missing Shared Includes"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:72
+#: blocker/ui/apparmor_page.py:74
 msgid "0 profiles"
 msgstr ""
 
-#: blocker/ui/apparmor_page.py:166
+#: blocker/ui/apparmor_page.py:153
+msgid "⚠ Missing Inc"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:155
+#, python-brace-format
+msgid "↪ {copy}"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:157
+msgid "● Enforce"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:158
+msgid "◐ Complain"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:159
+msgid "○ Stub"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:160
+msgid "✕ Disabled"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:163
+msgid " · stale copy"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:163
+msgid " · copy"
+msgstr ""
+
+#: blocker/ui/apparmor_page.py:172
 #, python-brace-format
 msgid "{n_out} of {n_profiles} profiles"
 msgstr ""
@@ -2252,183 +2324,183 @@ msgstr ""
 msgid "{app_name} — Application Confinement, Network Radar & Firewall"
 msgstr ""
 
-#: blocker/ui/main_window.py:250
+#: blocker/ui/main_window.py:251
 #, python-brace-format
 msgid "v{version} · Security Workbench"
 msgstr ""
 
-#: blocker/ui/main_window.py:297
+#: blocker/ui/main_window.py:298
 msgid "AppArmor: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:298
+#: blocker/ui/main_window.py:299
 msgid "UFW: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:299
+#: blocker/ui/main_window.py:300
 msgid "bwrap: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:300
+#: blocker/ui/main_window.py:301
 msgid "Platform: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:301
-#: blocker/ui/main_window.py:451
+#: blocker/ui/main_window.py:302
+#: blocker/ui/main_window.py:452
 msgid "○ Live Monitor: Idle"
 msgstr ""
 
-#: blocker/ui/main_window.py:317
-#: blocker/ui/main_window.py:452
+#: blocker/ui/main_window.py:318
+#: blocker/ui/main_window.py:453
 #: blocker/ui/radar_page.py:86
 #: blocker/ui/radar_page.py:239
 msgid "▶ Start eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:318
+#: blocker/ui/main_window.py:319
 msgid "Start or stop the live eBPF network monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:319
+#: blocker/ui/main_window.py:320
 msgid "Optional live per-process network monitor (runs only while Blocker is open)"
 msgstr ""
 
-#: blocker/ui/main_window.py:325
+#: blocker/ui/main_window.py:326
 msgid "AI suggestions (MCP)"
 msgstr ""
 
-#: blocker/ui/main_window.py:327
+#: blocker/ui/main_window.py:328
 msgid ""
 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
 "Its suggestions show up as \"✦ AI suggestion\" in the Applications list. You review each\n"
 "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
 msgstr ""
 
-#: blocker/ui/main_window.py:337
-#: blocker/ui/main_window.py:571
+#: blocker/ui/main_window.py:338
+#: blocker/ui/main_window.py:584
 msgid "↻ Refresh State (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:338
+#: blocker/ui/main_window.py:339
 msgid "Refresh system state"
 msgstr ""
 
-#: blocker/ui/main_window.py:359
+#: blocker/ui/main_window.py:360
 msgid "0 privileged changes staged"
 msgstr ""
 
-#: blocker/ui/main_window.py:362
+#: blocker/ui/main_window.py:363
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:366
+#: blocker/ui/main_window.py:367
 msgid "Review Diff && Apply (pkexec)…"
 msgstr ""
 
-#: blocker/ui/main_window.py:403
+#: blocker/ui/main_window.py:404
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:431
+#: blocker/ui/main_window.py:432
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:433
+#: blocker/ui/main_window.py:434
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:448
+#: blocker/ui/main_window.py:449
 msgid "● Live Monitor: Active"
 msgstr ""
 
-#: blocker/ui/main_window.py:449
+#: blocker/ui/main_window.py:450
 #: blocker/ui/radar_page.py:232
 msgid "■ Stop eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:459
+#: blocker/ui/main_window.py:460
 #, python-brace-format
 msgid "● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s"
 msgstr ""
 
-#: blocker/ui/main_window.py:557
+#: blocker/ui/main_window.py:570
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:558
+#: blocker/ui/main_window.py:571
 msgid "Refreshing AppArmor, UFW, privileges, and history…"
 msgstr ""
 
-#: blocker/ui/main_window.py:591
+#: blocker/ui/main_window.py:604
 #, python-brace-format
 msgid "● AppArmor: {value} ({repo_n} repo)"
 msgstr ""
 
-#: blocker/ui/main_window.py:594
+#: blocker/ui/main_window.py:607
 #, python-brace-format
 msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
 msgstr ""
 
-#: blocker/ui/main_window.py:602
+#: blocker/ui/main_window.py:615
 #, python-brace-format
 msgid "● firewalld: {default_zone}"
 msgstr ""
 
-#: blocker/ui/main_window.py:605
+#: blocker/ui/main_window.py:618
 #, python-brace-format
 msgid "● UFW: {value} ({n_rules} rules)"
 msgstr ""
 
-#: blocker/ui/main_window.py:609
+#: blocker/ui/main_window.py:622
 #, python-brace-format
 msgid "● bwrap: {value}"
 msgstr ""
 
-#: blocker/ui/main_window.py:612
+#: blocker/ui/main_window.py:625
 #, python-brace-format
 msgid "{sb_dot} SB: {secure_boot_state} · {tpm_state}"
 msgstr ""
 
-#: blocker/ui/main_window.py:617
+#: blocker/ui/main_window.py:630
 #, python-brace-format
 msgid "Lockdown: {lockdown_state} · Boot: {boot_mode}"
 msgstr ""
 
-#: blocker/ui/main_window.py:626
+#: blocker/ui/main_window.py:639
 #, python-brace-format
 msgid "  History && Rollback ({prob_n}⚠)"
 msgstr ""
 
-#: blocker/ui/main_window.py:628
+#: blocker/ui/main_window.py:641
 msgid "  History && Rollback"
 msgstr ""
 
-#: blocker/ui/main_window.py:655
+#: blocker/ui/main_window.py:668
 #, python-brace-format
 msgid "{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · "
 msgstr ""
 
-#: blocker/ui/main_window.py:658
+#: blocker/ui/main_window.py:671
 #, python-brace-format
 msgid "{n_profiles} AppArmor profiles · "
 msgstr ""
 
-#: blocker/ui/main_window.py:660
+#: blocker/ui/main_window.py:673
 #, python-brace-format
 msgid "firewalld zone {default_zone} · "
 msgstr ""
 
-#: blocker/ui/main_window.py:662
+#: blocker/ui/main_window.py:675
 #, python-brace-format
 msgid "{n_rules} UFW rules · "
 msgstr ""
 
-#: blocker/ui/main_window.py:664
+#: blocker/ui/main_window.py:677
 #, python-brace-format
 msgid "{n_changes} DB history entries"
 msgstr ""
 
-#: blocker/ui/main_window.py:673
+#: blocker/ui/main_window.py:686
 #, python-brace-format
 msgid "⚡ {count} privileged change{plural} staged — review unified diff & apply via Polkit"
 msgstr ""

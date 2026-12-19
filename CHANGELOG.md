@@ -4,6 +4,19 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-19
+
+### Changed
+- **Packaged profiles stay untouched in every mode.** On systems without apparmor.d's `aa-install`, enforcing a profile that a package ships in Complain mode used to edit the package's file. Blocker now writes its own copy (`/etc/apparmor.d/blocker.<name>`), marks the packaged file disabled without unloading it (the copy takes over the same profile name, so running apps stay confined throughout), and loads the copy. The copy records the packaged file's checksum: when a package update changes the original, the editor says so and offers **Refresh Copy**, which rebuilds it in the same mode. Choosing the packaged file's own mode goes back to it and removes the copy. In the AppArmor list the copy is marked "copy" or "stale copy" and the packaged file shows "↪ blocker.<name>"; the packaged file can't be re-enabled while the copy exists.
+- **Colour scheme switches restyle everything.** Switching KDE colour scheme or accent while Blocker runs now recolours every panel, badge and banner, not just the window frame.
+- The last four very complex functions (AppArmor profile parsing, privilege analysis, profile cloning and the editor's staging) are split up. Parsing, cloning and staging were checked against the old code: identical results on every profile in a real `/etc/apparmor.d` (836 files) and on 1,536 editor states.
+
+### Fixed
+- An app whose launcher starts it as root and whose binary is setuid to another user was shown as Elevated instead of Root.
+
+### Documentation
+- SECURITY.md says what Blocker's own AppArmor profile cannot stop (Bubblewrap and `pkexec` run outside it, and a compromised Blocker can change how apps launch but cannot approve root changes) and what would make it a boundary.
+
 ## [0.13.0] - 2026-12-19
 
 ### Added

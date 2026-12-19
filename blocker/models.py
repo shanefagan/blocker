@@ -150,6 +150,8 @@ class AppArmorProfile:
     raw_content: str = ""
     missing_includes: list[str] = field(default_factory=list)
     force_complain: bool = False  # /etc/apparmor.d/force-complain/<file> link: loaded in complain mode
+    copy_of: str = ""  # Blocker's copy of a packaged profile (in another mode): the packaged file's path
+    copy_stale: bool = False  # the packaged file changed (or went away) since the copy was made
 
     @property
     def file_mode(self) -> AppArmorMode:
@@ -532,5 +534,6 @@ class PrivilegedAction:
     new_content: str = ""
     old_content: str = ""
     enabled: bool = False
+    keep_loaded: bool = False  # set_disable_symlink: link only; a copy with the same profile name replaces it
     argv: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)

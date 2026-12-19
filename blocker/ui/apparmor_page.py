@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -121,46 +123,50 @@ class AppArmorPage(QWidget):
                 self.list_widget.setCurrentRow(idx)
                 break
 
+    def _passes(self, p: AppArmorProfile, mode_filter: str) -> bool:
+        checks = {
+            "healthy": lambda: p.is_healthy,
+            "core": lambda: p.origin == ProfileOrigin.CORE_REPO,
+            "apparmor_d": lambda: p.origin == ProfileOrigin.APPARMOR_D,
+            "enforce": lambda: p.mode == AppArmorMode.ENFORCE,
+            "complain": lambda: p.mode == AppArmorMode.COMPLAIN,
+            "quiet_complain": lambda: (
+                assess_promotion(p, self._complain_activity, 7, observed_runs=self._observed_runs).ready
+            ),
+            "has_logs": lambda: bool(
+                self._log_suggestions.get(p.profile_name) or self._log_suggestions.get(p.filename)
+            ),
+            "unconfined": lambda: p.mode == AppArmorMode.UNCONFINED,
+            "disabled": lambda: p.mode == AppArmorMode.DISABLED,
+            "overridden": lambda: p.managed_overrides.has_any_rule() or bool(p.local_unmanaged_content.strip()),
+            "broken": lambda: not p.is_healthy,
+        }
+        check = checks.get(mode_filter)
+        return check is None or check()
+
+    @staticmethod
+    def _matches(p: AppArmorProfile, q: str) -> bool:
+        return not q or q in p.filename.lower() or q in p.profile_name.lower() or q in p.attachment.lower()
+
+    def _row_tag(self, p: AppArmorProfile, copies: dict[str, str]) -> str:
+        if not p.is_healthy:
+            return tr("⚠ Missing Inc")
+        if p.mode == AppArmorMode.DISABLED and p.filename in copies:
+            return tr("↪ {copy}").format(copy=copies[p.filename])  # replaced by Blocker's copy
+        tag = {
+            AppArmorMode.ENFORCE: tr("● Enforce"),
+            AppArmorMode.COMPLAIN: tr("◐ Complain"),
+            AppArmorMode.UNCONFINED: tr("○ Stub"),
+            AppArmorMode.DISABLED: tr("✕ Disabled"),
+        }[p.mode]
+        if p.copy_of:
+            tag += tr(" · stale copy") if p.copy_stale else tr(" · copy")
+        return tag
+
     def _apply_filter(self, *_args, restore_filename: str = "") -> None:
         q = self.search_edit.text().strip().lower()
         mode_filter = self.filter_combo.currentData()
-
-        out: list[AppArmorProfile] = []
-        for p in self._profiles:
-            if mode_filter == "healthy" and not p.is_healthy:
-                continue
-            if mode_filter == "core" and p.origin != ProfileOrigin.CORE_REPO:
-                continue
-            if mode_filter == "apparmor_d" and p.origin != ProfileOrigin.APPARMOR_D:
-                continue
-            if mode_filter == "enforce" and p.mode != AppArmorMode.ENFORCE:
-                continue
-            if mode_filter == "complain" and p.mode != AppArmorMode.COMPLAIN:
-                continue
-            if (
-                mode_filter == "quiet_complain"
-                and not assess_promotion(p, self._complain_activity, 7, observed_runs=self._observed_runs).ready
-            ):
-                continue
-            if mode_filter == "has_logs" and not (
-                self._log_suggestions.get(p.profile_name) or self._log_suggestions.get(p.filename)
-            ):
-                continue
-            if mode_filter == "unconfined" and p.mode != AppArmorMode.UNCONFINED:
-                continue
-            if mode_filter == "disabled" and p.mode != AppArmorMode.DISABLED:
-                continue
-            if mode_filter == "overridden" and not (
-                p.managed_overrides.has_any_rule() or bool(p.local_unmanaged_content.strip())
-            ):
-                continue
-            if mode_filter == "broken" and p.is_healthy:
-                continue
-
-            if q and q not in p.filename.lower() and q not in p.profile_name.lower() and q not in p.attachment.lower():
-                continue
-            out.append(p)
-
+        out = [p for p in self._profiles if self._passes(p, mode_filter) and self._matches(p, q)]
         self._filtered = out
         self.count_lbl.setText(
             tr("{n_out} of {n_profiles} profiles").format(n_out=len(out), n_profiles=len(self._profiles))
@@ -169,16 +175,9 @@ class AppArmorPage(QWidget):
         self.list_widget.blockSignals(True)
         self.list_widget.clear()
         restore_idx = 0
+        copies = {Path(c.copy_of).name: c.filename for c in self._profiles if c.copy_of}
         for idx, p in enumerate(out):
-            tag = {
-                AppArmorMode.ENFORCE: "● Enforce",
-                AppArmorMode.COMPLAIN: "◐ Complain",
-                AppArmorMode.UNCONFINED: "○ Stub",
-                AppArmorMode.DISABLED: "✕ Disabled",
-            }[p.mode]
-            if not p.is_healthy:
-                tag = "⚠ Missing Inc"
-            item = QListWidgetItem(f"{p.filename}   [{tag}]")
+            item = QListWidgetItem(f"{p.filename}   [{self._row_tag(p, copies)}]")
             self.list_widget.addItem(item)
             if restore_filename and p.filename == restore_filename:
                 restore_idx = idx
