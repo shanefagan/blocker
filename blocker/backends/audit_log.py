@@ -27,7 +27,7 @@ AUDITD_CONF = Path("/etc/audit/auditd.conf")
 # audit 4 keeps its pid file in /run/audit/, older releases in /run/
 AUDITD_PIDS = (Path("/run/audit/auditd.pid"), Path("/run/auditd.pid"))
 ADMIN_GROUPS = ("wheel", "sudo", "adm")  # the groups the root helper may give read access
-MAX_LINES = 20000
+MAX_LINES = 200_000  # about a week of a busy desktop's complain-mode messages
 _FILE_RE = re.compile(r"^audit\.log(?:\.(\d{1,3}))?$")
 _AUDIT_RE = re.compile(r"msg=audit\((\d+(?:\.\d+)?):(\d+)\):\s*(.*)$")
 _JOURNAL_ID_RE = re.compile(r"audit\((\d+(?:\.\d+)?:\d+)\)")
@@ -152,19 +152,30 @@ def parse_audit_lines(raw: bytes, kinds: tuple[str, ...], since: float) -> list[
     return out
 
 
-def _audit_lines(kinds: tuple[str, ...], since: float) -> list[tuple[str, str]]:
+def _first_timestamp(raw: bytes) -> float | None:
+    m = _AUDIT_RE.search(raw[:4096].split(b"\n", 1)[0].decode("utf-8", errors="replace"))
+    return float(m.group(1)) if m else None
+
+
+def _audit_lines(kinds: tuple[str, ...], since: float) -> tuple[list[tuple[str, str]], float]:
+    """AppArmor lines from auditd's files, and when those files start (`since` if they reach back
+    that far; auditd rotates by size, so a busy log may hold less than the window)."""
     lines: list[tuple[str, str]] = []
+    start = time.time()
     for f in _audit_files():
         try:
             if f.stat().st_mtime < since:
-                break  # this file and every older one end before the window
+                return lines, since  # this file and every older one end before the window
             raw = f.read_bytes()
         except OSError:
             continue
+        first = _first_timestamp(raw)
+        if first is not None:
+            start = min(start, first)
         lines = parse_audit_lines(raw, kinds, since) + lines
-        if len(lines) >= MAX_LINES:
-            break
-    return lines
+        if first is not None and first <= since:
+            return lines, since
+    return lines, max(start, since)
 
 
 def _journal_lines(kinds: tuple[str, ...], window_days: int) -> list[str]:
@@ -197,6 +208,16 @@ def _journal_lines(kinds: tuple[str, ...], window_days: int) -> list[str]:
 def apparmor_log_lines(window_days: int = 7, kinds: tuple[str, ...] = ("ALLOWED", "DENIED")) -> list[str]:
     """AppArmor messages from the last `window_days` days, oldest first, in `journalctl -o
     short-unix` shape, from the journal and auditd's log (each message once)."""
+    return _read(window_days, kinds)[0]
+
+
+def log_coverage(window_days: int = 7, kinds: tuple[str, ...] = ("ALLOWED", "DENIED")) -> float:
+    """From when the readable logs cover the window: its start, or later where auditd has rotated
+    older messages away. While auditd runs and its log is unreadable, nothing is covered (now)."""
+    return _read(window_days, kinds)[1]
+
+
+def _read(window_days: int, kinds: tuple[str, ...]) -> tuple[list[str], float]:
     key = (window_days, kinds)
     hit = _cache.get(key)
     if hit is not None and time.monotonic() - hit[0] < _CACHE_SECONDS:
@@ -211,10 +232,14 @@ def apparmor_log_lines(window_days: int = 7, kinds: tuple[str, ...] = ("ALLOWED"
         ts = line.split(maxsplit=1)[0] if line else ""
         with contextlib.suppress(ValueError):
             merged.append((float(ts), line))
-    for event_id, line in _audit_lines(kinds, since):
-        if event_id not in seen:
-            merged.append((float(event_id.split(":", 1)[0]), line))
+    state = audit_log_state()
+    covered = since
+    if state.running:
+        audit, covered = _audit_lines(kinds, since) if state.readable else ([], time.time())
+        for event_id, line in audit:
+            if event_id not in seen:
+                merged.append((float(event_id.split(":", 1)[0]), line))
     merged.sort(key=lambda x: x[0])
-    lines = [line for _, line in merged[-MAX_LINES:]]
-    _cache[key] = (time.monotonic(), lines)
-    return lines
+    result = ([line for _, line in merged[-MAX_LINES:]], covered)
+    _cache[key] = (time.monotonic(), result)
+    return result

@@ -29,6 +29,7 @@ def audit_dir(tmp_path, monkeypatch):
     d = tmp_path / "var-log-audit"  # the path conftest points audit_log.AUDIT_DIR at
     d.mkdir()
     monkeypatch.setattr(audit_log, "_journal_lines", lambda kinds, days: [])
+    monkeypatch.setattr(audit_log, "auditd_running", lambda: True)
     return d
 
 
@@ -84,11 +85,12 @@ def test_complain_scan_and_suggestions_read_the_audit_log(audit_dir):
 
 
 def test_state_needs_a_running_auditd_and_a_readable_log(audit_dir, monkeypatch):
-    assert audit_log.audit_log_state() == audit_log.AuditLogState(running=False, readable=False)
+    assert audit_log.audit_log_state() == audit_log.AuditLogState(running=True, readable=False)
+    assert audit_log.audit_log_state().blind
+    assert audit_log.log_coverage(7) == pytest.approx(time.time(), abs=5)  # blind: nothing watched
     (audit_dir / "audit.log").write_text("")
     audit_log.AUDITD_CONF.write_text("log_file = /var/log/audit/audit.log\nlog_group = wheel\n")
     audit_log._cache.clear()
-    monkeypatch.setattr(audit_log, "auditd_running", lambda: True)
     state = audit_log.audit_log_state()
     assert state.running and state.readable and not state.blind and state.log_group == "wheel"
     (audit_dir / "audit.log").chmod(0)
@@ -191,3 +193,68 @@ def test_auditd_is_found_by_pid_file_or_process(tmp_path):
     assert audit_log.find_auditd((tmp_path / "missing.pid",), proc)  # found by scanning /proc
     (proc / "1215" / "comm").write_text("bash\n")
     assert not audit_log.find_auditd((tmp_path / "missing.pid",), proc)
+
+
+def test_coverage_is_how_far_back_the_rotated_logs_reach(audit_dir):
+    (audit_dir / "audit.log").write_text(
+        "type=DAEMON_START msg=audit(%.3f:1): op=start\n" % (NOW - 5 * 3600)
+        + _avc(NOW - 60, 2, "ALLOWED", "ghostty", "/usr/bin/x")
+        + "\n"
+    )
+    assert audit_log.log_coverage(7) == pytest.approx(NOW - 5 * 3600, abs=0.01)
+    audit_log._cache.clear()
+    (audit_dir / "audit.log.1").write_text("type=DAEMON_START msg=audit(%.3f:0): op=start\n" % (NOW - 9 * 86400))
+    assert audit_log.log_coverage(7) == pytest.approx(NOW - 7 * 86400, abs=5)
+
+
+def test_ledger_joins_reads_and_keeps_rotated_complaints(tmp_path):
+    ledger = tmp_path / "ledger.json"
+    day = 86400.0
+    t0 = NOW - 8 * day
+    quiet: dict = {}
+    # Daily reads, each reaching back past the one before: continuous coverage
+    for i in range(8):
+        now = t0 + i * day
+        since, _ = enforce_advisor.update_ledger(quiet, now - 1.02 * day, now, ledger)
+    assert since == pytest.approx(t0 - 1.02 * day)
+    # A two-day gap breaks it
+    since, _ = enforce_advisor.update_ledger(quiet, NOW + 2 * day - 0.5 * day, NOW + 2 * day, ledger)
+    assert since == pytest.approx(NOW + 1.5 * day)
+
+    stats = {
+        "ghostty": enforce_advisor.ProfileComplaintStats("ghostty", 3, NOW - day, ["exec -> /usr/bin/arch-update"])
+    }
+    _, last = enforce_advisor.update_ledger(stats, NOW - 0.5 * day, NOW, ledger)
+    assert last["ghostty"][0] == NOW - day and "arch-update" in last["ghostty"][1]
+
+
+def test_scan_remembers_complaints_auditd_rotated_away(audit_dir):
+    (audit_dir / "audit.log").write_text(_avc(NOW - 60, 1, "ALLOWED", "ghostty", "/usr/bin/arch-update") + "\n")
+    assert enforce_advisor.scan_complain_activity(7)["ghostty"].complaint_count == 1
+    (audit_dir / "audit.log").write_text(_avc(NOW - 30, 2, "ALLOWED", "brave", "/etc/os-release") + "\n")
+    audit_log._cache.clear()
+    act = enforce_advisor.scan_complain_activity(7)
+    assert "rotated" in act["ghostty"].samples[0] and act["brave"].complaint_count == 1
+
+
+def test_short_watch_is_not_a_quiet_week(tmp_path):
+    prof = AppArmorProfile(
+        filename="ghostty",
+        file_path=str(tmp_path / "ghostty"),
+        profile_name="ghostty",
+        attachment="",
+        flags=["complain"],
+    )
+    (tmp_path / "ghostty").write_text("")
+    act = enforce_advisor.ComplaintActivity()
+    act.watched_since = NOW - 17 * 3600
+    seen = {"ghostty": NOW - 3600}
+    res = enforce_advisor.assess_promotion(
+        prof, act, 7, observed_runs=seen, profile_mtime=NOW - 30 * 86400, log_blind=False, now=NOW
+    )
+    assert not res.ready and "17 hours" in res.summary
+    act.watched_since = NOW - 8 * 86400
+    res = enforce_advisor.assess_promotion(
+        prof, act, 7, observed_runs=seen, profile_mtime=NOW - 30 * 86400, log_blind=False, now=NOW
+    )
+    assert res.ready

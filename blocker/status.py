@@ -79,9 +79,13 @@ def status_report(
         }
     if apparmor_ok:
         from blocker.backends.audit_log import audit_log_state
+        from blocker.backends.enforce_advisor import scan_complain_activity
 
         audit = audit_log_state()
         report["health"]["apparmor_log"] = "unreadable" if audit.blind else "auditd" if audit.running else "journal"
+        if audit.running and not audit.blind:  # reading it also extends Blocker's notes of it
+            watched = scan_complain_activity(7).watched_since or time.time()
+            report["health"]["apparmor_log_watched_hours"] = round((time.time() - watched) / 3600, 1)
         report["layers"]["apparmor_profiles"] = {
             "enforce": modes.get(AppArmorMode.ENFORCE.value, 0),
             "complain": modes.get(AppArmorMode.COMPLAIN.value, 0),
@@ -158,6 +162,12 @@ def format_status(report: dict[str, Any]) -> str:
             lines.append("Health:    every enabled profile has its includes")
         if health["stale_copies"]:
             lines.append("           copies behind their packaged profile: " + _few(health["stale_copies"]))
+        hours = health.get("apparmor_log_watched_hours")
+        if hours is not None and hours < 7 * 24:
+            lines.append(
+                f"           AppArmor's log watched for {hours:.0f} of the {7 * 24} hours the Enforce check wants "
+                "(auditd keeps only the newest part; run Blocker or this daily)"
+            )
         if health.get("apparmor_log") == "unreadable":
             lines.append(
                 "           ⚠ AppArmor's log is in /var/log/audit, readable only by root: Blocker can't tell "

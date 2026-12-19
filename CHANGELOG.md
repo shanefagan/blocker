@@ -4,6 +4,14 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.2] - 2026-12-19
+
+Found by reading the audit log on a real desktop for the first time.
+
+### Fixed
+- **Blocker's own AppArmor profile blocked it from reading `/etc/pacman.conf`**, so `pacman -Q` failed inside the app (policy `package:` conditions, the apparmor.d check). It also denied `/etc/nsswitch.conf` and listing `/dev/`, and logged a `sys_ptrace` denial on every refresh for looking at root's processes, which Blocker can never read anyway. All allowed, or silenced in the `sys_ptrace` case.
+- **"Quiet for 7 days" now means Blocker saw 7 days.** auditd rotates its log by size (5 × 8 MB, about a day of messages on a desktop with hundreds of profiles in Complain mode), so a single read can't show a week. Blocker keeps a small record of which stretches of the log it has read and each profile's last complaint (`~/.local/share/blocker/complaint_ledger.json`). It suggests Enforce only after watching the whole window without a gap, and remembers complaints auditd has since rotated away. `blockerctl --status` says how much of the window has been watched, and running it daily (or opening Blocker) keeps the record unbroken.
+
 ## [0.18.1] - 2026-12-19
 
 ### Fixed

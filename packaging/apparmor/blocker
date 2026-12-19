@@ -67,6 +67,10 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /etc/default/ufw r,
   /etc/passwd r,
   /etc/group r,
+  /etc/nsswitch.conf r,
+  # pacman -Q / -Qo (package: conditions, the apparmor.d check) read pacman's configuration
+  /etc/pacman.conf r,
+  /etc/pacman.d/{,**} r,
   /etc/os-release r,
   /etc/iproute2/{,**} r,
   /etc/systemd/user/{,**} r,
@@ -81,6 +85,9 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   # Process, socket, LSM, UEFI, TPM2, IOMMU, sysctl, and BTF read-only telemetry
   # (/proc/net and /proc/mounts are symlinks to /proc/<pid>/net and /proc/<pid>/mounts)
   @{PROC}/ r,
+  /dev/ r,
+  # Other users' /proc entries (root's daemons) need a capability Blocker never has: don't log it
+  deny capability sys_ptrace,
   @{PROC}/mounts r,
   @{PROC}/[0-9]*/mounts r,
   @{PROC}/filesystems r,

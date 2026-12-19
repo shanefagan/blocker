@@ -40,6 +40,7 @@ def _private_home_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(bwrap, "WRAPPER_BIN", home / ".local/bin/blocker-bwrap-exec")
     monkeypatch.setattr(bwrap, "LOG_DIR", home / ".local/state/blocker/logs")
     monkeypatch.setattr(enforce_advisor, "PROFILE_SEEN_PATH", home / ".local/share/blocker/profile_seen.json")
+    monkeypatch.setattr(enforce_advisor, "LEDGER_PATH", home / ".local/share/blocker/complaint_ledger.json")
     monkeypatch.setattr(net_intel, "OBSERVED_CACHE_PATH", home / ".local/share/blocker/network_observed.json")
     monkeypatch.setattr(sync_bundle, "SYNC_CONFIG_PATH", home / ".config/blocker/sync.json")
     monkeypatch.setattr(suggestions, "INBOX_DIR", home / ".local/share/blocker/suggestions")
