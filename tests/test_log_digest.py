@@ -176,6 +176,8 @@ def test_background_units(monkeypatch):
     log_digest.set_background(False)
     assert calls[-1][2:4] == ["disable", "--now"]
     units = os.path.join(os.path.dirname(__file__), "..", "packaging", "systemd")
+    if not os.path.isdir(units):
+        return  # package builds (pybuild) test a copy of tests/ without packaging/
     for unit in (*log_digest.BACKGROUND_UNITS, "blocker-log-digest.service"):
         assert os.path.isfile(os.path.join(units, unit)), unit
     with open(os.path.join(units, "blocker-log-digest.service")) as fh:

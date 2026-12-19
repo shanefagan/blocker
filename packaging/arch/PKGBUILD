@@ -4,7 +4,7 @@
 # `just install` do that for you).
 
 pkgname=blocker
-pkgver=0.20.0
+pkgver=0.20.1
 pkgrel=1
 pkgdesc="Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 arch=('any')
