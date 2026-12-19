@@ -95,7 +95,7 @@ srpm:
 
 # rpmlint on the packages
 rpm-lint:
-    rpmlint target/rpm/RPMS/*/*.rpm target/rpm/SRPMS/*.rpm
+    rpmlint -r packaging/rpm/blocker.rpmlintrc target/rpm/RPMS/*/*.rpm target/rpm/SRPMS/*.rpm
 
 # Install the .rpm, check it loads, remove it (root; for a container or VM)
 rpm-smoke:

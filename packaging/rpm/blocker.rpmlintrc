@@ -1,0 +1,2 @@
+# Product and command names the spell checker doesn't know
+addFilter(r"spelling-error .*'(firewalld|blockerctl|Bubblewrap|Flatseal)'")
