@@ -1,0 +1,351 @@
+"""Incoming connections per app: what it listens on, what that port is usually for, and whether
+the firewall lets other machines reach it.
+
+Read without root from /proc/net (through the app's network report), UFW's rule files and
+firewalld over D-Bus. Policies can name the incoming ports an app needs (`inbound:`); the plan
+then opens exactly those in the firewall.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from blocker.backends.firewalld import FirewalldState
+    from blocker.models import DesktopApp, UfwState
+
+EPHEMERAL_START = 32768  # Linux's default ip_local_port_range starts here
+
+
+@dataclass(frozen=True)
+class PortInfo:
+    """A port or range that is commonly assigned to one service (IANA or de facto)."""
+
+    lo: int
+    hi: int
+    proto: str  # tcp | udp | both
+    name: str
+    apps: tuple[str, ...] = ()  # binaries or desktop IDs that usually listen here
+    note: str = ""
+    discovery: bool = False  # local-network discovery many apps listen for (mDNS, SSDP)
+
+    def covers(self, port: int, proto: str) -> bool:
+        return self.lo <= port <= self.hi and self.proto in ("both", proto)
+
+    @property
+    def label(self) -> str:
+        span = str(self.lo) if self.lo == self.hi else f"{self.lo}-{self.hi}"
+        return f"{self.name} ({span}/{self.proto if self.proto != 'both' else 'tcp+udp'})"
+
+
+# Narrow ranges first: port_info() returns the first match
+KNOWN_PORTS: tuple[PortInfo, ...] = (
+    PortInfo(20, 21, "tcp", "FTP", ("vsftpd", "proftpd", "pure-ftpd"), "sends passwords in clear text"),
+    PortInfo(22, 22, "tcp", "SSH", ("sshd",), "remote logins"),
+    PortInfo(23, 23, "tcp", "Telnet", ("telnetd",), "unencrypted remote logins"),
+    PortInfo(25, 25, "tcp", "SMTP", ("postfix", "exim", "sendmail", "master")),
+    PortInfo(53, 53, "both", "DNS", ("systemd-resolved", "dnsmasq", "named", "unbound", "avahi-daemon")),
+    PortInfo(67, 68, "udp", "DHCP", ("dhcpd", "dnsmasq", "NetworkManager", "dhclient")),
+    PortInfo(80, 80, "tcp", "HTTP", ("nginx", "httpd", "apache2", "caddy", "lighttpd")),
+    PortInfo(111, 111, "both", "RPC portmapper", ("rpcbind",), "exposes NFS and other RPC services"),
+    PortInfo(123, 123, "udp", "NTP", ("chronyd", "ntpd", "systemd-timesyncd")),
+    PortInfo(137, 139, "both", "NetBIOS / SMB", ("smbd", "nmbd"), "Windows file sharing"),
+    PortInfo(143, 143, "tcp", "IMAP", ("dovecot",)),
+    PortInfo(443, 443, "both", "HTTPS / QUIC", ("nginx", "httpd", "caddy")),
+    PortInfo(445, 445, "tcp", "SMB", ("smbd",), "Windows file sharing"),
+    PortInfo(515, 515, "tcp", "LPD printing", ("cupsd", "lpd")),
+    PortInfo(548, 548, "tcp", "AFP", ("netatalk",)),
+    PortInfo(631, 631, "both", "IPP / CUPS printing", ("cupsd", "cups-browsed")),
+    PortInfo(993, 993, "tcp", "IMAPS", ("dovecot",)),
+    PortInfo(1194, 1194, "udp", "OpenVPN", ("openvpn",)),
+    PortInfo(1714, 1764, "both", "KDE Connect / GSConnect", ("kdeconnectd", "org.kde.kdeconnect", "gsconnect")),
+    PortInfo(1900, 1900, "udp", "SSDP / UPnP discovery", discovery=True),
+    PortInfo(2049, 2049, "both", "NFS", ("nfsd", "rpc.nfsd")),
+    PortInfo(3000, 3000, "tcp", "Development web server", ("node", "grafana")),
+    PortInfo(3306, 3306, "tcp", "MySQL / MariaDB", ("mysqld", "mariadbd")),
+    PortInfo(3389, 3389, "both", "RDP remote desktop", ("krdpserver", "xrdp", "gnome-remote-desktop-daemon")),
+    PortInfo(3478, 3478, "both", "STUN / TURN (WebRTC)", ("coturn",)),
+    PortInfo(4713, 4713, "tcp", "PulseAudio network", ("pulseaudio", "pipewire-pulse")),
+    PortInfo(5000, 5000, "tcp", "UPnP / development server", ()),
+    PortInfo(5201, 5201, "both", "iperf3", ("iperf3",)),
+    PortInfo(5353, 5353, "udp", "mDNS / Zeroconf", discovery=True),
+    PortInfo(5355, 5355, "both", "LLMNR", discovery=True),
+    PortInfo(5432, 5432, "tcp", "PostgreSQL", ("postgres",)),
+    PortInfo(
+        5900,
+        5910,
+        "tcp",
+        "VNC remote desktop",
+        ("x11vnc", "vncserver", "Xvnc", "krfb", "wayvnc"),
+        "often weakly authenticated",
+    ),
+    PortInfo(6379, 6379, "tcp", "Redis", ("redis-server",), "no authentication by default"),
+    PortInfo(6600, 6600, "tcp", "MPD", ("mpd",)),
+    PortInfo(6881, 6999, "both", "BitTorrent", ("ktorrent", "qbittorrent", "transmission", "deluge", "rtorrent")),
+    PortInfo(7070, 7070, "tcp", "AnyDesk / RTSP", ("anydesk",)),
+    PortInfo(8000, 8000, "tcp", "Development web server", ("python3", "python")),
+    PortInfo(8080, 8080, "tcp", "HTTP alternate / proxy", ()),
+    PortInfo(8096, 8096, "tcp", "Jellyfin", ("jellyfin",)),
+    PortInfo(8384, 8384, "tcp", "Syncthing web UI", ("syncthing",), "should stay on this machine"),
+    PortInfo(9090, 9090, "tcp", "Cockpit / Prometheus", ("cockpit-ws", "prometheus")),
+    PortInfo(11434, 11434, "tcp", "Ollama API", ("ollama",), "no authentication; keep it on this machine"),
+    PortInfo(21027, 21027, "udp", "Syncthing discovery", ("syncthing",)),
+    PortInfo(22000, 22000, "both", "Syncthing", ("syncthing",)),
+    PortInfo(24800, 24800, "tcp", "Synergy / Barrier / Input Leap", ("barriers", "input-leaps", "synergy")),
+    PortInfo(27017, 27017, "tcp", "MongoDB", ("mongod",), "no authentication by default"),
+    PortInfo(27031, 27036, "both", "Steam Remote Play / LAN transfer", ("steam", "steamwebhelper")),
+    PortInfo(32400, 32400, "tcp", "Plex", ("plexmediaserver",)),
+    PortInfo(
+        51413, 51413, "both", "BitTorrent (Transmission)", ("transmission", "transmission-gtk", "transmission-qt")
+    ),
+    PortInfo(53317, 53317, "both", "LocalSend", ("localsend",)),
+)
+
+
+def port_info(port: int, proto: str) -> PortInfo | None:
+    return next((p for p in KNOWN_PORTS if p.covers(port, proto)), None)
+
+
+def expected_for(info: PortInfo | None, app: DesktopApp) -> bool | None:
+    """Whether the port's usual service fits this app; None for ports without a usual service."""
+    if info is None or not info.apps:
+        return None
+    names = {app.app_id.lower(), app.binary_name.lower()}
+    return any(a.lower() in names or a.lower() in app.app_id.lower() for a in info.apps)
+
+
+# ---------------------------------------------------------------------------
+# Firewall view
+# ---------------------------------------------------------------------------
+@dataclass
+class FirewallView:
+    backend: str = "none"  # firewalld | ufw | nftables | none
+    ufw: UfwState | None = None
+    firewalld: FirewalldState | None = None
+
+
+def load_firewall_view() -> FirewallView:
+    from blocker.backends.firewall import detect_firewall_backend
+    from blocker.backends.firewalld import load_firewalld_state
+    from blocker.backends.ufw import load_ufw_state
+
+    backend = detect_firewall_backend()
+    return FirewallView(
+        backend=backend,
+        ufw=load_ufw_state(),
+        firewalld=load_firewalld_state() if backend == "firewalld" else None,
+    )
+
+
+def _ports_in(spec: str, proto: str) -> list[tuple[int, int]]:
+    """'80,443' / '6881:6889' / '1714:1764/tcp|1714:1764/udp' -> port ranges matching proto."""
+    out: list[tuple[int, int]] = []
+    for part in spec.replace("|", ",").split(","):
+        part = part.strip()
+        if not part or part == "any":
+            continue
+        if "/" in part:
+            part, p = part.rsplit("/", 1)
+            if p not in (proto, "any"):
+                continue
+        lo, _, hi = part.replace("-", ":").partition(":")
+        if lo.isdigit():
+            out.append((int(lo), int(hi) if hi.isdigit() else int(lo)))
+    return out
+
+
+def _ufw_verdict(view: FirewallView, port: int, proto: str) -> tuple[str, str]:
+    ufw = view.ufw
+    if ufw is None or not (ufw.service_active and ufw.enabled_in_conf):
+        return "open", "UFW is off"
+    presets = {p.name: p.ports for p in ufw.app_presets}
+    for rule in ufw.rules:
+        if rule.direction != "in" or rule.ipv6:
+            continue
+        if rule.protocol not in ("any", proto) and not rule.app_name:
+            continue
+        if rule.app_name:
+            ranges = _ports_in(presets.get(rule.app_name, ""), proto)
+        elif rule.dst_port in ("any", ""):
+            ranges = [(1, 65535)]
+        else:
+            ranges = _ports_in(rule.dst_port, proto)
+        if not any(lo <= port <= hi for lo, hi in ranges):
+            continue
+        src = "" if rule.src_addr in ("0.0.0.0/0", "::/0", "any") else f" from {rule.src_addr}"
+        text = f"ufw {rule.action} {rule.human_to}{src}".strip()
+        if rule.action in ("allow", "limit"):
+            return ("allowed", text)
+        return "blocked", text
+    default = ufw.default_input.upper()
+    if default == "ACCEPT":
+        return "open", "UFW's default for incoming traffic is allow"
+    return "blocked", f"UFW's default for incoming traffic ({default.lower()})"
+
+
+def _firewalld_verdict(view: FirewallView, port: int, proto: str) -> tuple[str, str]:
+    fw = view.firewalld
+    if fw is None or not fw.running:
+        return "open", "firewalld is not running"
+    rich = False
+    for name in fw.shown_zones:
+        zone = fw.zones.get(name)
+        if zone is None:
+            continue
+        if zone.target.upper() == "ACCEPT":
+            return "allowed", f"zone {name} accepts everything"
+        for p, pr in zone.ports:
+            if pr == proto and any(lo <= port <= hi for lo, hi in _ports_in(p, proto)):
+                return "allowed", f"port {p}/{pr} in zone {name}"
+        for svc in zone.services:
+            details = fw.services.get(svc)
+            for p, pr in details.ports if details else []:
+                if pr == proto and any(lo <= port <= hi for lo, hi in _ports_in(p, proto)):
+                    return "allowed", f"service {svc} in zone {name}"
+        rich = rich or bool(zone.rich_rules)
+    note = " (rich rules not checked)" if rich else ""
+    return "blocked", f"not allowed in zone {fw.default_zone}{note}"
+
+
+def firewall_verdict(view: FirewallView, port: int, proto: str) -> tuple[str, str]:
+    """('allowed' | 'blocked' | 'open' | 'unknown', the rule or setting that decides) for incoming traffic."""
+    if view.backend == "firewalld":
+        return _firewalld_verdict(view, port, proto)
+    if view.backend == "ufw":
+        return _ufw_verdict(view, port, proto)
+    if view.backend == "nftables":
+        return "unknown", "nftables rules are not read by Blocker"
+    return "open", "no firewall is running"
+
+
+# ---------------------------------------------------------------------------
+# Per app
+# ---------------------------------------------------------------------------
+@dataclass
+class InboundPort:
+    proto: str
+    port: int
+    address: str
+    scope: str  # local | network | address
+    service: PortInfo | None
+    expected: bool | None
+    firewall: str  # allowed | blocked | open | unknown | local
+    rule: str
+    in_policy: bool = False
+
+    @property
+    def reachable(self) -> bool:
+        """Other machines can connect (or may, when the firewall can't be read)."""
+        return self.scope != "local" and self.firewall in ("allowed", "open", "unknown")
+
+    @property
+    def discovery(self) -> bool:
+        return self.service is not None and self.service.discovery
+
+    @property
+    def where(self) -> str:
+        return {"local": "this machine only", "network": "every network"}.get(self.scope, self.address)
+
+    def as_dict(self) -> dict:
+        return {
+            "port": self.port,
+            "proto": self.proto,
+            "address": self.address,
+            "scope": self.scope,
+            "service": self.service.name if self.service else None,
+            "expected": self.expected,
+            "discovery": self.discovery,
+            "firewall": self.firewall,
+            "rule": self.rule,
+            "reachable": self.reachable,
+            "in_policy": self.in_policy,
+        }
+
+    def summary(self) -> str:
+        usual = f", usually {self.service.name}" if self.service else ""
+        odd = " (not this app's usual service)" if self.expected is False else ""
+        return f"{self.port}/{self.proto} on {self.where}{usual}{odd}: {self.firewall} ({self.rule})"
+
+
+@dataclass
+class InboundReport:
+    ports: list[InboundPort] = field(default_factory=list)
+
+    @property
+    def reachable(self) -> list[InboundPort]:
+        return [p for p in self.ports if p.reachable]
+
+    @property
+    def services(self) -> list[InboundPort]:
+        """Reachable ports other than local-network discovery: real incoming services."""
+        return [p for p in self.reachable if not p.discovery]
+
+
+def _scope(address: str) -> str:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return "address"
+    if ip.is_loopback:
+        return "local"
+    if ip.is_unspecified:
+        return "network"
+    return "address"
+
+
+def policy_inbound(app: DesktopApp) -> list[dict]:
+    """The incoming ports the app's policy allows ([] without policy files)."""
+    from blocker import policy, policy_render
+
+    if not policy_render.policy_enabled():
+        return []
+    try:
+        res = policy_render.resolve(app.app_id, app.binary_name)
+    except (policy.PolicyError, OSError):
+        return []
+    value = res.value("inbound", [])
+    return list(value) if isinstance(value, list) else []
+
+
+def _in_policy(entries: list[dict], port: int, proto: str) -> bool:
+    for e in entries:
+        lo, _, hi = str(e.get("port", "")).partition("-")
+        if lo.isdigit() and int(lo) <= port <= int(hi or lo) and e.get("proto", "tcp") in (proto, "both"):
+            return True
+    return False
+
+
+def inbound_report(app: DesktopApp, view: FirewallView) -> InboundReport:
+    """Each port the app listens on, its usual service and the firewall's verdict."""
+    entries = policy_inbound(app)
+    seen: set[tuple[str, int, str]] = set()
+    ports: list[InboundPort] = []
+    for proto, address, port in app.net_report.listeners:
+        info = port_info(port, proto)
+        if proto == "udp" and port >= EPHEMERAL_START and info is None:
+            continue  # an unconnected client socket (DNS, QUIC), not a service
+        scope = _scope(address)
+        if (proto, port, scope) in seen:
+            continue
+        seen.add((proto, port, scope))
+        if scope == "local":
+            verdict, rule = "local", "loopback address"
+        else:
+            verdict, rule = firewall_verdict(view, port, proto)
+        ports.append(
+            InboundPort(
+                proto=proto,
+                port=port,
+                address=address,
+                scope=scope,
+                service=info,
+                expected=expected_for(info, app),
+                firewall=verdict,
+                rule=rule,
+                in_policy=_in_policy(entries, port, proto),
+            )
+        )
+    ports.sort(key=lambda p: (not p.reachable, p.port, p.proto))
+    return InboundReport(ports)

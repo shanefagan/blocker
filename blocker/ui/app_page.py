@@ -57,6 +57,7 @@ from blocker.backends.bwrap import (
     save_bwrap_profile,
 )
 from blocker.backends.history_db import ChangeRecord, HistoryDB
+from blocker.backends.inbound import FirewallView, InboundReport
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.portal_intel import revoke_portal_grant
@@ -67,6 +68,7 @@ from blocker.backends.profile_cloner import (
     suggest_similar_bwrap_apps,
     suggest_similar_profiles,
 )
+from blocker.backends.risk import Risk
 from blocker.backends.ufw import build_ufw_add_argv
 from blocker.i18n import tr, trn
 from blocker.models import (
@@ -93,6 +95,19 @@ from blocker.ui.widgets import (
 )
 
 
+def _risk_tip(risk: Risk) -> str:
+    head = {"low": tr("Low risk"), "medium": tr("Medium risk"), "high": tr("High risk")}[risk.level]
+    reasons = "\n".join(f"• {r.text(tr)}" for r in risk.parts) or tr("• Nothing stands out")
+    return f"{head} ({risk.score})\n{reasons}"
+
+
+def clear_layout(layout) -> None:
+    while layout.count():
+        child = layout.takeAt(0)
+        if child.widget():
+            child.widget().deleteLater()
+
+
 def _gap_places(app: DesktopApp) -> str:
     """Where a wrapped app's unsandboxed instances came from, without repeats."""
     return ", ".join(dict.fromkeys(g.started_by for g in app.outside_sandbox))
@@ -113,6 +128,8 @@ class ApplicationsPage(QWidget):
         self._profiles_by_file: dict[str, AppArmorProfile] = {}
         self._aa_available = True
         self._ufw_state = UfwState()
+        self._firewall = FirewallView()
+        self._risks: dict[str, tuple[Risk, InboundReport]] = {}
         self._current_app: DesktopApp | None = None
         self._sort_col: int = 0
         self._sort_desc: bool = False
@@ -152,6 +169,8 @@ class ApplicationsPage(QWidget):
         self.filter_cb.addItem(tr("Running under XWayland"), "xwayland")
         self.filter_cb.addItem(tr("✦ AI Suggestions to Review"), "ai")
         self.filter_cb.addItem(tr("Running Now"), "running")
+        self.filter_cb.addItem(tr("▲ Medium or High Risk"), "risk")
+        self.filter_cb.addItem(tr("Accepts Incoming Connections"), "inbound")
         self.filter_cb.addItem(tr("⚠ Running Outside Its Sandbox"), "outside")
         self.filter_cb.currentIndexChanged.connect(self._apply_filter)
         filter_row.addWidget(self.filter_cb, stretch=1)
@@ -160,8 +179,10 @@ class ApplicationsPage(QWidget):
         filter_row.addWidget(self.app_count_lbl)
         left_l.addLayout(filter_row)
 
-        self.app_table = QTableWidget(0, 4, left)
-        self.app_table.setHorizontalHeaderLabels([tr("Application"), tr("Priv"), tr("Net"), tr("Protection")])
+        self.app_table = QTableWidget(0, 5, left)
+        self.app_table.setHorizontalHeaderLabels(
+            [tr("Application"), tr("Priv"), tr("Net"), tr("Protection"), tr("Risk")]
+        )
         self.app_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.app_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.app_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -176,6 +197,7 @@ class ApplicationsPage(QWidget):
         thdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        thdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionsClickable(True)
         thdr.setSortIndicatorShown(True)
         thdr.setSortIndicator(0, Qt.SortOrder.AscendingOrder)
@@ -221,6 +243,8 @@ class ApplicationsPage(QWidget):
 
         badge_row = QHBoxLayout()
         badge_row.setSpacing(6)
+        self.risk_badge = StatusBadge(tr("Low risk"), "green")
+        badge_row.addWidget(self.risk_badge)
         self.priv_badge = StatusBadge(tr("User"), "blue")
         badge_row.addWidget(self.priv_badge)
 
@@ -1134,6 +1158,15 @@ class ApplicationsPage(QWidget):
         self.net_detail_panel.body_layout.addWidget(self.net_detail_list)
         vbox.addWidget(self.net_detail_panel)
 
+        self.inbound_panel = PanelBox(
+            tr("Incoming Connections"),
+            tr("Ports this app listens on, what they are usually for, and whether the firewall lets other machines in"),
+        )
+        self.inbound_layout = QVBoxLayout()
+        self.inbound_layout.setSpacing(4)
+        self.inbound_panel.body_layout.addLayout(self.inbound_layout)
+        vbox.addWidget(self.inbound_panel)
+
         self.ufw_app_panel = PanelBox(
             tr("Inbound UFW Port Presets (/etc/ufw/applications.d)"),
             tr("Stage incoming host port rules for LAN discovery or P2P services"),
@@ -1162,6 +1195,8 @@ class ApplicationsPage(QWidget):
         self._apps = apps
         self._profiles_by_file = {p.filename: p for p in profiles}
         self._ufw_state = ufw_state
+        self._firewall = dataclasses.replace(self._firewall, ufw=ufw_state)
+        self._risks.clear()
         if complain_activity is not None:
             self.aa_editor.set_complain_activity(complain_activity)
         if observed_runs is not None:
@@ -1193,7 +1228,7 @@ class ApplicationsPage(QWidget):
             self._sort_desc = not self._sort_desc
         else:
             self._sort_col = col
-            # Application defaults A->Z (asc); Priv/Net/Protection default highest/flagged first (desc)
+            # Application defaults A->Z (asc); the other columns default highest/flagged first (desc)
             self._sort_desc = col != 0
         order = Qt.SortOrder.DescendingOrder if self._sort_desc else Qt.SortOrder.AscendingOrder
         self.app_table.horizontalHeader().setSortIndicator(self._sort_col, order)
@@ -1227,6 +1262,8 @@ class ApplicationsPage(QWidget):
             }[nr.exposure]
             activity = (nr.ebpf_tx_rate + nr.ebpf_rx_rate, nr.active_sockets + len(nr.listening_ports))
             return (net_rank, activity[0], activity[1], name_low)
+        if self._sort_col == 4:
+            return (self._risk(app)[0].score, name_low)
         # Column 3: Protection
         return (self._protection(app).rank, name_low)
 
@@ -1245,6 +1282,8 @@ class ApplicationsPage(QWidget):
             "xwayland": lambda: app.display_session == "xwayland",
             "running": lambda: bool(app.running_pids),
             "outside": lambda: bool(app.outside_sandbox),
+            "risk": lambda: self._risk(app)[0].level != "low",
+            "inbound": lambda: bool(self._risk(app)[1].services),
         }
         check = checks.get(mode)
         return check is None or bool(check())
@@ -1297,7 +1336,7 @@ class ApplicationsPage(QWidget):
             self.app_name_lbl.setText(tr("No matching applications"))
 
     def _add_app_row(self, idx: int, app: DesktopApp, ai_pending: set[str], bold: QFont, fallback_ic: QIcon) -> None:
-        """One row of the app list: name (with any AI-suggestion marker), privilege, network, protection."""
+        """One row of the app list: name (with any AI-suggestion marker), privilege, network, protection, risk."""
         self.app_table.insertRow(idx)
         has_ai = app.app_id in ai_pending
         # Marker goes on its own line so it never pushes the app name out of a narrow column
@@ -1361,10 +1400,34 @@ class ApplicationsPage(QWidget):
         pos_item.setToolTip(tip)
         self.app_table.setItem(idx, 3, pos_item)
 
+        # Column 4: Risk, with its reasons on hover
+        risk = self._risk(app)[0]
+        risk_item = QTableWidgetItem(tr(risk.label))
+        risk_item.setForeground(qcolor_for_variant(risk.tone))
+        if risk.level != "low":
+            risk_item.setFont(bold)
+        risk_item.setToolTip(_risk_tip(risk))
+        self.app_table.setItem(idx, 4, risk_item)
+
+    def _risk(self, app: DesktopApp) -> tuple[Risk, InboundReport]:
+        """The app's risk and incoming ports, worked out once per refresh."""
+        hit = self._risks.get(app.app_id)
+        if hit is None:
+            from blocker.backends.risk import app_risk
+
+            hit = app_risk(app, self._profiles_by_file, self._firewall, apparmor=self._aa_available)
+            self._risks[app.app_id] = hit
+        return hit
+
+    def set_firewall(self, backend: str, firewalld_state=None) -> None:
+        """Which firewall runs, for each app's incoming-connection verdicts (applied on the next set_data)."""
+        self._firewall = FirewallView(backend=backend, ufw=self._ufw_state, firewalld=firewalld_state)
+
     def _protection(self, app: DesktopApp):
         from blocker.permissions import launch_mode, protection
+        from blocker.suggestion_apply import target_profile
 
-        p0 = self._profiles_by_file.get(app.matched_apparmor[0]) if app.matched_apparmor else None
+        p0 = target_profile([p for f in app.matched_apparmor if (p := self._profiles_by_file.get(f))], app)
         return protection(
             launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
             aa_mode=p0.mode if p0 is not None and self._aa_available else None,
@@ -1389,6 +1452,12 @@ class ApplicationsPage(QWidget):
         if app.comment:
             sub += f" &nbsp;·&nbsp; {app.comment}"
         self.app_sub_lbl.setText(sub)
+
+        risk = self._risk(app)[0]
+        self.risk_badge.set_badge(
+            {"low": tr("Low risk"), "medium": tr("Medium risk"), "high": tr("High risk")}[risk.level], risk.tone
+        )
+        self.risk_badge.setToolTip(_risk_tip(risk))
 
         # Privilege Badge & Summary
         pr = app.priv_report
@@ -2532,11 +2601,9 @@ class ApplicationsPage(QWidget):
                 self.net_detail_list.addItem(f"• {sig}")
         else:
             self.net_detail_list.addItem(tr("• No network sockets, networking libraries, or URI handlers detected."))
+        self._populate_inbound(app)
 
-        while self.ufw_presets_layout.count():
-            child = self.ufw_presets_layout.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
+        clear_layout(self.ufw_presets_layout)
 
         preset_map = {p.name: p for p in self._ufw_state.app_presets}
         matched = [preset_map[n] for n in app.matched_ufw_presets if n in preset_map]
@@ -2568,6 +2635,61 @@ class ApplicationsPage(QWidget):
                 b.clicked.connect(lambda _=False, n=pr.name, a=act, p=peer: self._stage_app_ufw_preset(n, a, p))
                 rl.addWidget(b)
             self.ufw_presets_layout.addWidget(row_w)
+
+    def _populate_inbound(self, app: DesktopApp) -> None:
+        """One row per listening port: where it listens, its usual service, the firewall's verdict."""
+        clear_layout(self.inbound_layout)
+        report = self._risk(app)[1]
+        if not report.ports:
+            lbl = QLabel(tr("Not listening for connections right now. Ports show up here while the app runs."))
+            lbl.setWordWrap(True)
+            self.inbound_layout.addWidget(lbl)
+            return
+        verdicts = {
+            "allowed": (tr("Firewall lets it in"), "amber"),
+            "open": (tr("No firewall rule needed: the firewall is off"), "red"),
+            "unknown": (tr("Firewall can't be read"), "amber"),
+            "blocked": (tr("Firewall blocks it"), "green"),
+            "local": (tr("This machine only"), "gray"),
+        }
+        for port in report.ports:
+            row_w = QWidget()
+            rl = QHBoxLayout(row_w)
+            rl.setContentsMargins(2, 2, 2, 2)
+            where = {"local": tr("this machine only"), "network": tr("every network")}.get(port.scope, port.address)
+            usual = ""
+            if port.service is not None:
+                usual = tr(" · usually {service}").format(service=html.escape(port.service.name))
+                if port.expected is False:
+                    usual += tr(" <i>(not what this app usually runs)</i>")
+            text = tr("<b>{port}/{proto}</b> on {where}{usual}").format(
+                port=port.port, proto=port.proto, where=html.escape(where), usual=usual
+            )
+            info = QLabel(text)
+            info.setWordWrap(True)
+            info.setToolTip(port.rule)
+            rl.addWidget(info, stretch=1)
+            vtxt, vvar = verdicts.get(port.firewall, (port.firewall, "gray"))
+            rl.addWidget(StatusBadge(vtxt, vvar))
+            if port.in_policy:
+                rl.addWidget(StatusBadge(tr("In policy"), "blue"))
+            elif port.scope != "local" and not port.discovery:
+                b = QPushButton(tr("Allow in Policy"))
+                b.setToolTip(tr("Adds this port to the app's policy; the plan then opens it in the firewall if needed"))
+                b.clicked.connect(lambda _=False, a=app, pt=port: self._allow_inbound(a, pt.port, pt.proto))
+                rl.addWidget(b)
+            self.inbound_layout.addWidget(row_w)
+
+    def _allow_inbound(self, app: DesktopApp, port: int, proto: str) -> None:
+        from blocker import policy
+        from blocker.policy_render import add_user_inbound
+
+        try:
+            add_user_inbound(app.app_id, {"port": port, "proto": proto})
+        except (policy.PolicyError, OSError) as exc:
+            QMessageBox.warning(self, tr("Couldn't Change the Policy"), str(exc))
+            return
+        self.refreshRequested.emit()
 
     def _stage_app_ufw_preset(self, preset_name: str, action: str, peer: str) -> None:
         argv = build_ufw_add_argv(

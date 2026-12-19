@@ -42,6 +42,7 @@ from blocker.backends.enforce_advisor import (
 from blocker.backends.firewall import detect_firewall_backend
 from blocker.backends.firewalld import FirewalldState, load_firewalld_state
 from blocker.backends.history_db import ChangeRecord, HistoryDB, read_recent_ufw_blocks
+from blocker.backends.inbound import FirewallView
 from blocker.backends.log_tuner import AppArmorLogSuggestion, scan_apparmor_log_suggestions
 from blocker.backends.mac import MacSupport, detect_mac_support
 from blocker.backends.net_intel import (
@@ -131,7 +132,8 @@ class _StateRefreshWorker(QThread):
         firewall_backend = detect_firewall_backend()
         firewalld_state = load_firewalld_state() if firewall_backend == "firewalld" else None
         try:
-            plan = build_plan(apps, {p.filename: p for p in profiles}, bwrap_ok=bwrap_ok)
+            view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state)
+            plan = build_plan(apps, {p.filename: p for p in profiles}, bwrap_ok=bwrap_ok, firewall=view)
         except Exception:
             logging.getLogger(__name__).exception("Could not work out the plan")
             plan = None
@@ -658,6 +660,7 @@ class MainWindow(QMainWindow):
                 self._history_nav_btn.setText(tr("  History && Rollback"))
             self._fit_rail()
 
+        self.app_page.set_firewall(snap.firewall_backend, snap.firewalld_state)
         self.app_page.set_data(
             apps,
             profiles,

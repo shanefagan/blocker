@@ -382,6 +382,7 @@ class AppNetworkReport:
     listening_ports: list[int] = field(default_factory=list)
     remote_ports: list[int] = field(default_factory=list)
     live_endpoints: list[LiveSocketEndpoint] = field(default_factory=list)
+    listeners: list[tuple[str, str, int]] = field(default_factory=list)  # (tcp|udp, local address, port)
     linked_net_libs: list[str] = field(default_factory=list)
     signals: list[str] = field(default_factory=list)
     ebpf_tx_bytes: int = 0

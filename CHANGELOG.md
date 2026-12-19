@@ -4,6 +4,18 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-19
+
+Incoming connections per app, and a risk rating for every app.
+
+### Added
+- **Incoming connections in each app's Network & Firewall tab.** Every port the app listens on, where (this machine only, one address, every network), the service that port is usually assigned to (about 50 common ones: SSH, CUPS, KDE Connect, Syncthing, BitTorrent, Steam, LocalSend and more), a flag when that doesn't fit the app, and whether UFW or firewalld lets other machines in, with the rule that decides it. Local-network discovery (mDNS, SSDP, LLMNR) is told apart from real services.
+- **`inbound:` in policies.** List the ports an app needs (`6881/both`, `{port: 1714-1764, proto: both, from: 192.168.1.0/24}`); the plan gains a Firewall layer that opens each listed port UFW or firewalld blocks, in the same transaction as the other system changes. **Allow in Policy** next to a listening port adds it to the app's policy. Changing an app's other permissions keeps its inbound list.
+- **Risk: low, medium or high for every app, with the reasons.** Points for root or extra privileges, ports other machines can reach, a port that is usually another service's, network use, X11, sensitive portal permissions and autostart; points off for a sandbox and an enforced AppArmor profile. Shown as a column in the app list (sortable), a badge in the app header, two new filters (Medium or High Risk, Accepts Incoming Connections), `blockerctl --risk [APP_ID] [--json]`, a line in `--status`, and in `--permissions --json`. The scoring is documented in docs/policy.md.
+
+### Fixed
+- The app list's Protection column used the first AppArmor profile an app matched rather than the one confining it (the 0.16.2 fix had missed this column).
+
 ## [0.16.5] - 2026-12-19
 
 ### Fixed

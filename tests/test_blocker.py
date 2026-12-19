@@ -902,6 +902,24 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     ap._on_header_clicked(2)  # Toggle ascending -> Alpha Local first
     assert ap._filtered_apps[0].app_id == "a_local"
 
+    # Risk column and the incoming-connections panel: a listener the firewall lets in
+    from blocker.models import UfwState
+
+    ap.set_firewall("ufw")
+    zeta = ap._apps[1]
+    zeta.net_report.listeners = [("tcp", "0.0.0.0", 27036)]
+    ap.set_data(ap._apps, [], UfwState(enabled_in_conf=True, service_active=True, default_input="ACCEPT"))
+    assert ap.app_table.columnCount() == 5
+    ap._on_header_clicked(4)  # Risk descending -> Zeta Net first
+    assert ap._filtered_apps[0].app_id == "z_net"
+    assert ap.app_table.item(0, 4).text() in ("Medium", "High")
+    assert "other machines can connect" in ap.app_table.item(0, 4).toolTip()
+    ap.filter_cb.setCurrentIndex(ap.filter_cb.findData("inbound"))
+    assert [a.app_id for a in ap._filtered_apps] == ["z_net"]
+    ap._populate_inbound(zeta)
+    assert ap.inbound_layout.count() == 1
+    ap.filter_cb.setCurrentIndex(0)
+
     win.queue.stage(
         PrivilegedAction(
             kind="ufw_cmd",

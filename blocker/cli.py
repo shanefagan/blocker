@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 from blocker import selfcheck
@@ -45,6 +46,13 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
         "--status", action="store_true", help="summarise layers, policy, plan, coverage and health (exit 2/3)"
     )
     act.add_argument(
+        "--risk",
+        nargs="?",
+        const="",
+        metavar="APP_ID",
+        help="rate apps low, medium or high risk and say why (or one app, with its incoming ports)",
+    )
+    act.add_argument(
         "--plan", action="store_true", help="list the changes that make the system match its policy (exit 2 if any)"
     )
     act.add_argument(
@@ -54,7 +62,9 @@ def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
         metavar="PLAN_JSON",
         help="apply the plan (or a plan saved with --plan --out, if the system has not changed since)",
     )
-    p.add_argument("--json", action="store_true", help="with --coverage, --permissions, --plan or --status: print JSON")
+    p.add_argument(
+        "--json", action="store_true", help="with --coverage, --permissions, --plan, --risk or --status: print JSON"
+    )
     p.add_argument("--diff", action="store_true", help="with --plan or --apply: show each file change as a diff")
     p.add_argument("--out", metavar="FILE", help="with --plan: also save the plan as JSON for --apply")
     p.add_argument(
@@ -86,6 +96,7 @@ def wants_cli(ns: argparse.Namespace) -> bool:
             ns.import_rules,
             ns.lint_bwrap,
             ns.probe,
+            ns.risk is not None,
             ns.coverage,
             ns.permissions,
             ns.cat_policy,
@@ -354,7 +365,18 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
     rows = permission_rows(load_bwrap_profile(app), launch, aa)
     summary = launch_summary(app.name, launch, aa, len(app.outside_sandbox))
     if as_json:
-        print(json.dumps({"app_id": app.app_id, "summary": summary, "permissions": as_dicts(rows)}, indent=2))
+        from blocker.backends.inbound import load_firewall_view
+        from blocker.backends.risk import app_risk
+
+        risk, inbound = app_risk(app, profiles, load_firewall_view())
+        doc = {
+            "app_id": app.app_id,
+            "summary": summary,
+            "risk": risk.as_dict(),
+            "inbound": [p.as_dict() for p in inbound.ports],
+            "permissions": as_dicts(rows),
+        }
+        print(json.dumps(doc, indent=2))
         return 0
     print(summary)
     group = ""
@@ -422,11 +444,13 @@ def _coverage(*, as_json: bool) -> int:
 
 def _current_plan() -> tuple[list, dict, object, bool]:
     from blocker.backends.bwrap import is_bwrap_available
+    from blocker.backends.inbound import load_firewall_view
     from blocker.plan import build_plan
 
     apps, profiles = _discover()
     bwrap_ok = is_bwrap_available()
-    return apps, profiles, build_plan(apps, profiles, bwrap_ok=bwrap_ok), bwrap_ok
+    plan = build_plan(apps, profiles, bwrap_ok=bwrap_ok, firewall=load_firewall_view())
+    return apps, profiles, plan, bwrap_ok
 
 
 def format_plan(plan, *, diff: bool = False) -> str:
@@ -461,6 +485,7 @@ def _plan(*, as_json: bool, diff: bool, out: str | None) -> int:
 
 
 def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
+    from blocker.backends.inbound import load_firewall_view
     from blocker.plan import apply_plan, build_plan, still_planned
 
     apps, _profiles, plan, bwrap_ok = _current_plan()
@@ -497,30 +522,76 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
     if not result.ok:
         return 1
     apps2, profiles2 = _discover()
-    left = still_planned(result.applied, build_plan(apps2, profiles2, bwrap_ok=bwrap_ok))
+    left = still_planned(result.applied, build_plan(apps2, profiles2, bwrap_ok=bwrap_ok, firewall=load_firewall_view()))
     for item in left:
         sys.stderr.write(f"verify: still differs after applying: {item.change}\n")
     return 4 if result.verify or left else 0
 
 
 def _status(*, as_json: bool) -> int:
-    from blocker.backends.firewall import detect_firewall_backend
+    from blocker.backends.inbound import load_firewall_view
     from blocker.backends.mac import detect_mac_support
+    from blocker.backends.risk import app_risk
     from blocker.status import exit_code, format_status, status_report
 
     apps, profiles, plan, bwrap_ok = _current_plan()
     changes = HistoryDB().list_changes(limit=1)
+    view = load_firewall_view()
+    aa_ok = detect_mac_support().apparmor
+    risks = {a.app_id: app_risk(a, profiles, view, apparmor=aa_ok)[0] for a in apps}
     report = status_report(
         apps,
         profiles,
         plan,
         bwrap_ok=bwrap_ok,
-        apparmor_ok=detect_mac_support().apparmor,
-        firewall=detect_firewall_backend(),
+        apparmor_ok=aa_ok,
+        firewall=view.backend,
         last_change=changes[0] if changes else None,
+        risks=risks,
     )
     print(json.dumps(report, indent=2) if as_json else format_status(report))
     return exit_code(report)
+
+
+def _risk(app_id: str, *, as_json: bool) -> int:
+    """Every app's risk level and reasons, highest first; or one app with its incoming ports."""
+    from blocker.backends.inbound import load_firewall_view
+    from blocker.backends.mac import detect_mac_support
+    from blocker.backends.risk import app_risk
+
+    apps, profiles = _discover()
+    if app_id:
+        apps = [a for a in apps if a.app_id == app_id]
+        if not apps:
+            sys.stderr.write(f"Unknown app {app_id}; app IDs are desktop file names without .desktop\n")
+            return 1
+    view = load_firewall_view()
+    aa_ok = detect_mac_support().apparmor
+    rated = sorted(
+        ((a, *app_risk(a, profiles, view, apparmor=aa_ok)) for a in apps),
+        key=lambda x: (-x[1].score, x[0].name.lower()),
+    )
+    if as_json:
+        doc = [
+            {"app_id": a.app_id, "name": a.name, **r.as_dict(), "inbound": [p.as_dict() for p in ib.ports]}
+            for a, r, ib in rated
+        ]
+        print(json.dumps(doc[0] if app_id else doc, indent=2))
+        return 0
+    for a, r, ib in rated:
+        print(f"{r.label:<7} {r.score:>2}  {a.name} ({a.app_id})")
+        for why in r.reasons if (app_id or r.level != "low") else []:
+            print(f"             {why}")
+        if app_id:
+            print("\nIncoming connections:" if ib.ports else "\nNot listening for connections right now.")
+            for p in ib.ports:
+                print(f"  {p.summary()}{'  [in policy]' if p.in_policy else ''}")
+    if not app_id:
+        levels = Counter(r.level for _, r, _ in rated)
+        print(
+            f"\n{levels['high']} high, {levels['medium']} medium, {levels['low']} low. One app in detail: --risk APP_ID"
+        )
+    return 0
 
 
 def run(ns: argparse.Namespace) -> int:
@@ -555,6 +626,8 @@ def run(ns: argparse.Namespace) -> int:
         return _check_policy()
     if ns.status:
         return _status(as_json=ns.json)
+    if ns.risk is not None:
+        return _risk(ns.risk, as_json=ns.json)
     if ns.plan:
         return _plan(as_json=ns.json, diff=ns.diff, out=ns.out)
     if ns.apply is not None:

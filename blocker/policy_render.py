@@ -353,6 +353,18 @@ def record_kernel_choices(app_id: str, picks: dict[str, bool], values: dict[str,
     policy.write_user_policy(app_id, flat, enforce=enforce, sandbox=pf.doc.get("sandbox"))
 
 
+def add_user_inbound(app_id: str, entry: dict[str, Any]) -> None:
+    """Add one incoming port to the user's policy for an app (the plan then opens it in the firewall)."""
+    pf = _user_file(app_id)
+    flat = _user_flat(pf) if pf is not None else {}
+    current = list(flat.get("inbound", []))
+    norm = policy._check_inbound([entry], "inbound")[0]
+    if norm not in current:
+        current.append(norm)
+    flat["inbound"] = current
+    policy.write_user_policy(app_id, flat, sandbox=pf.doc.get("sandbox") if pf is not None else None)
+
+
 def set_user_sandbox(app_id: str, sandbox: str) -> None:
     pf = _user_file(app_id)
     if pf is not None:

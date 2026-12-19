@@ -271,6 +271,7 @@ class LiveExeSockets:
     listening_ports: set[int] = field(default_factory=set)
     remote_ports: set[int] = field(default_factory=set)
     endpoints: list[LiveSocketEndpoint] = field(default_factory=list)
+    listeners: set[tuple[str, str, int]] = field(default_factory=set)  # (tcp|udp, local address, port)
 
 
 @dataclass
@@ -374,6 +375,10 @@ def scan_live_sockets_by_exe() -> dict[str, LiveExeSockets]:
             is_udp_listen = sock.proto.startswith("udp") and sock.rem_port == 0 and sock.local_port > 0
             is_active = not _is_loopback_hex(sock.rem_ip_hex, is_v6) or sock.rem_port > 0
 
+            if is_listen or is_udp_listen:
+                rec.listeners.add(
+                    ("tcp" if is_listen else "udp", decode_proc_ip(sock.local_ip_hex, is_v6), sock.local_port)
+                )
             if is_listen:
                 rec.listening_ports.add(sock.local_port)
             elif is_udp_listen:
@@ -588,18 +593,20 @@ def _live_sockets(app: DesktopApp, live_sockets: dict[str, LiveExeSockets], wrap
     """2. Open sockets in /proc/net: (active count, listening ports, remote ports, endpoints)."""
     active, listening, remote = 0, set(), set()
     endpoints: list[LiveSocketEndpoint] = []
+    listeners: set[tuple[str, str, int]] = set()
     for candidate in match_exe_keys(app.binary_path, app.binary_name, live_sockets, wrapper_targets=wrappers):
         ls = live_sockets[candidate]
         active += ls.active_count
         listening.update(ls.listening_ports)
         remote.update(ls.remote_ports)
         endpoints.extend(ls.endpoints)
+        listeners.update(ls.listeners)
     if active > 0:
         rports = ", ".join(f":{pt}" for pt in sorted(remote)[:4])
         signals.append(f"Live sockets: {active} active" + (f" ({rports})" if rports else ""))
     if listening:
         signals.append(f"Listening ports: {', '.join(f':{pt}' for pt in sorted(listening)[:5])}")
-    return active, listening, remote, endpoints
+    return active, listening, remote, endpoints, listeners
 
 
 def _observed_before(
@@ -690,7 +697,7 @@ def analyze_app_network(
     wrappers = resolve_wrapper_targets(app.binary_path)
 
     traffic = _ebpf_traffic(app, ebpf_traffic, wrappers, signals)
-    active, listening, remote, endpoints = _live_sockets(app, live_sockets, wrappers, signals)
+    active, listening, remote, endpoints, listeners = _live_sockets(app, live_sockets, wrappers, signals)
     quiet_now = active == 0 and not listening and not traffic.any
     observed = _observed_before(app, observed_history, wrappers, quiet_now, signals)
     linked_net = _linked_net_libs(app, bin_real, elf_cache, signals)
@@ -723,6 +730,7 @@ def analyze_app_network(
         listening_ports=sorted(listening),
         remote_ports=sorted(remote),
         live_endpoints=endpoints,
+        listeners=sorted(listeners),
         linked_net_libs=linked_net,
         signals=signals,
         ebpf_tx_bytes=traffic.tx,

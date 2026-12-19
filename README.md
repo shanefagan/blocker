@@ -101,6 +101,11 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   when you stop it or close Blocker.
 - Shows each app's live connections, and cuts an app's network in one click.
 - Manages UFW rules and presets, or firewalld zones, services and ports, through the same review.
+- Lists the ports each app listens on, what each port is usually for (and when that doesn't fit
+  the app), and whether the firewall lets other machines in. Ports an app needs go in its policy
+  (`inbound:`), and the plan opens them.
+- Rates every app low, medium or high risk, with the reasons: root or extra privileges, ports
+  other machines can reach, network use, X11, sensitive portal permissions, and what confines it.
 
 ### Privileges and portals
 - Sorts apps into root, elevated (file capabilities, setgid, Polkit helpers) and user level,
@@ -154,6 +159,7 @@ blockerctl --status [--json]               # layers, policy, plan, coverage and 
 blockerctl --plan [--diff] [--out FILE]    # changes that make the system match its policy (exit 2 if any)
 blockerctl --apply [FILE] [--yes]          # apply the plan as one transaction, then verify it
 blockerctl --permissions APP_ID [--json]   # what an app can reach and which layer enforces each limit
+blockerctl --risk [APP_ID] [--json]        # apps rated low/medium/high with reasons; one app with its ports
 blockerctl --coverage [--json]             # sandboxed apps running outside their sandbox (exit 3)
 blockerctl --cat-policy APP_ID             # an app's merged policy, with the file and line of each value
 blockerctl --check-policy                  # validate every policy file and preset

@@ -28,11 +28,12 @@ if TYPE_CHECKING:
     from blocker.backends.privileged_client import HelperResult
 
 PLAN_VERSION = 1
-LAYER_ORDER = ("copy", "mode", "kernel", "launcher")  # root changes first, in one transaction
+LAYER_ORDER = ("copy", "mode", "kernel", "firewall", "launcher")  # root changes first, in one transaction
 LAYER_LABELS = {  # English here and in the CLI; the GUI translates them with tr()
     "copy": N_("Profile copy"),
     "mode": N_("AppArmor mode"),
     "kernel": N_("Kernel rules"),
+    "firewall": N_("Firewall"),
     "launcher": N_("Launcher"),
 }
 KERNEL_MODES = {
@@ -387,13 +388,103 @@ def _copy_items(profiles: dict[str, AppArmorProfile], plan: Plan) -> None:
         )
 
 
-def build_plan(apps: list[DesktopApp], profiles: dict[str, AppArmorProfile], *, bwrap_ok: bool = True) -> Plan:
-    """Changes that make the system match policy files and Blocker's records. Empty = in sync."""
+# ---------------------------------------------------------------------------
+# Firewall: incoming ports a policy allows
+# ---------------------------------------------------------------------------
+def _inbound_actions(view: Any, app: DesktopApp, entry: dict) -> list[PrivilegedAction]:
+    from blocker.backends.firewalld import build_firewalld_argv
+    from blocker.backends.ufw import build_ufw_add_argv
+
+    port, src = str(entry["port"]), entry["from"]
+    protos = ("tcp", "udp") if entry["proto"] == "both" else (entry["proto"],)
+    actions = []
+    for proto in protos:
+        spec = f"{port}/{proto}"
+        if view.backend == "firewalld":
+            argv = build_firewalld_argv("add", view.firewalld.default_zone, port=port, proto=proto)
+            kind = "firewalld_cmd"
+        else:
+            argv = build_ufw_add_argv(
+                "allow",
+                "in",
+                protocol=proto,
+                port=port.replace("-", ":"),
+                peer_addr=src,
+                comment=f"blocker {app.app_id}",
+            )
+            kind = "ufw_cmd"
+        actions.append(
+            PrivilegedAction(kind=kind, description=f"Allow incoming {spec} for {app.name} (plan)", argv=argv)
+        )
+    return actions
+
+
+def _firewall_items(apps: list[DesktopApp], view: Any, plan: Plan) -> None:
+    from blocker import policy, policy_render
+    from blocker.backends.inbound import firewall_verdict
+
+    if not policy_render.policy_enabled():
+        return
+    for app in apps:
+        try:
+            res = policy_render.resolve(app.app_id, app.binary_name)
+        except (policy.PolicyError, OSError):
+            continue
+        setting = res.settings.get("inbound")
+        if setting is None or not setting.value:
+            continue
+        where = _home(setting.origin)
+        for entry in setting.value:
+            port, src = str(entry["port"]), entry["from"]
+            protos = ("tcp", "udp") if entry["proto"] == "both" else (entry["proto"],)
+            spec = f"{port}/{entry['proto'].replace('both', 'tcp+udp')}" + ("" if src == "any" else f" from {src}")
+            first = int(port.split("-")[0])
+            verdicts = {firewall_verdict(view, first, p)[0] for p in protos}
+            if verdicts <= {"allowed"}:
+                continue
+            if view.backend not in ("ufw", "firewalld"):
+                why = (
+                    "no firewall runs, so it is reachable already"
+                    if view.backend == "none"
+                    else (f"Blocker can't change {view.backend} rules")
+                )
+                plan.notes.append(f"{app.name}: policy allows incoming {spec}; {why}")
+                continue
+            if "open" in verdicts:
+                plan.notes.append(f"{app.name}: the firewall is off, so incoming {spec} is reachable already")
+                continue
+            if view.backend == "firewalld" and src != "any":
+                plan.notes.append(f"{app.name}: firewalld ports can't be limited to {src}; add a rich rule by hand")
+                continue
+            plan.items.append(
+                PlanItem(
+                    "firewall",
+                    app.app_id,
+                    f"Allow incoming {spec} for {app.name}",
+                    f"policy allows incoming {spec} ({where}); the firewall blocks it",
+                    actions=_inbound_actions(view, app, entry),
+                )
+            )
+
+
+def build_plan(
+    apps: list[DesktopApp],
+    profiles: dict[str, AppArmorProfile],
+    *,
+    bwrap_ok: bool = True,
+    firewall: Any = None,
+) -> Plan:
+    """Changes that make the system match policy files and Blocker's records. Empty = in sync.
+
+    `firewall` is a backends.inbound.FirewallView; without one, incoming ports are not planned.
+    """
     plan = Plan()
     if profiles:  # only where AppArmor is available and working
         _copy_items(profiles, plan)
         _mode_items(profiles, plan)
         _kernel_items(apps, profiles, plan)
+    if firewall is not None:
+        _firewall_items(apps, firewall, plan)
     _launcher_items(apps, bwrap_ok, plan)
     plan.items.sort(key=lambda i: (LAYER_ORDER.index(i.layer), i.subject.lower()))
     return plan

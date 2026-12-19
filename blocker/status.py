@@ -27,6 +27,7 @@ def status_report(
     apparmor_ok: bool,
     firewall: str,
     last_change: Any = None,
+    risks: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from blocker import policy, policy_render
     from blocker.selfcheck import blocker_version
@@ -67,6 +68,14 @@ def status_report(
         },
         "last_change": None,
     }
+    if risks is not None:
+        by_score = sorted(risks.items(), key=lambda kv: (-kv[1].score, kv[0]))
+        levels = Counter(r.level for r in risks.values())
+        report["risk"] = {
+            "high": [app_id for app_id, r in by_score if r.level == "high"],
+            "medium": levels.get("medium", 0),
+            "low": levels.get("low", 0),
+        }
     if apparmor_ok:
         report["layers"]["apparmor_profiles"] = {
             "enforce": modes.get(AppArmorMode.ENFORCE.value, 0),
@@ -144,6 +153,14 @@ def format_status(report: dict[str, Any]) -> str:
             lines.append("Health:    every enabled profile has its includes")
         if health["stale_copies"]:
             lines.append("           copies behind their packaged profile: " + _few(health["stale_copies"]))
+
+    risk = report.get("risk")
+    if risk is not None:
+        high = f" ({_few(risk['high'])})" if risk["high"] else ""
+        lines.append(
+            f"Risk:      {len(risk['high'])} high{high}, {risk['medium']} medium, {risk['low']} low. "
+            "See blockerctl --risk"
+        )
 
     last = report["last_change"]
     if last:

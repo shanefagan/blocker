@@ -25,6 +25,7 @@ import fnmatch
 import functools
 import glob
 import grp
+import ipaddress
 import os
 import re
 import shutil
@@ -81,7 +82,10 @@ ACCESS: dict[str, tuple[str, ...]] = {
     "isolation.secrets": ("clear", "remove", "keep"),
     "isolation.syscalls": ("block", "allow"),
 }
-LIST_KEYS = ("session-bus.talk", "session-bus.own", "files.extra")
+LIST_KEYS = ("session-bus.talk", "session-bus.own", "files.extra", "inbound")
+# Keys the firewall enforces (through the plan), not the launcher: kept as they are when Blocker
+# rewrites a user policy from the sandbox settings
+FIREWALL_KEYS = ("inbound",)
 # Bubblewrap-only settings, namespaced like a PipeWire node's ALSA properties. Value = strict setting.
 LAUNCHER_BOOLS: dict[str, bool] = {
     "launcher.new-session": True,
@@ -242,6 +246,8 @@ def flatten_permissions(perms: Any, pf: PolicyFile, *, at: str = "permissions") 
                 raise PolicyError(f"{where}: {key} must be one of {', '.join(ACCESS[key])}, not {value!r}")
         elif key == "files.extra":
             value = _check_extra(value, where)
+        elif key == "inbound":
+            value = _check_inbound(value, where)
         elif key in LIST_KEYS and (
             not isinstance(value, list) or not all(isinstance(n, str) and _BUS_RE.match(n) for n in value)
         ):
@@ -257,7 +263,7 @@ def flatten_permissions(perms: Any, pf: PolicyFile, *, at: str = "permissions") 
                 if sub not in GROUPS[name]:
                     raise PolicyError(f"{pf.where(sub, raw)}: unknown {name} entry {sub!r}")
                 leaf(f"{name}.{sub}", sub_raw, pf.where(sub, raw))
-        elif name in ACCESS:
+        elif name in ACCESS or name in FIREWALL_KEYS:
             leaf(name, raw, where)
         else:
             raise PolicyError(f"{where}: unknown permission {name!r}")
@@ -277,6 +283,43 @@ def _check_extra(value: Any, where: str) -> list[dict]:
         if item.get("to"):
             entry["to"] = item["to"]
         out.append(entry)
+    return out
+
+
+_INBOUND_SHORT = re.compile(r"^(\d+(?:-\d+)?)(?:/(tcp|udp|both))?$")
+
+
+def _check_inbound(value: Any, where: str) -> list[dict]:
+    """Incoming ports an app needs -> normalised {port, proto, from} entries.
+
+    Each entry is a port (6881), a range with a protocol ("6881-6889/udp") or a mapping
+    {port: ..., proto: tcp|udp|both, from: any | 192.168.1.0/24}. TCP unless a protocol is given.
+    """
+    shape = "a list of ports like 6881 or 6881-6889/udp, or {port: ..., proto: ..., from: ...}"
+    if not isinstance(value, list):
+        raise PolicyError(f"{where}: inbound must be {shape}")
+    out = []
+    for item in value:
+        if isinstance(item, (int, str)) and not isinstance(item, bool):
+            m = _INBOUND_SHORT.match(str(item).strip())
+            if m is None:
+                raise PolicyError(f"{where}: inbound entry {item!r} is not a port like 6881 or 6881-6889/udp")
+            item = {"port": m[1], "proto": m[2] or "tcp"}
+        if not isinstance(item, dict) or set(item) - {"port", "proto", "from"} or "port" not in item:
+            raise PolicyError(f"{where}: inbound must be {shape}")
+        lo, _, hi = str(item["port"]).partition("-")
+        if not (lo.isdigit() and (not hi or hi.isdigit())) or not 1 <= int(lo) <= int(hi or lo) <= 65535:
+            raise PolicyError(f"{where}: inbound port must be 1-65535 or a range like 6881-6889, not {item['port']!r}")
+        proto = item.get("proto", "tcp")
+        if proto not in ("tcp", "udp", "both"):
+            raise PolicyError(f"{where}: inbound proto must be tcp, udp or both, not {proto!r}")
+        src = str(item.get("from", "any"))
+        if src != "any":
+            try:
+                src = str(ipaddress.ip_network(src, strict=False))
+            except ValueError as exc:
+                raise PolicyError(f"{where}: inbound from must be any or a network like 192.168.1.0/24") from exc
+        out.append({"port": f"{int(lo)}-{int(hi)}" if hi and hi != lo else str(int(lo)), "proto": proto, "from": src})
     return out
 
 
@@ -532,7 +575,10 @@ def stricter_or_equal(key: str, new: Any, old: Any) -> bool:
     if key == "sandbox":
         return SANDBOX_MODES.index(new) <= SANDBOX_MODES.index(old)
     if key in LIST_KEYS or key in LAUNCHER_LISTS:
-        as_key = (lambda e: e["path"]) if key == "files.extra" else (lambda e: e)
+        as_key = {
+            "files.extra": lambda e: e["path"],
+            "inbound": lambda e: (str(e["port"]), e["proto"], e["from"]),
+        }.get(key, lambda e: e)
         return {as_key(e) for e in new} <= {as_key(e) for e in old}
     return new == old
 
@@ -703,13 +749,16 @@ def write_user_policy(
     path = directory / f"{app_id}.yaml"
     keep: dict[str, Any] = {}
     old_enforce: dict[str, Any] = {}
+    flat = dict(flat)
     if path.exists():
         try:
             old = parse_file(path, "user")
             keep = {k: old.doc[k] for k in ("extends", "match", "description", "when", "enforce") if k in old.doc}
-            for key, (_v, enf) in flatten_permissions(old.doc.get("permissions", {}), old).items():
+            for key, (v, enf) in flatten_permissions(old.doc.get("permissions", {}), old).items():
                 if enf is not None:
                     old_enforce[key] = enf
+                if key in FIREWALL_KEYS:
+                    flat.setdefault(key, v)
         except PolicyError:
             keep = {}  # an unreadable file is replaced; its content stays in history and .bak
             path.replace(path.with_suffix(".yaml.bak"))

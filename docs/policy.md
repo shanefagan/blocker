@@ -58,6 +58,9 @@ permissions:
     groups: drop                # drop | keep (host supplementary groups)
     secrets: remove             # clear | remove | keep (tokens and agent sockets in the environment)
     syscalls: block             # block | allow (the seccomp filter)
+  inbound:                      # ports other machines may connect to (see Incoming connections)
+    - 6881/both
+    - {port: 1714-1764, proto: both, from: 192.168.1.0/24}
 
 launcher:                       # Bubblewrap-only settings
   landlock: true
@@ -147,6 +150,44 @@ A user value that is looser than a locked one is ignored with a warning; a stric
 applies. Locks in user files are ignored. The Permissions tab shows locked rows without a choice, and
 names the file that locks them.
 
+## Incoming connections
+
+`inbound:` lists the ports other machines may connect to for this app. Each entry is a port
+(`6881`, TCP), a port or range with a protocol (`6881-6889/udp`, `51413/both`), or a mapping
+`{port: ..., proto: tcp|udp|both, from: any | <network>}`. With UFW or firewalld running, the plan
+opens each listed port the firewall blocks; firewalld ports can't be limited to a network, so an
+entry with `from:` there is a note to add a rich rule by hand. With no firewall or the firewall
+off, the plan notes the port is reachable already. Ports the policy doesn't list are never closed
+by Blocker: removing an entry leaves the rule in place for you to delete in the Firewall page.
+
+The app's **Network & Firewall** tab lists what the app listens on right now: the address (this
+machine only, a single address or every network), the service that port is usually for, whether
+that fits the app (an unknown game listening on 22 stands out), and whether the firewall lets
+other machines in, with the rule that decides it. **Allow in Policy** adds the port to the app's
+user policy. `blockerctl --risk APP_ID` prints the same list.
+
+## Risk
+
+Every app gets a low, medium or high rating with the reasons behind it, in the app list, the app's
+header, `blockerctl --risk` and `blockerctl --status`. Points add up from what the app could do
+and what holds it back:
+
+| Fact | Points |
+| --- | --- |
+| Runs as root / has extra privileges (file capabilities, setgid, a Polkit helper) | 4 / 2 |
+| Other machines can connect to it (a port the firewall lets in, discovery aside) | 3 |
+| One of those ports is usually another service's | 1 |
+| Listens only for local network discovery (mDNS, SSDP, LLMNR) | 1 |
+| Uses the network | 1 |
+| Nothing confines it / a copy runs outside its sandbox | 2 / 3 |
+| AppArmor only logs, or the sandbox is used only on demand | 1 |
+| Sandboxed on every launch and confined by an enforced AppArmor profile | −1 |
+| Uses X11 (other apps' input is readable there), has saved sensitive portal permissions, starts with your session | 1 each |
+
+0–2 is low, 3–5 medium, 6 or more high. Facts every app shares (your user's groups, the firewall's
+default policy) are part of the machine's posture, not any one app's rating. The rating is a guide
+for where to tighten first, not a verdict on the app.
+
 ## Plan, apply and status
 
 Policy files describe how things should be; Blocker's plan lists what it would change to make the
@@ -158,6 +199,7 @@ machine match. An empty plan means in sync. The plan covers:
 | Kernel rules | keys with `enforce: [..., kernel]` | the app's AppArmor profile lacks the deny rules, or Blocker's section of its `local/` file was edited by hand |
 | AppArmor mode | `/etc/apparmor/flags.d/99-blocker.conf` (written where `aa-install` manages modes) | a profile is in another mode than the one you chose in Blocker |
 | Profile copy | the packaged profile a `blocker.<name>` copy was made from | a package update changed the original |
+| Firewall | `inbound:` in the app's policy | UFW or firewalld blocks a port the policy lists |
 
 AppArmor rows only appear where AppArmor is available. What the plan cannot do by itself (for example
 `sandbox: every-launch` without `bwrap` installed) is listed as a note.

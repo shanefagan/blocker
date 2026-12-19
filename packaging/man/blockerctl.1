@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.16.5"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.17.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -49,8 +49,18 @@ Exits non-zero when a promise is broken.
 .BI \-\-permissions " APP_ID"
 List what the app can reach, grouped like Flatseal, and which layer enforces each limit:
 the launcher (Bubblewrap), the kernel (Blocker's AppArmor deny rules, held in Enforce and
-Complain mode), both, or nothing.
+Complain mode), both, or nothing. The JSON output also carries the app's risk rating and the
+ports it listens on.
 Add
+.B \-\-json
+for machine-readable output.
+.TP
+.BR \-\-risk " [\fIAPP_ID\fR]"
+Rate every app low, medium or high risk, highest first, with the reasons for medium and high
+ratings: root or extra privileges, ports other machines can connect to (and ports usually used by
+another service), network use, X11, sensitive portal permissions, autostart, and what confines
+the app. Given an app ID, show its reasons and every port it listens on, with the service that
+port is usually for and whether the firewall lets other machines in. Add
 .B \-\-json
 for machine-readable output.
 .TP
@@ -65,7 +75,8 @@ for machine-readable output.
 .TP
 .B \-\-status
 Summarise the machine in one place: which layers are available, policy files and errors, the
-plan, sandbox coverage, AppArmor profile health and the last recorded change.
+plan, sandbox coverage, AppArmor profile health, how many apps rate high, medium and low risk,
+and the last recorded change.
 Exits 3 when something needs attention (an instance outside its sandbox, a stale launcher, a
 policy error or an enabled profile with missing includes), 2 when the plan is not empty, 0
 otherwise. Add
@@ -75,7 +86,8 @@ for machine-readable output.
 .B \-\-plan
 List the changes that make the system match its policy files and Blocker's records, each with
 the reason: launchers to wrap, unwrap or refresh, kernel deny rules a policy asks for, AppArmor
-modes recorded for aa-install, and copies of packaged profiles a package update made stale.
+modes recorded for aa-install, copies of packaged profiles a package update made stale, and
+incoming ports a policy lists that UFW or firewalld blocks.
 Exits 2 when there are changes, 0 when the system is in sync. Add
 .B \-\-diff
 to show every file change,
