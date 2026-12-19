@@ -19,6 +19,7 @@ from blocker.backends.apparmor import (
     build_profile_copy,
     copy_actions,
     has_aa_install,
+    label_profile,
     mode_switch_by_link,
     needs_copy,
     original_file_mode,
@@ -29,7 +30,7 @@ from blocker.backends.apparmor import (
     validate_profile_text,
 )
 from blocker.backends.bwrap import format_bwrap_command_preview
-from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, PrivilegedAction
+from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, DesktopApp, PrivilegedAction
 from blocker.suggestions import Suggestion
 
 
@@ -62,14 +63,25 @@ def proposed_bwrap(sug: Suggestion, current: BwrapProfile) -> BwrapProfile | Non
     return None if after == current else after
 
 
-def target_profile(profiles: list[AppArmorProfile]) -> AppArmorProfile | None:
-    """The profile a suggestion edits: the one actually confining the app.
+def target_profile(profiles: list[AppArmorProfile], app: DesktopApp | None = None) -> AppArmorProfile | None:
+    """The profile actually confining the app, out of the profiles its name and binary match.
 
-    Apps often match several profiles (a disabled vendor one next to an apparmor.d one); editing
-    the first match could change a profile that is not even loaded. Enforce wins, then complain.
+    Apps often match several profiles: a disabled vendor one next to an apparmor.d one, or one
+    for a helper such as a browser's sandbox binary. While the app runs, the kernel's label on
+    its processes says which profile applies, so that one wins. Otherwise enforce beats complain,
+    then a profile named after the app's binary.
     """
+    running = {n for _pid, label in (app.running_pids if app else []) if (n := label_profile(label))}
+    binary = app.binary_name.lower() if app else ""
     rank = {AppArmorMode.ENFORCE: 0, AppArmorMode.COMPLAIN: 1}
-    return min(profiles, key=lambda p: rank.get(p.mode, 2), default=None)
+
+    def key(item: tuple[int, AppArmorProfile]) -> tuple:
+        idx, p = item
+        applied = p.profile_name in running and not p.is_disabled
+        return (not applied, rank.get(p.mode, 2), p.profile_name.lower() != binary, idx)
+
+    best = min(enumerate(profiles), key=key, default=None)
+    return best[1] if best else None
 
 
 def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list[PrivilegedAction]:

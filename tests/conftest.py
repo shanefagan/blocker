@@ -27,6 +27,27 @@ def _isolated_policy_layers(tmp_path, monkeypatch):
     policy_render._cache.update(sig=None, store=None)
 
 
+@pytest.fixture(autouse=True)
+def _private_home_paths(tmp_path, monkeypatch):
+    """Nothing a test does may write to the real home folder (sandboxes, launchers, ledgers, history)."""
+    from blocker import suggestions
+    from blocker.backends import bwrap, enforce_advisor, net_intel, sync_bundle
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(bwrap, "CONFIG_DIR", home / ".config/blocker/bwrap")
+    monkeypatch.setattr(bwrap, "SANDBOX_HOMES_DIR", home / ".local/share/blocker/homes")
+    monkeypatch.setattr(bwrap, "USER_APPS_DIR", home / ".local/share/applications")
+    monkeypatch.setattr(bwrap, "WRAPPER_BIN", home / ".local/bin/blocker-bwrap-exec")
+    monkeypatch.setattr(bwrap, "LOG_DIR", home / ".local/state/blocker/logs")
+    monkeypatch.setattr(enforce_advisor, "PROFILE_SEEN_PATH", home / ".local/share/blocker/profile_seen.json")
+    monkeypatch.setattr(net_intel, "OBSERVED_CACHE_PATH", home / ".local/share/blocker/network_observed.json")
+    monkeypatch.setattr(sync_bundle, "SYNC_CONFIG_PATH", home / ".config/blocker/sync.json")
+    monkeypatch.setattr(suggestions, "INBOX_DIR", home / ".local/share/blocker/suggestions")
+    monkeypatch.setattr(suggestions, "AI_CONFIG_PATH", home / ".config/blocker/ai.json")
+    monkeypatch.setenv("BLOCKER_DB_PATH", str(home / ".local/share/blocker/history.db"))
+    return home
+
+
 @pytest.fixture
 def session_bus(tmp_path, monkeypatch):
     daemon = shutil.which("dbus-daemon")

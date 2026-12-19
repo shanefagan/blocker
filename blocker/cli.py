@@ -350,7 +350,7 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
         sys.stderr.write(f"Unknown app {app_id}; app IDs are desktop file names without .desktop\n")
         return 1
     launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
-    aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))])
+    aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))], app)
     rows = permission_rows(load_bwrap_profile(app), launch, aa)
     summary = launch_summary(app.name, launch, aa, len(app.outside_sandbox))
     if as_json:

@@ -226,7 +226,7 @@ def _kernel_items(apps: list[DesktopApp], profiles: dict[str, AppArmorProfile], 
     names: dict[str, list[str]] = {}
     if policy_render.policy_enabled():
         for app in apps:
-            aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))])
+            aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))], app)
             if aa is None:
                 continue
             try:

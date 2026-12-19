@@ -83,7 +83,8 @@ def _is_safe_single_name(name: str) -> bool:
     return bool(name) and "/" not in name and "\\" not in name and "\x00" not in name and name not in (".", "..")
 
 
-def load_sync_config(path: Path = SYNC_CONFIG_PATH) -> SyncConfig:
+def load_sync_config(path: Path | None = None) -> SyncConfig:
+    path = path or SYNC_CONFIG_PATH
     if not path.is_file():
         return SyncConfig()
     with contextlib.suppress(OSError, json.JSONDecodeError, TypeError):
@@ -100,7 +101,8 @@ def load_sync_config(path: Path = SYNC_CONFIG_PATH) -> SyncConfig:
     return SyncConfig()
 
 
-def save_sync_config(cfg: SyncConfig, path: Path = SYNC_CONFIG_PATH) -> None:
+def save_sync_config(cfg: SyncConfig, path: Path | None = None) -> None:
+    path = path or SYNC_CONFIG_PATH
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(dataclasses.asdict(cfg), indent=2) + "\n", encoding="utf-8")

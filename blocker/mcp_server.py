@@ -151,7 +151,9 @@ def get_app_confinement(app_id: str) -> dict:
     from blocker.suggestion_apply import target_profile
 
     launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
-    aa_target = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))]) if _apparmor() else None
+    aa_target = (
+        target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))], app) if _apparmor() else None
+    )
     out = {
         "app_id": app.app_id,
         "name": app.name,

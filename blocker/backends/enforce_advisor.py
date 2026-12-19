@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from blocker.backends.apparmor import label_profile
 from blocker.i18n import count
 from blocker.models import AppArmorMode, AppArmorProfile
 
@@ -44,8 +45,9 @@ class PromotionAssessment:
     observed_recently: bool = False
 
 
-def load_observed_profile_runs(path: Path = PROFILE_SEEN_PATH) -> dict[str, float]:
+def load_observed_profile_runs(path: Path | None = None) -> dict[str, float]:
     """Load `{profile_name: last_seen_unix_ts}` ledger of profiles observed running."""
+    path = path or PROFILE_SEEN_PATH
     if not path.is_file():
         return {}
     with contextlib.suppress(OSError, json.JSONDecodeError, TypeError, ValueError):
@@ -60,22 +62,26 @@ def update_observed_profile_runs(
     profiles: list[AppArmorProfile],
     *,
     now: float | None = None,
-    path: Path = PROFILE_SEEN_PATH,
+    path: Path | None = None,
 ) -> dict[str, float]:
     """Record timestamps for any AppArmor profile whose binary is currently running in /proc."""
     ts = time.time() if now is None else now
+    path = path or PROFILE_SEEN_PATH
     seen = load_observed_profile_runs(path)
     changed = False
 
     running_basenames = {Path(exe).name.lower() for exe in running_by_exe if exe}
     running_exes_low = {exe.lower() for exe in running_by_exe if exe}
+    # The kernel's label names the profile that applies, whatever the binary or attachment says
+    applied = {label_profile(label) for procs in running_by_exe.values() for _pid, label in procs} - {""}
 
     for p in profiles:
         pname = p.profile_name.lower()
         fname = p.filename.lower().removesuffix(".apparmor.d")
         att = p.attachment.lower()
         is_running = (
-            pname in running_basenames
+            p.profile_name in applied
+            or pname in running_basenames
             or fname in running_basenames
             or any(exe in att for exe in running_exes_low if len(exe) >= 6)
         )

@@ -987,6 +987,13 @@ def validate_profile_text(
             return False, str(exc)
 
 
+def label_profile(label: str) -> str:
+    """The profile name in a process's AppArmor label: 'brave (complain)' -> 'brave'; '' if unconfined."""
+    name = label.rsplit(" (", 1)[0] if label.endswith(")") else label
+    name = name.split("//", 1)[0]
+    return "" if name in ("", "unconfined") else name
+
+
 def scan_running_processes() -> dict[str, list[tuple[int, str]]]:
     """Map executable realpaths to [(pid, apparmor_label)] for readable processes in /proc."""
     by_exe: dict[str, list[tuple[int, str]]] = {}

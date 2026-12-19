@@ -428,7 +428,7 @@ class ApplicationsPage(QWidget):
         aa = None
         if self._aa_available:
             aa = target_profile(
-                [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file]
+                [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file], app
             )
         bw = load_bwrap_profile(app)
         rows = permission_rows(bw, launch, aa)
@@ -1746,7 +1746,7 @@ class ApplicationsPage(QWidget):
             sug = dataclasses.replace(sug, apparmor={})
         current_bw = load_bwrap_profile(app)
         aa_profile = target_profile(
-            [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file]
+            [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file], app
         )
         try:
             plan = run_off_gui_thread(build_plan, sug, current_bw, aa_profile)

@@ -1336,3 +1336,18 @@ def test_similar_app_recommender_and_profile_cloner() -> None:
     assert cloned_bw.app_id == "com.mitchellh.ghostty"
     assert cloned_bw.exec_cmd == ""
     assert cloned_bw.share_net is False
+
+
+def test_observed_runs_follow_the_kernel_label(tmp_path) -> None:
+    from blocker.backends.enforce_advisor import update_observed_profile_runs
+
+    prof = AppArmorProfile(
+        filename="brave.apparmor.d",
+        file_path="/etc/apparmor.d/brave.apparmor.d",
+        profile_name="brave",
+        attachment="@{exec_path}",
+        flags=["complain"],
+    )
+    running = {"/opt/brave-bin/brave-browser": [(10, "brave (complain)")], "/usr/bin/bash": [(11, "unconfined")]}
+    seen = update_observed_profile_runs(running, [prof], now=1000.0, path=tmp_path / "seen.json")
+    assert seen["brave"] == 1000.0 and seen["brave.apparmor.d"] == 1000.0

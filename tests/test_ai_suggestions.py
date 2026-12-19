@@ -138,3 +138,23 @@ def test_suggestions_target_the_profile_that_confines_the_app() -> None:
     assert target_profile([unconfined, complain, enforce]) is enforce
     assert target_profile([disabled, unconfined]) is disabled  # nothing active: first match, unchanged
     assert target_profile([]) is None
+
+    # A browser matches its own profile and its sandbox helper's: the running label decides
+    from blocker.models import DesktopApp
+
+    helper = prof("brave-sandbox", flags=["complain"])
+    real = AppArmorProfile(
+        filename="brave.apparmor.d",
+        file_path="/etc/apparmor.d/brave.apparmor.d",
+        profile_name="brave",
+        attachment="",
+        flags=["complain"],
+    )
+    app = DesktopApp(
+        app_id="brave-browser", desktop_filename="b.desktop", desktop_path="", name="Brave", binary_name="brave"
+    )
+    assert target_profile([helper, real], app) is real  # named after the binary
+    app.running_pids = [(1, "brave-sandbox (complain)")]
+    assert target_profile([real, helper], app) is helper  # the kernel says which one applies
+    app.running_pids = [(1, "brave//&helper (complain)")]
+    assert target_profile([helper, real], app) is real

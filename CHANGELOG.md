@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.2] - 2026-12-19
+
+Found by running Blocker on a real CachyOS desktop with apparmor.d.
+
+### Fixed
+- **The right AppArmor profile for apps that match several.** Brave matched its own profile and the one for its sandbox helper, and Blocker picked the helper's: the app list, the Permissions tab, kernel rules and the Enforce check all looked at a profile that wasn't confining Brave. While an app runs, Blocker now goes by the profile the kernel applied to its processes, and otherwise prefers one named after the app's binary.
+- The Complain → Enforce check counts a profile as seen running when the kernel applied it to a running process, not only when a binary name matches its attachment. Profiles that attach through variables (common in apparmor.d) were never counted as running.
+- Tests can no longer write to your home folder: they created an empty sandbox home under `~/.local/share/blocker/homes`.
+
 ## [0.16.1] - 2026-12-19
 
 ### Fixed
