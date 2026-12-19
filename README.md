@@ -39,7 +39,8 @@ Unprivileged read-only status dashboard for UEFI Secure Boot, TPM 2.0, Kernel Lo
 ## What It Does
 
 - **One Permission List per App**
-  - The **Permissions** tab lists what an app can reach, grouped like Flatseal (Network, Display, Audio and video, Devices, Files, Session bus, Isolation), and says for each limit which layer enforces it: the launcher (Bubblewrap), the kernel (AppArmor, Enforce mode only), both, or nothing. It also says when launcher limits apply at all: every launch from a wrapped launcher, or only via **Run in bwrap**.
+  - The **Permissions** tab lists what an app can reach, grouped like Flatseal (Network, Display, Audio and video, Devices, Files, Session bus, Isolation), and says for each limit which layer enforces it: the launcher (Bubblewrap), the kernel (Blocker's AppArmor deny rules, which hold in Enforce and Complain mode), both, or nothing. It also says when launcher limits apply at all: every launch from a wrapped launcher, or only via **Run in bwrap**.
+  - Every row is editable. Choices that the kernel can also enforce (for example **Blocked, also in kernel**) appear only when an AppArmor profile confines the app. **Apply Changes** saves launcher changes to the app's sandbox right away and sends kernel changes through the usual diff review and password prompt; changes that weaken the sandbox ask first.
 - **Sandbox Coverage**
   - Flags wrapped apps running outside their sandbox and says how each instance was started (a terminal, autostart, D-Bus activation, its system launcher, another app).
   - Flags a stale sandboxed launcher when a package update changed the app's system launch command, with a one-click refresh.

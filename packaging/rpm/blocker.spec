@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.10.0
+Version:        0.11.0
 Release:        1%{?dist}
 Summary:        Application confinement, network radar, and firewall workbench
 BuildArch:      noarch
@@ -85,6 +85,9 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_mandir}/man1/blocker-mcp.1*
 
 %changelog
+* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.11.0-1
+- Editable Permissions tab (launcher and, where AppArmor confines the app, kernel choices per row); Complain-mode deny rules now count as enforced.
+
 * Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.10.0-1
 - Permissions tab (one list per app, with what enforces each limit), stale sandboxed launcher detection, and a rail that no longer clips labels.
 

@@ -59,8 +59,11 @@ def test_kernel_limits_count_only_in_enforce_mode() -> None:
         permission_rows(BwrapProfile(app_id="x", share_net=False), LAUNCH_WRAPPED, _aa(**deny)), "Network access"
     )
     assert enforced_label(both) == "Launcher + Kernel"
+    # Blocker's rules are explicit denies: the kernel enforces them in Complain mode too
     complain = _row(permission_rows(BwrapProfile(app_id="x"), LAUNCH_NONE, _aa(["complain"], **deny)), "Network access")
-    assert not complain.restricted and "only logs" in complain.note
+    assert complain.enforced_by == (KERNEL,)
+    stub = _row(permission_rows(BwrapProfile(app_id="x"), LAUNCH_NONE, _aa(["unconfined"], **deny)), "Network access")
+    assert not stub.restricted
 
 
 def test_softer_limits_are_named() -> None:
@@ -76,5 +79,6 @@ def test_softer_limits_are_named() -> None:
 def test_summary_says_what_the_list_covers() -> None:
     assert launch_mode(wrapped=False, saved=True) == LAUNCH_ON_DEMAND
     text = launch_summary("KTorrent", LAUNCH_WRAPPED, _aa(["complain"]), outside=2)
-    assert "every time KTorrent starts" in text and "only logs" in text and "2 running instances are" in text
+    assert "every time KTorrent starts" in text and "deny rules still block" in text
+    assert "2 running instances are" in text
     assert "no sandbox" in launch_summary("Kate", LAUNCH_NONE, None)

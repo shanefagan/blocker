@@ -371,13 +371,28 @@ class ApplicationsPage(QWidget):
             "a profile's own rules may restrict more.\nNothing: no layer limits it.",
         )
         lay.addWidget(self.perm_tree, stretch=1)
+        foot = QHBoxLayout()
         self.perm_hint_lbl = QLabel("")
         self.perm_hint_lbl.setWordWrap(True)
         self.perm_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
-        lay.addWidget(self.perm_hint_lbl)
+        foot.addWidget(self.perm_hint_lbl, stretch=1)
+        self.perm_revert_btn = QPushButton("Revert")
+        self.perm_revert_btn.clicked.connect(lambda: self._refresh_permissions(self._current_app))
+        self.perm_apply_btn = QPushButton("Apply Changes")
+        self.perm_apply_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
+        self.perm_apply_btn.clicked.connect(self._apply_permission_edits)
+        for btn in (self.perm_revert_btn, self.perm_apply_btn):
+            btn.setEnabled(False)
+            foot.addWidget(btn)
+        lay.addLayout(foot)
+        self._perm_pending: dict = {}
+        self._perm_choices: dict = {}
+        self._perm_original: dict = {}
+        self._perm_aa = None
         self.detail_tabs.addTab(tab, "Permissions")
 
     def _refresh_permissions(self, app: DesktopApp) -> None:
+        from blocker.permission_edit import choices_for, current_index, kernel_capable
         from blocker.permissions import (
             GROUPS,
             KERNEL,
@@ -394,11 +409,20 @@ class ApplicationsPage(QWidget):
             aa = target_profile(
                 [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file]
             )
-        rows = permission_rows(load_bwrap_profile(app), launch, aa)
+        bw = load_bwrap_profile(app)
+        rows = permission_rows(bw, launch, aa)
+        kernel = kernel_capable(aa)
+        ov = aa.managed_overrides if kernel and aa is not None else None
+        self._perm_aa = aa if kernel else None
+        self._perm_pending.clear()
+        self._perm_choices.clear()
+        self._perm_original.clear()
+        self.perm_apply_btn.setEnabled(False)
+        self.perm_revert_btn.setEnabled(False)
         self.perm_summary_lbl.setText(launch_summary(app.name, launch, aa, len(app.outside_sandbox)))
         self.perm_hint_lbl.setText(
-            "Change these on the Bubblewrap Container"
-            + (" and AppArmor Policy tabs." if self._aa_available else " tab.")
+            "Apply saves launcher changes to this app's sandbox"
+            + ("; kernel changes open the review and ask for your password." if kernel else ".")
         )
         self.perm_tree.clear()
         bold = QFont()
@@ -421,7 +445,77 @@ class ApplicationsPage(QWidget):
                 if r.note:
                     item.setToolTip(3, r.note)
                 head.addChild(item)
+                choices = choices_for(r.key, kernel)
+                if choices:
+                    self._add_permission_combo(item, r, choices, current_index(choices, bw, ov))
         self.perm_tree.expandAll()
+
+    def _add_permission_combo(self, item: QTreeWidgetItem, row, choices: list, idx: int) -> None:
+        combo = QComboBox()
+        combo.setAccessibleName(f"{row.label} access")
+        if idx < 0:  # set some other way (e.g. an unfiltered bus): keep it until a choice is picked
+            combo.addItem(f"{row.access} (set elsewhere)", -1)
+        for i, c in enumerate(choices):
+            combo.addItem(c.label, i)
+        combo.setCurrentIndex(0 if idx < 0 else idx)
+        self._perm_choices[row.key] = choices
+        self._perm_original[row.key] = idx
+        combo.currentIndexChanged.connect(lambda _i, key=row.key, cb=combo: self._on_permission_choice(key, cb))
+        item.setText(1, "")
+        self.perm_tree.setItemWidget(item, 1, combo)
+
+    def _on_permission_choice(self, key: str, combo: QComboBox) -> None:
+        picked = combo.currentData()
+        if picked is None or picked < 0 or picked == self._perm_original.get(key):
+            self._perm_pending.pop(key, None)
+        else:
+            self._perm_pending[key] = self._perm_choices[key][picked]
+        dirty = bool(self._perm_pending)
+        self.perm_apply_btn.setEnabled(dirty)
+        self.perm_revert_btn.setEnabled(dirty)
+
+    def _apply_permission_edits(self) -> None:
+        from blocker.backends.bwrap import lint_bwrap_profile
+        from blocker.permission_edit import apply_choices, local_override_actions
+
+        app = self._current_app
+        if app is None or not self._perm_pending:
+            return
+        bw_old = load_bwrap_profile(app)
+        aa = self._perm_aa
+        ov_old = aa.managed_overrides if aa is not None else None
+        new_bw, new_ov = apply_choices(bw_old, ov_old, list(self._perm_pending.values()))
+
+        before = {m for sev, m in lint_bwrap_profile(bw_old) if sev == "danger"}
+        weaker = [m for sev, m in lint_bwrap_profile(new_bw) if sev == "danger" and m not in before]
+        if weaker:
+            ans = QMessageBox.question(
+                self,
+                "This Weakens the Sandbox",
+                "\n".join(["These changes weaken the sandbox:", *(f"• {m}" for m in weaker), "", "Apply anyway?"]),
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+
+        aa_actions = []
+        if aa is not None and new_ov is not None and new_ov != ov_old:
+            try:
+                aa_actions = run_off_gui_thread(local_override_actions, aa, new_ov, f"(permissions for {app.name})")
+            except ValueError as exc:
+                QMessageBox.warning(self, "AppArmor Change Not Staged", str(exc))
+                return
+
+        if new_bw != bw_old or not app.has_saved_bwrap:
+            save_bwrap_profile(new_bw, title=f"Changed permissions of {app.name}")
+            app.has_saved_bwrap = True
+            if app.is_bwrap_overridden:
+                install_desktop_override(app, new_bw, record_history=False)
+        for act in aa_actions:
+            self.queue.stage(act)
+        self._perm_pending.clear()
+        self.refreshRequested.emit()
+        if aa_actions:
+            self.reviewRequested.emit()  # kernel rules apply only after review and Polkit
 
     def _build_bwrap_tab(self) -> None:
         tab = QWidget()

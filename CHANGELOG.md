@@ -4,6 +4,14 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-19
+
+### Added
+- **The Permissions tab is editable.** Every row has the choices it supports, such as Allowed, Internet only or Blocked for the network, Hidden, Read-only or Allowed for each user folder. Where an AppArmor profile confines the app, rows that the kernel can enforce also offer a **…, also in kernel** choice. **Apply Changes** saves launcher changes to the app's sandbox (recorded in History) and stages kernel changes for the usual diff review and password prompt. Picking a launcher-only choice also removes Blocker's matching deny rule, so the list keeps meaning what it says. Changes that weaken the sandbox ask for confirmation first, and settings made some other way (such as an unfiltered session bus) are kept until you pick a choice.
+
+### Fixed
+- The Permissions list said AppArmor rules in Complain mode only log. Blocker's rules are explicit deny rules, which the kernel enforces in Complain mode too, so they now count as kernel-enforced there; only stub (unconfined) and disabled profiles enforce nothing.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

@@ -4,8 +4,9 @@ Blocker's settings are mechanisms (bwrap flags, AppArmor deny switches). This mo
 as the permissions people recognise from Flatpak and Flatseal, grouped the same way, and says
 for each one whether the launcher (Bubblewrap), the kernel (AppArmor) or nothing restricts it.
 Being honest about coverage matters most: a Bubblewrap limit only applies to launches that go
-through the sandbox, and an AppArmor rule in Complain mode only logs. Read-only for now; the
-editable list will write back through the same mapping.
+through the sandbox. Blocker's AppArmor rules are explicit deny rules, which the kernel enforces
+in Enforce and Complain mode alike (Complain only relaxes a profile's other rules). Edits made in
+the list go through permission_edit.py, which maps each choice back onto the same settings.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ class Permission:
     access: str  # plain words: "Allowed", "Blocked", "Read-only", "Hidden", "Filtered", ...
     enforced_by: tuple[str, ...] = ()  # LAUNCHER and/or KERNEL; empty = nothing restricts it
     note: str = ""
+    key: str = ""  # stable id used by permission_edit (network, x11, xdg:Documents, ...)
 
     @property
     def restricted(self) -> bool:
@@ -52,20 +54,21 @@ class _Builder:
         self.kernel_mode = aa.mode if aa is not None else None
         self.rows: list[Permission] = []
 
-    def add(self, group: str, label: str, launcher: str | None, kernel: bool = False, *, note: str = "") -> None:
-        """launcher = the limit the sandbox sets (None: none); kernel = AppArmor denies it."""
+    def add(
+        self, key: str, group: str, label: str, launcher: str | None, kernel: bool = False, *, note: str = ""
+    ) -> None:
+        """launcher = the limit the sandbox sets (None: none); kernel = a Blocker deny rule covers it."""
         by: list[str] = []
         access = "Allowed"
         notes = [note] if note else []
         if self.launcher and launcher:  # on-demand sandboxes: launch_summary says when these apply
             by.append(LAUNCHER)
             access = launcher
-        if kernel and self.kernel_mode == AppArmorMode.ENFORCE:
+        # Explicit deny rules hold in Complain mode too; a stub (unconfined) or disabled profile enforces nothing
+        if kernel and self.kernel_mode in (AppArmorMode.ENFORCE, AppArmorMode.COMPLAIN):
             by.append(KERNEL)
             access = "Blocked"
-        elif kernel and self.kernel_mode == AppArmorMode.COMPLAIN:
-            notes.append("AppArmor would block this but only logs it (Complain mode)")
-        self.rows.append(Permission(group, label, access, tuple(by), "; ".join(notes)))
+        self.rows.append(Permission(group, label, access, tuple(by), "; ".join(notes), key))
 
 
 def permission_rows(bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = None) -> list[Permission]:
@@ -84,46 +87,61 @@ def permission_rows(bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = 
     # Network
     net = "Blocked" if not bw.share_net else "Internet only" if bw.network_isolation == "pasta" else None
     net_note = "host services on localhost are hidden" if bw.share_net and bw.network_isolation == "pasta" else ""
-    b.add("Network", "Network access", net, deny("deny_network_ipv4") and deny("deny_network_ipv6"), note=net_note)
+    b.add(
+        "network",
+        "Network",
+        "Network access",
+        net,
+        deny("deny_network_ipv4") and deny("deny_network_ipv6"),
+        note=net_note,
+    )
 
     # Display
-    b.add("Display", "Wayland", None if bw.wayland else "Blocked", deny("deny_wayland"))
+    b.add("wayland", "Display", "Wayland", None if bw.wayland else "Blocked", deny("deny_wayland"))
     x11_note = "" if not bw.x11 else "X11 apps can read other X11 windows and keystrokes"
-    b.add("Display", "X11 (XWayland)", None if bw.x11 else "Blocked", deny("deny_x11"), note=x11_note)
+    b.add("x11", "Display", "X11 (XWayland)", None if bw.x11 else "Blocked", deny("deny_x11"), note=x11_note)
 
     # Audio and video
     b.add(
+        "audio",
         "Audio and video",
         "Audio playback and microphone",
         None if bw.audio_pipewire else "Blocked",
         deny("deny_audio"),
     )
-    b.add("Audio and video", "Camera", None if bw.camera else "Blocked", deny("deny_camera"))
+    b.add("camera", "Audio and video", "Camera", None if bw.camera else "Blocked", deny("deny_camera"))
 
     # Devices
-    b.add("Devices", "GPU acceleration", None if bw.gpu_dri else "Blocked")
-    b.add("Devices", "USB devices", None if bw.usb_devices else "Blocked", deny("deny_usb"))
+    b.add("gpu", "Devices", "GPU acceleration", None if bw.gpu_dri else "Blocked")
+    b.add("usb", "Devices", "USB devices", None if bw.usb_devices else "Blocked", deny("deny_usb"))
 
     # Files
     home = {"sandbox": "Separate sandbox home", "tmpfs": "Empty, discarded on exit", "real_ro": "Read-only"}
-    b.add("Files", "Home folder", home.get(bw.home_mode))
+    b.add("home", "Files", "Home folder", home.get(bw.home_mode))
     folder_access = {"none": "Hidden", "ro": "Read-only", "rw": None}
     xdg_access = ov.xdg_access if ov is not None else {}
     for folder in XDG_ORDER:
         mode = bw.xdg_folders.get(folder, "none")
-        b.add("Files", folder, folder_access.get(mode), xdg_access.get(folder) == "deny")
+        b.add(f"xdg:{folder}", "Files", folder, folder_access.get(mode), xdg_access.get(folder) == "deny")
     hidden_home = bw.home_mode in ("sandbox", "tmpfs")
     b.add(
+        "keys",
         "Files",
         "SSH, GPG and cloud keys",
         "Hidden" if hidden_home or bw.hide_ssh_gpg else None,
         deny("deny_ssh_gpg"),
     )
     private = "Hidden" if hidden_home else "Read-only" if bw.home_mode == "real_ro" else None
-    b.add("Files", "Browser profiles, mail and wallets", private, deny("deny_private_files"))
+    b.add("private", "Files", "Browser profiles, mail and wallets", private, deny("deny_private_files"))
     if bw.extra_binds:
         n = len(bw.extra_binds)
-        b.add("Files", f"{n} extra folder{'s' if n != 1 else ''}", "Shared", note="mounted into the sandbox on purpose")
+        b.add(
+            "extra",
+            "Files",
+            f"{n} extra folder{'s' if n != 1 else ''}",
+            "Shared",
+            note="mounted into the sandbox on purpose",
+        )
 
     # Session bus
     if not bw.dbus_session:
@@ -132,15 +150,15 @@ def permission_rows(bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = 
         bus, bus_note = None, "unfiltered: it can start programs outside the sandbox through systemd"
     else:
         bus, bus_note = "Filtered", f"may talk to {len(bw.dbus_talk)} names (portals, notifications, tray)"
-    b.add("Session bus", "Session bus", bus, note=bus_note)
-    b.add("Session bus", "System bus", None if bw.dbus_system else "Blocked")
+    b.add("session_bus", "Session bus", "Session bus", bus, note=bus_note)
+    b.add("system_bus", "Session bus", "System bus", None if bw.dbus_system else "Blocked")
 
     # Isolation
-    b.add("Isolation", "Other apps' processes", "Hidden" if bw.unshare_pid else None)
-    b.add("Isolation", "Host groups and file capabilities", "Dropped" if bw.unshare_user else None)
+    b.add("pids", "Isolation", "Other apps' processes", "Hidden" if bw.unshare_pid else None)
+    b.add("groups", "Isolation", "Host groups and file capabilities", "Dropped" if bw.unshare_user else None)
     secrets = "Cleared" if bw.clear_env else "Removed" if bw.scrub_secrets else None
-    b.add("Isolation", "Tokens and agent sockets in the environment", secrets)
-    b.add("Isolation", "Dangerous system calls", "Blocked" if bw.seccomp else None, note="seccomp filter")
+    b.add("secrets", "Isolation", "Tokens and agent sockets in the environment", secrets)
+    b.add("syscalls", "Isolation", "Dangerous system calls", "Blocked" if bw.seccomp else None, note="seccomp filter")
     return b.rows
 
 
@@ -158,7 +176,7 @@ def launch_summary(name: str, launch: str, aa: AppArmorProfile | None, outside: 
     if aa is not None:
         mode = {
             AppArmorMode.ENFORCE: "enforces its rules",
-            AppArmorMode.COMPLAIN: "is in Complain mode, so it only logs",
+            AppArmorMode.COMPLAIN: "is in Complain mode: Blocker's deny rules still block, its other rules only log",
             AppArmorMode.UNCONFINED: "is a stub that confines nothing",
             AppArmorMode.DISABLED: "is disabled",
         }[aa.mode]
