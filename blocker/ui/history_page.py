@@ -224,6 +224,14 @@ class HistoryPage(QWidget):
         )
         self._populate_table()
 
+    def set_apparmor_available(self, on: bool) -> None:
+        """Past AppArmor changes stay listed under All History; the AppArmor filter only shows when usable."""
+        for i in range(self.filter_tabs.count()):
+            if self.filter_tabs.tabData(i) == "apparmor":
+                self.filter_tabs.setTabVisible(i, on)
+                if not on and self.filter_tabs.currentIndex() == i:
+                    self.filter_tabs.setCurrentIndex(0)
+
     def _on_tab_changed(self, index: int) -> None:
         key = self.filter_tabs.tabData(index)
         if key:

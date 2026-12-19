@@ -127,6 +127,7 @@ class UfwPage(QWidget):
     def __init__(self, queue: ChangeQueue, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.queue = queue
+        self._aa_available = True
         self._state = UfwState()
         self._filtered_presets: list[UfwAppPreset] = []
         self._displayed_rule_indices: list[int] = []
@@ -257,13 +258,20 @@ class UfwPage(QWidget):
 
         tabs.addTab(presets_tab, "Application Port Presets (/etc/ufw/applications.d)")
 
+    def set_apparmor_available(self, on: bool) -> None:
+        self._aa_available = on
+
     def set_firewall_backend(self, kind: str) -> None:
         """Warn when another firewall (firewalld, nftables) is in charge: UFW edits would conflict."""
         if kind in ("firewalld", "nftables"):
             self.backend_banner.set_text(
                 f"<b>{kind} manages this machine's firewall.</b> Rules staged here would be applied by UFW "
                 f"and conflict with {kind}. Use your distribution's {kind} tools until Blocker supports it; "
-                "per-app network blocking still works through AppArmor and Bubblewrap."
+                + (
+                    "per-app network blocking still works through AppArmor and Bubblewrap."
+                    if self._aa_available
+                    else "per-app network blocking still works through Bubblewrap."
+                )
             )
             self.backend_banner.setVisible(True)
         else:

@@ -1,6 +1,7 @@
 """`blocker-mcp`: opt-in MCP server so an AI assistant can *suggest* confinement for apps.
 
-Read-only tools describe installed apps and their current Bubblewrap / AppArmor confinement.
+Read-only tools describe installed apps and their current Bubblewrap confinement, plus AppArmor
+where AppArmor is usable on this machine (otherwise AppArmor is never mentioned or accepted).
 `suggest_confinement` validates a restricted settings vocabulary and drops it in Blocker's
 suggestion inbox. Nothing is applied: the user reviews suggestions in the Blocker GUI, which
 loads them into the normal editors (save for Bubblewrap; diff review + Polkit for AppArmor).
@@ -24,14 +25,30 @@ from typing import Any
 from blocker import __version__
 from blocker import suggestions as inbox
 
-INSTRUCTIONS = (
-    "Blocker manages Linux desktop app confinement (Bubblewrap sandboxes and AppArmor profiles). "
+_INSTRUCTIONS = (
+    "Blocker manages Linux desktop app confinement ({layers}). "
     "Use list_apps and get_app_confinement to understand an app, then call suggest_confinement with "
     "the least access the app needs for its job and a short plain-language rationale. Suggestions are "
     "only queued: the user reviews each one's diff in Blocker and accepts it individually. Make one "
     "focused suggestion per app, do not suggest loosening access unless the app clearly needs it, and "
     "say so in the rationale."
 )
+APPARMOR_UNAVAILABLE = "Only Bubblewrap settings can be suggested on this machine."
+
+
+def instructions(apparmor: bool) -> str:
+    if apparmor:
+        return _INSTRUCTIONS.format(layers="Bubblewrap sandboxes and AppArmor profiles")
+    return _INSTRUCTIONS.format(layers="Bubblewrap sandboxes") + " " + APPARMOR_UNAVAILABLE
+
+
+def _apparmor() -> bool:
+    if "apparmor" not in _cache:
+        from blocker.backends.mac import detect_mac_support
+
+        _cache["apparmor"] = detect_mac_support().apparmor
+    return bool(_cache["apparmor"])
+
 
 _cache: dict[str, Any] = {"at": 0.0, "apps": []}
 DISABLED = (
@@ -55,7 +72,7 @@ def _apps() -> list:
         from blocker.backends.desktop_apps import discover_desktop_apps
         from blocker.backends.ufw import load_ufw_state
 
-        profiles = load_all_profiles()
+        profiles = load_all_profiles() if _apparmor() else []
         _cache["profiles"] = {p.filename: p for p in profiles}
         _cache["apps"] = discover_desktop_apps(profiles, load_ufw_state().app_presets)
         _cache["at"] = time.monotonic()
@@ -78,22 +95,23 @@ def list_apps(unconfined_only: bool = False) -> list[dict]:
         confined = bool(app.matched_apparmor)
         if unconfined_only and (sandboxed or confined):
             continue
-        out.append(
-            {
-                "app_id": app.app_id,
-                "name": app.name,
-                "categories": app.categories,
-                "binary": app.binary_name,
-                "uses_network": app.net_report.uses_network,
-                "bubblewrap_launcher": sandboxed,
-                "apparmor_profiles": app.matched_apparmor,
-            }
-        )
+        row = {
+            "app_id": app.app_id,
+            "name": app.name,
+            "categories": app.categories,
+            "binary": app.binary_name,
+            "uses_network": app.net_report.uses_network,
+            "bubblewrap_launcher": sandboxed,
+        }
+        if _apparmor():
+            row["apparmor_profiles"] = app.matched_apparmor
+        out.append(row)
     return out
 
 
 def get_app_confinement(app_id: str) -> dict:
-    """Current Bubblewrap profile, AppArmor mode/overrides and recent denials for one app."""
+    """Current Bubblewrap profile for one app, plus AppArmor mode, overrides and recent denials
+    where AppArmor is available on this machine."""
     from blocker.backends.bwrap import load_bwrap_profile
     from blocker.backends.log_tuner import scan_apparmor_log_suggestions
 
@@ -104,8 +122,8 @@ def get_app_confinement(app_id: str) -> dict:
         bw.pop(private, None)
     profiles = _cache.get("profiles", {})
     aa = []
-    denials = scan_apparmor_log_suggestions(window_days=7)
-    for fname in app.matched_apparmor:
+    denials = scan_apparmor_log_suggestions(window_days=7) if _apparmor() else {}
+    for fname in app.matched_apparmor if _apparmor() else []:
         prof = profiles.get(fname)
         if prof is None:
             continue
@@ -123,23 +141,26 @@ def get_app_confinement(app_id: str) -> dict:
                 ],
             }
         )
-    return {
+    settings: dict[str, Any] = {
+        "bwrap_bool": list(inbox.BWRAP_BOOL_KEYS),
+        "bwrap_enum": {k: list(v) for k, v in inbox.BWRAP_ENUM_KEYS.items()},
+        "bwrap_xdg_folders": "map of Downloads/Documents/Pictures/Music/Videos/Desktop to none|ro|rw",
+    }
+    out = {
         "app_id": app.app_id,
         "name": app.name,
         "categories": app.categories,
         "mime_types": app.mime_types[:20],
         "network_signals": app.net_report.signals[:10],
         "bubblewrap": bw,
-        "apparmor": aa,
-        "suggestable_settings": {
-            "bwrap_bool": list(inbox.BWRAP_BOOL_KEYS),
-            "bwrap_enum": {k: list(v) for k, v in inbox.BWRAP_ENUM_KEYS.items()},
-            "bwrap_xdg_folders": "map of Downloads/Documents/Pictures/Music/Videos/Desktop to none|ro|rw",
-            "apparmor_mode": list(inbox.AA_MODES),
-            "apparmor_bool": list(inbox.AA_BOOL_KEYS),
-            "apparmor_xdg_access": "map of folder to default|deny|allow_ro|allow_rw",
-        },
+        "suggestable_settings": settings,
     }
+    if _apparmor():
+        out["apparmor"] = aa
+        settings["apparmor_mode"] = list(inbox.AA_MODES)
+        settings["apparmor_bool"] = list(inbox.AA_BOOL_KEYS)
+        settings["apparmor_xdg_access"] = "map of folder to default|deny|allow_ro|allow_rw"
+    return out
 
 
 def suggest_confinement(app_id: str, rationale: str, bwrap: dict | None = None, apparmor: dict | None = None) -> dict:
@@ -147,6 +168,8 @@ def suggest_confinement(app_id: str, rationale: str, bwrap: dict | None = None, 
     accepts or dismisses it individually. Nothing is applied by this call."""
     if not inbox.mcp_enabled():
         return {"queued": False, "reason": DISABLED}
+    if apparmor and not _apparmor():
+        raise ValueError(APPARMOR_UNAVAILABLE)
     _find(app_id)
     sug = inbox.create_suggestion(app_id, rationale, bwrap, apparmor, client="mcp")
     inbox.save_suggestion(sug)
@@ -156,10 +179,11 @@ def suggest_confinement(app_id: str, rationale: str, bwrap: dict | None = None, 
 def list_pending_suggestions() -> list[dict]:
     """Suggestions waiting for review (ids, apps and settings only)."""
     _require_enabled()
+    aa = _apparmor()
     return [
-        {"id": s.id, "app_id": s.app_id, "bwrap": s.bwrap, "apparmor": s.apparmor}
+        {"id": s.id, "app_id": s.app_id, "bwrap": s.bwrap, **({"apparmor": s.apparmor} if aa else {})}
         for s in inbox.list_suggestions()
-        if s.status == "pending"
+        if s.status == "pending" and (aa or s.bwrap)
     ]
 
 
@@ -170,7 +194,7 @@ def build_server():
         from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
     from mcp.types import ToolAnnotations
 
-    server = MCPServer("blocker", instructions=INSTRUCTIONS)
+    server = MCPServer("blocker", instructions=instructions(_apparmor()))
     ro = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     server.tool(annotations=ro)(list_apps)
     server.tool(annotations=ro)(get_app_confinement)

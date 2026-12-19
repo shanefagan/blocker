@@ -61,6 +61,7 @@ Blocker is a native **Python 3.12+ / PySide6 (Qt6)** Linux security workbench ta
 
 7. **Sandbox side channels stay closed**: never bind the raw session bus (only the `xdg-dbus-proxy` socket unless `dbus_unfiltered` is set), never bind `pipewire-0-manager`, keep the seccomp filter, Landlock scope and secret scrubbing on by default, and keep `build_bwrap_argv()` pure (live fds come from `sandbox_launch.prepare_launch`).
 8. **AI suggestions are data, not actions**: `blocker-mcp` must refuse every tool while the GUI opt-in is off, and may only queue suggestions in the vocabulary validated by `blocker/suggestions.py`. Never add an MCP tool that applies changes or toggles the opt-in, never add bulk accept: each suggestion is accepted individually from its diff (`blocker/suggestion_apply.py`). Render assistant text as plain text.
+9. **MAC layers are optional, never prescribed**: Bubblewrap is a complete option on its own. AppArmor UI, data loading and MCP fields appear only when `blocker.backends.mac.detect_mac_support()` reports AppArmor usable (enabled in the running kernel, tools installed); otherwise hide them rather than showing "off" states or advice to enable it. SELinux support must go through the same `MacSupport` seam.
 
 ## Standard Verification Commands
 

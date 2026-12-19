@@ -102,6 +102,7 @@ class ApplicationsPage(QWidget):
         self._apps: list[DesktopApp] = []
         self._filtered_apps: list[DesktopApp] = []
         self._profiles_by_file: dict[str, AppArmorProfile] = {}
+        self._aa_available = True
         self._ufw_state = UfwState()
         self._current_app: DesktopApp | None = None
         self._sort_col: int = 0
@@ -669,7 +670,7 @@ class ApplicationsPage(QWidget):
         self.aa_editor.reviewRequested.connect(self.reviewRequested.emit)
         self.aa_stack.addWidget(self.aa_editor)
 
-        self.detail_tabs.addTab(tab, "AppArmor Policy")
+        self._aa_tab_index = self.detail_tabs.addTab(tab, "AppArmor Policy")
 
     # ------------------------------------------------------------------
     # Tab 3: Privilege, Account & Group Access Inspector
@@ -790,7 +791,7 @@ class ApplicationsPage(QWidget):
 
         self.net_detail_panel = PanelBox(
             "Detected Network Footprint",
-            "Signals collected from live eBPF, /proc/net, ELF DT_NEEDED, .desktop metadata, and AppArmor",
+            "Signals collected from live eBPF, /proc/net, ELF DT_NEEDED, .desktop metadata and installed policy",
         )
         self.net_detail_list = QListWidget()
         self.net_detail_list.setMaximumHeight(130)
@@ -1192,8 +1193,8 @@ class ApplicationsPage(QWidget):
             self.priv_reasons_list.addItem(f"• {reason}")
         if pr.tier == PrivilegeTier.ROOT:
             self.priv_reasons_list.addItem(
-                "• Note: Root-escalating apps bypass unprivileged bwrap user namespaces; "
-                "enforce AppArmor MAC rules for root daemons/helpers."
+                "• Note: Root-escalating apps bypass unprivileged bwrap user namespaces"
+                + ("; enforce AppArmor MAC rules for root daemons/helpers." if self._aa_available else ".")
             )
 
         self.grp_table.setRowCount(0)
@@ -1347,12 +1348,26 @@ class ApplicationsPage(QWidget):
         else:
             QMessageBox.warning(self, "Revoke Failed", msg)
 
+    def set_apparmor_available(self, on: bool) -> None:
+        """Hide every AppArmor control when AppArmor is not usable on this machine."""
+        self._aa_available = on
+        self.detail_tabs.setTabVisible(self._aa_tab_index, on)
+        self.aa_badge.setVisible(on)
+        i = self.filter_cb.findData("aa")
+        if i >= 0:
+            self.filter_cb.view().setRowHidden(i, not on)
+            if not on and self.filter_cb.currentIndex() == i:
+                self.filter_cb.setCurrentIndex(0)
+
     def _pending_ai_suggestions(self, app_id: str = "") -> list:
         from blocker.suggestions import list_suggestions, mcp_enabled
 
         if not mcp_enabled():
             return []
-        return [x for x in list_suggestions(app_id=app_id) if x.status == "pending"]
+        pending = [x for x in list_suggestions(app_id=app_id) if x.status == "pending"]
+        if not self._aa_available:  # an AppArmor-only suggestion has nothing to apply here
+            pending = [x for x in pending if x.bwrap]
+        return pending
 
     def _refresh_ai_banner(self, app: DesktopApp) -> None:
         pending = self._pending_ai_suggestions(app.app_id)
@@ -1378,6 +1393,8 @@ class ApplicationsPage(QWidget):
         app = self._current_app
         if sug is None or app is None:
             return
+        if not self._aa_available:
+            sug = dataclasses.replace(sug, apparmor={})
         current_bw = load_bwrap_profile(app)
         aa_profile = target_profile(
             [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file]
@@ -1400,23 +1417,6 @@ class ApplicationsPage(QWidget):
         head.setReadOnly(True)
         head.setMaximumHeight(170)
         lay.addWidget(head)
-        aa_running = True
-        if plan.apparmor_actions:
-            import platform
-
-            from blocker.backends.apparmor import is_apparmor_lsm_enabled
-
-            aa_running = is_apparmor_lsm_enabled()
-            if not aa_running:
-                off = QLabel(
-                    f"<b>AppArmor is off in the kernel you booted ({platform.release()}).</b> Accepting saves "
-                    f"these rules for your next boot with AppArmor enabled; until then they don't protect "
-                    f"{app.name}.",
-                    dlg,
-                )
-                off.setWordWrap(True)
-                off.setTextFormat(Qt.TextFormat.RichText)
-                lay.addWidget(off)
         lay.addWidget(QLabel("Exactly what accepting this suggestion changes:", dlg))
         diff_view = QPlainTextEdit(plan_diff(plan), dlg)
         diff_view.setReadOnly(True)
@@ -1425,8 +1425,9 @@ class ApplicationsPage(QWidget):
         DiffHighlighter(diff_view.document())
         lay.addWidget(diff_view)
         note = QLabel(
-            "Accepting applies only this suggestion. Bubblewrap changes are saved now; AppArmor changes "
-            "ask for your password. Both appear in History & Rollback.",
+            "Accepting applies only this suggestion. Bubblewrap changes are saved now"
+            + ("; AppArmor changes ask for your password" if plan.apparmor_actions else "")
+            + ". Everything appears in History & Rollback.",
             dlg,
         )
         note.setWordWrap(True)
@@ -1456,11 +1457,7 @@ class ApplicationsPage(QWidget):
                 ok, msg, results, paired = run_off_gui_thread(self.queue.execute_pkexec_actions, plan.apparmor_actions)
                 if ok:
                     self.queue.db.record_privileged_batch(paired)  # keep the user's other staged changes
-                    done.append(
-                        "AppArmor rules applied and loaded."
-                        if aa_running
-                        else "AppArmor rules saved. They take effect the next time you boot with AppArmor enabled."
-                    )
+                    done.append(msg if "AppArmor is off" in msg else "AppArmor rules applied and loaded.")
                 else:
                     failed, details = msg, failure_details(results)
             if failed:
@@ -1752,8 +1749,8 @@ class ApplicationsPage(QWidget):
                 self,
                 "Root-Level Application",
                 f"{self._current_app.name} escalates to root ({esc_cmd}).\n\n"
-                "Unprivileged Bubblewrap containers cannot wrap pkexec/setuid-root binaries; "
-                "use the AppArmor Policy tab to confine root-level binaries.",
+                "Unprivileged Bubblewrap containers cannot wrap pkexec/setuid-root binaries"
+                + ("; use the AppArmor Policy tab to confine root-level binaries." if self._aa_available else "."),
             )
             return
 

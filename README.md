@@ -20,6 +20,8 @@ Toggle an interactive, zero-idle-cost `QPainter` topology canvas (`LAN Peers & L
 ![Blocker Visual Flow Map](docs/screenshots/visual-flow-map.png)
 
 ### AppArmor 4.x Policy, Log Tuner & Local Overrides
+AppArmor features appear only when AppArmor is enabled in the running kernel and its tools are installed. Without it, Blocker hides every AppArmor page, tab and AI-suggestion field and works with Bubblewrap and UFW alone; it never asks you to turn AppArmor on.
+
 Manage enforcement modes (`Enforce`, `Complain`, `Unconfined Stub`, `Disabled`) with `apparmor.d` provenance, `aa-install` persistence, interactive `journalctl` denial/complaint tuning (`+ Allow Selected Rule in local/`), 7-day Complain soak advisor, and unprivileged `apparmor_parser` pre-validation:
 
 ![Blocker AppArmor Policies](docs/screenshots/apparmor-policies.png)

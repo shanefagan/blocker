@@ -4,6 +4,13 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-19
+
+### Changed
+- **AppArmor is optional and only shown when it works.** Blocker checks once whether AppArmor is enabled in the running kernel and its tools are installed. If not, it reads no AppArmor data and hides the AppArmor Policies page, the per-app AppArmor tab, the "No AppArmor" badge, the AppArmor filters in Applications and History, and the rail status line. Bubblewrap and UFW work exactly as before. The same check is where SELinux support will plug in.
+- `blocker-mcp` follows the same rule: without a usable AppArmor its instructions, `list_apps`, `get_app_confinement` and `list_pending_suggestions` never mention AppArmor, and `suggest_confinement` refuses AppArmor settings. AppArmor-only suggestions queued earlier are not offered for review.
+- System Posture no longer marks a kernel without a MAC layer as a problem or tells you which `lsm=` to boot with; Landlock (used by Bubblewrap launches) is what it grades.
+
 ## [0.7.1] - 2026-12-18
 
 ### Fixed

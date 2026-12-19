@@ -374,12 +374,9 @@ def _check_lsm_stack() -> tuple[PostureCheck, list[str]]:
     lsms = [x.strip() for x in raw.split(",") if x.strip()]
     has_aa = "apparmor" in lsms
     has_landlock = "landlock" in lsms
-    if has_aa and has_landlock:
-        variant, status = "green", f"{len(lsms)} Active"
-    elif has_aa or "selinux" in lsms:
-        variant, status = "blue", f"{len(lsms)} Active"
-    else:
-        variant, status = "amber", "No MAC LSM"
+    # Bubblewrap launches use Landlock; a MAC layer (AppArmor, SELinux) is optional, never required
+    variant = "green" if has_landlock else "blue"
+    status = f"{len(lsms)} Active"
     chk = PostureCheck(
         check_id="lsm",
         category="kernel",
@@ -388,7 +385,10 @@ def _check_lsm_stack() -> tuple[PostureCheck, list[str]]:
         variant=variant,
         value=", ".join(lsms) if lsms else "none",
         summary="Linux Security Modules active in this kernel (MAC, Landlock, Yama, Lockdown, BPF).",
-        guidance="Add `lsm=landlock,lockdown,yama,integrity,apparmor,bpf` to kernel parameters if AppArmor is missing.",
+        guidance=(
+            "Bubblewrap sandboxes use Landlock from this list when it is present. AppArmor pages appear in "
+            "Blocker only when AppArmor is active here" + ("." if has_aa else "; it is not, so they are hidden.")
+        ),
         source_path=str(LSM_PATH),
     )
     return chk, lsms

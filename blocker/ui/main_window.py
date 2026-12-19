@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
 from blocker import APP_NAME, __version__
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
-    is_apparmor_lsm_enabled,
     is_apparmor_service_active,
     load_all_profiles,
     scan_running_processes,
@@ -41,6 +40,7 @@ from blocker.backends.enforce_advisor import (
 from blocker.backends.firewall import detect_firewall_backend
 from blocker.backends.history_db import ChangeRecord, HistoryDB, read_recent_ufw_blocks
 from blocker.backends.log_tuner import AppArmorLogSuggestion, scan_apparmor_log_suggestions
+from blocker.backends.mac import MacSupport, detect_mac_support
 from blocker.backends.net_intel import (
     analyze_app_network,
     load_observed_history,
@@ -66,6 +66,7 @@ class _SystemStateSnapshot:
     svc_ok: bool
     svc_state: str
     profiles: list[AppArmorProfile]
+    mac: MacSupport
     ufw_state: UfwState
     apps: list[DesktopApp]
     bwrap_ok: bool
@@ -98,9 +99,11 @@ class _StateRefreshWorker(QThread):
         worker_db = HistoryDB(self._db_path)
         worker_db.scan_system_for_problematic_changes()
 
-        lsm_ok = is_apparmor_lsm_enabled()
-        svc_ok, svc_state = is_apparmor_service_active()
-        profiles = load_all_profiles()
+        mac = detect_mac_support()
+        # Without a usable AppArmor nothing AppArmor-related is read or shown; Bubblewrap stands alone
+        lsm_ok = mac.apparmor
+        svc_ok, svc_state = is_apparmor_service_active() if mac.apparmor else (False, "")
+        profiles = load_all_profiles() if mac.apparmor else []
         ufw_state = load_ufw_state()
         running_map = scan_running_processes()
         apps = discover_desktop_apps(
@@ -110,17 +113,18 @@ class _StateRefreshWorker(QThread):
             ebpf_traffic=self._ebpf_traffic,
         )
         bwrap_ok = is_bwrap_available()
-        complain_activity = scan_complain_activity(window_days=7)
-        observed_runs = update_observed_profile_runs(running_map, profiles)
-        log_suggestions = scan_apparmor_log_suggestions(window_days=7)
+        complain_activity = scan_complain_activity(window_days=7) if mac.apparmor else {}
+        observed_runs = update_observed_profile_runs(running_map, profiles) if mac.apparmor else {}
+        log_suggestions = scan_apparmor_log_suggestions(window_days=7) if mac.apparmor else {}
         ufw_blocks = read_recent_ufw_blocks(limit=25)
         changes = worker_db.list_changes(limit=300)
         posture = collect_system_posture()
-        aa_d_in_repo = is_apparmor_d_in_repos()
+        aa_d_in_repo = is_apparmor_d_in_repos() if mac.apparmor else False
         firewall_backend = detect_firewall_backend()
 
         self.snapshotReady.emit(
             _SystemStateSnapshot(
+                mac=mac,
                 lsm_ok=lsm_ok,
                 svc_ok=svc_ok,
                 svc_state=svc_state,
@@ -174,6 +178,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, db: HistoryDB | None = None) -> None:
         super().__init__()
+        self._mac = MacSupport(apparmor=True)
         self.setWindowTitle(f"{APP_NAME} — Application Confinement, Network Radar & Firewall")
         icon_svg = Path(__file__).resolve().parents[1] / "icons" / "blocker.svg"
         if icon_svg.is_file():
@@ -266,6 +271,7 @@ class MainWindow(QMainWindow):
             ("System Posture", "security-high", 5),
         ]
         self._history_nav_btn: QPushButton | None = None
+        self._aa_nav_btn: QPushButton | None = None
         for label, icon_name, idx in nav_items:
             btn = QPushButton(f"  {label.replace('&', '&&')}")
             ic = QIcon.fromTheme(icon_name)
@@ -282,6 +288,8 @@ class MainWindow(QMainWindow):
             rl.addWidget(btn)
             if idx == 4:
                 self._history_nav_btn = btn
+            if idx == 2:
+                self._aa_nav_btn = btn
 
         rl.addStretch(1)
 
@@ -397,6 +405,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.history_page)
         self.stack.addWidget(self.posture_page)
         rc_l.addWidget(self.stack, stretch=1)
+        self._apply_mac_support(detect_mac_support())  # before the first snapshot, so nothing flashes
 
         outer_h.addWidget(right_col, stretch=1)
 
@@ -481,7 +490,21 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex() == 0:
             self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
 
+    def _apply_mac_support(self, mac: MacSupport) -> None:
+        """Show AppArmor features only where AppArmor is usable; Bubblewrap and UFW always stay."""
+        self._mac = mac
+        if self._aa_nav_btn is not None:
+            self._aa_nav_btn.setVisible(mac.apparmor)
+        self.rail_lsm_lbl.setVisible(mac.apparmor)
+        self.app_page.set_apparmor_available(mac.apparmor)
+        self.ufw_page.set_apparmor_available(mac.apparmor)
+        self.history_page.set_apparmor_available(mac.apparmor)
+        if not mac.apparmor and self.stack.currentWidget() is self.apparmor_page:
+            self.switch_to_page(0)
+
     def switch_to_page(self, index: int) -> None:
+        if index == 2 and not self._mac.apparmor:
+            index = 0
         if 0 <= index < self.stack.count():
             self.stack.setCurrentIndex(index)
             btn = self.nav_group.button(index)
@@ -529,6 +552,7 @@ class MainWindow(QMainWindow):
         self._cached_profiles = profiles
         self._cached_ufw = ufw_state
         self._cached_apps = apps
+        self._apply_mac_support(snap.mac)
         self.apparmor_page.editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
         self.app_page.aa_editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
 
@@ -574,7 +598,8 @@ class MainWindow(QMainWindow):
         live_n = sum(1 for a in apps if a.net_report.active_sockets > 0 or a.net_report.listening_ports)
         self.statusBar().showMessage(
             f"{len(apps)} native apps ({net_n} network-capable, {live_n} live sockets) · "
-            f"{len(profiles)} AppArmor profiles · {len(ufw_state.rules)} UFW rules · "
+            + (f"{len(profiles)} AppArmor profiles · " if snap.mac.apparmor else "")
+            + f"{len(ufw_state.rules)} UFW rules · "
             f"{len(changes)} DB history entries"
         )
 
