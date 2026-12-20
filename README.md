@@ -15,6 +15,10 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 
 ![Applications](docs/screenshots/applications-workbench.png)
 
+**Unused Apps:** idle packages, Flatpaks, and AppImages ranked by risk and size, protecting OS/desktop defaults and bootloader tools with one-click Ignore.
+
+![Unused Apps](docs/screenshots/unused-apps.png)
+
 **Network Radar:** live endpoints, listening ports and network-capable apps, with an optional live eBPF monitor.
 
 ![Network Radar](docs/screenshots/network-radar.png)
@@ -123,6 +127,17 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   `bwrap --unshare-user`.
 - Lists and revokes saved portal permissions (screen sharing, camera, microphone, background and
   more), and login autostart entries and `systemd --user` services.
+
+### Unused apps and surface cleanup
+- Finds idle native packages, **Flatpaks** (system and `--user`, across branches), and **AppImages**
+  (desktop-integrated and standalone) to reduce unused attack surface.
+- Tracks activity without relying on filesystem `atime` (which is off on `noatime` Btrfs setups):
+  combines Blocker's `app_seen.json` process ledger (including scripts, companion daemons, and
+  mounted AppImages in `/proc/mounts`), read-only KDE Activity Manager history, active/historical
+  `systemd --user` units, `flatpak ps`, and Blocker's AppArmor/network observation ledgers.
+- Separates OS/desktop defaults, reverse dependencies, and bootloader/snapshot recovery tools (`limine*`,
+  `grub*`, `snapper*`, etc.) from removable candidates so essential components never show unsafe
+  uninstall commands, and includes a persistent **Ignore** toggle for apps you prefer to keep.
 
 ### History and rollback
 - Every change is recorded in `~/.local/share/blocker/history.db` (mode `0600`) with its diff.

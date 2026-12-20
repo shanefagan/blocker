@@ -4,6 +4,16 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-20
+
+### Added
+- **Unused Apps workbench (`blocker --page unused` / `blocker unused [DAYS]`):** combines Blocker's `app_seen.json` ledger, read-only KDE Activity Manager SQLite history, `systemd --user` units and journal logs (`Started` and `Consumed` lines), `/proc` script/comm/cmdline scans, AppImage FUSE mounts (`/proc/mounts`), and `flatpak ps` to spot idle software without relying on `atime`.
+- **Native, Flatpak, and AppImage support:** resolves distro package owners (`pacman`, `dpkg`, `rpm`), system/`--user`/multi-branch Flatpaks (`flatpak uninstall ...`), and desktop-integrated or standalone AppImages (real disk sizes and quoted `rm -f` cleanup commands), with read-only Flatpak rules added to `packaging/apparmor/blocker`.
+- **Distro-default, dependency & bootloader protection + Ignore list:** separates core session packages (`plasma-desktop`, `gnome-shell`, `ubuntu-desktop`), bootloader/snapshot tools (`limine*`, `grub*`, `snapper*`), reverse dependencies, and OS/DE suites (`cachyos`, `kde-applications`, `Optional For` integrations) into **OS & Desktop Defaults**, disables unsafe uninstall commands on protected items, and adds persistent **Ignore** / **Stop Ignoring** support (`settings.json`).
+
+### Changed
+- **Command-based CLI (`blocker` and `blockerctl`):** refactored independent actions (`unused`, `status`, `plan`, `apply`, `risk`, `permissions`, `coverage`, `probe`, `lint`, `cat-policy`, `check-policy`, `history`, `revert`, `export`, `import`, `digest`, `check-install`, `version`) into separate subcommands so e.g. `blocker unused 20` works directly and each command shows only its own flags. Legacy `--flag` switches stay translated internally for existing scripts and timers.
+
 ## [0.21.5] - 2026-12-20
 
 ### Fixed

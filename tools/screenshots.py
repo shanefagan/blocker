@@ -39,7 +39,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from blocker.backends import audit_log, log_digest  # noqa: E402
 from blocker.backends.history_db import ChangeRecord  # noqa: E402
 from blocker.backends.mac import MacSupport  # noqa: E402
+from blocker.backends.risk import Reason, Risk  # noqa: E402
 from blocker.backends.system_posture import PostureCheck, SystemPostureReport  # noqa: E402
+from blocker.backends.unused_apps import PackageMeta, UnusedGroup, UnusedReport  # noqa: E402
 from blocker.models import (  # noqa: E402
     AppArmorProfile,
     AppNetworkReport,
@@ -129,7 +131,7 @@ def _app(app_id: str, name: str, binary: str, icon: str, net: str = "local", **k
 
 
 def demo_apps() -> list[DesktopApp]:
-    cdn = [("151.101.1.140", 443, "HTTPS"), ("140.82.114.25", 443, "HTTPS"), ("1.1.1.1", 853, "DNS-over-TLS")]
+    cdn = [("203.0.113.10", 443, "HTTPS"), ("198.51.100.25", 443, "HTTPS"), ("1.1.1.1", 853, "DNS-over-TLS")]
     apps = [
         _app(
             "org.mozilla.firefox",
@@ -151,7 +153,7 @@ def demo_apps() -> list[DesktopApp]:
             has_saved_bwrap=True,
             policy_sandbox="every-launch",
             net_kw={
-                "peers": [("185.21.216.170", 51413, "BitTorrent")],
+                "peers": [("198.51.100.70", 51413, "BitTorrent")],
                 "listen": [("tcp", "0.0.0.0", 6881), ("udp", "0.0.0.0", 6881), ("udp", "0.0.0.0", 1900)],
             },
             running_pids=[(4200, "unconfined")],
@@ -177,7 +179,7 @@ def demo_apps() -> list[DesktopApp]:
             "signal-desktop",
             "signal-desktop",
             "live",
-            net_kw={"peers": [("76.223.92.165", 443, "HTTPS")]},
+            net_kw={"peers": [("203.0.113.65", 443, "HTTPS")]},
             matched_apparmor=["signal-desktop"],
             has_saved_bwrap=True,
             is_bwrap_overridden=True,
@@ -200,7 +202,7 @@ def demo_apps() -> list[DesktopApp]:
             "steam",
             "live",
             display_session="xwayland",
-            net_kw={"peers": [("23.45.160.88", 443, "HTTPS")], "listen": [("tcp", "0.0.0.0", 27036)]},
+            net_kw={"peers": [("198.51.100.88", 443, "HTTPS")], "listen": [("tcp", "0.0.0.0", 27036)]},
         ),
         _app(
             "org.kde.kinfocenter",
@@ -393,6 +395,170 @@ def demo_changes() -> list[ChangeRecord]:
     return out
 
 
+def demo_unused_report(apps: list[DesktopApp]) -> UnusedReport:
+    by_id = {a.app_id: a for a in apps}
+    prusa_app = DesktopApp(
+        app_id="com.prusa3d.PrusaSlicer//beta",
+        desktop_filename="com.prusa3d.PrusaSlicer.desktop",
+        desktop_path="",
+        name="PrusaSlicer (beta)",
+        binary_name="prusa-slicer",
+    )
+    ardour_app = DesktopApp(
+        app_id="org.ardour.Ardour",
+        desktop_filename="org.ardour.Ardour.desktop",
+        desktop_path="",
+        name="Ardour",
+        binary_name="ardour9",
+    )
+    audiotool_app = DesktopApp(
+        app_id="audiotool",
+        desktop_filename="audiotool.desktop",
+        desktop_path="/home/alex/.local/share/applications/audiotool.desktop",
+        name="AudioTool",
+        binary_path="/home/alex/Applications/AudioTool-2.1.AppImage",
+        binary_name="AudioTool-2.1.AppImage",
+    )
+    groups = [
+        UnusedGroup(
+            key="flatpak:com.prusa3d.PrusaSlicer//beta:system installation (beta branch)",
+            title="PrusaSlicer (beta)",
+            apps=[prusa_app],
+            package=PackageMeta(
+                name="com.prusa3d.PrusaSlicer//beta",
+                manager="flatpak",
+                version="3.0.0",
+                installed_size_bytes=345 * 1024**2,
+                uninstall_override="flatpak uninstall com.prusa3d.PrusaSlicer//beta",
+            ),
+            risk=Risk(
+                "medium",
+                3,
+                [
+                    Reason(1, "reaches the network (Flatpak permission)"),
+                    Reason(2, "Flatpak has broad host or home filesystem access"),
+                ],
+            ),
+            last_seen=0.0,
+        ),
+        UnusedGroup(
+            key="pacman:btop",
+            title="btop++",
+            apps=[by_id["btop"]],
+            package=PackageMeta(
+                name="btop",
+                manager="pacman",
+                version="1.4.2-1",
+                installed_size_bytes=2 * 1024**2,
+                install_reason="explicit",
+            ),
+            risk=Risk(
+                "medium",
+                4,
+                [
+                    Reason(2, "has extra privileges (file capabilities, setgid or a Polkit helper)"),
+                    Reason(2, "nothing confines it"),
+                ],
+            ),
+            last_seen=NOW - 48 * 86400,
+            sources=("systemd",),
+        ),
+        UnusedGroup(
+            key="flatpak:org.ardour.Ardour:system installation (stable branch)",
+            title="Ardour",
+            apps=[ardour_app],
+            package=PackageMeta(
+                name="org.ardour.Ardour",
+                manager="flatpak",
+                version="8.12.0",
+                installed_size_bytes=169 * 1024**2,
+                uninstall_override="flatpak uninstall org.ardour.Ardour",
+            ),
+            risk=Risk("low", 2, [Reason(1, "reaches the network (Flatpak permission)")]),
+            last_seen=NOW - 62 * 86400,
+            sources=("kde",),
+        ),
+        UnusedGroup(
+            key="pacman:vlc",
+            title="VLC media player",
+            apps=[by_id["vlc"]],
+            package=PackageMeta("vlc", "pacman", version="3.0.21-1", installed_size_bytes=58 * 1024**2),
+            risk=Risk("medium", 3, [Reason(1, "uses the network"), Reason(2, "nothing confines it")]),
+            last_seen=NOW - 41 * 86400,
+            sources=("kde",),
+        ),
+        UnusedGroup(
+            key="pacman:inkscape",
+            title="Inkscape",
+            apps=[by_id["org.inkscape.Inkscape"]],
+            package=PackageMeta("inkscape", "pacman", version="1.4.0-2", installed_size_bytes=193 * 1024**2),
+            risk=Risk("low", 2, [Reason(2, "nothing confines it")]),
+            last_seen=NOW - 93 * 86400,
+            sources=("kde", "systemd"),
+        ),
+        UnusedGroup(
+            key="pacman:gimp",
+            title="GNU Image Manipulation Program",
+            apps=[by_id["org.gimp.GIMP"]],
+            package=PackageMeta("gimp", "pacman", version="3.0.2-1", installed_size_bytes=142 * 1024**2),
+            risk=Risk("low", 1, []),
+            last_seen=NOW - 55 * 86400,
+            sources=("kde",),
+        ),
+        UnusedGroup(
+            key="appimage:AudioTool-2.1.AppImage",
+            title="AudioTool",
+            apps=[audiotool_app],
+            package=PackageMeta(
+                name="AudioTool-2.1.AppImage",
+                manager="appimage",
+                version="2.1.0",
+                installed_size_bytes=128 * 1024**2,
+                uninstall_override="rm -f /home/alex/Applications/AudioTool-2.1.AppImage /home/alex/.local/share/applications/audiotool.desktop",
+            ),
+            risk=Risk("low", 2, [Reason(2, "nothing confines it")]),
+            last_seen=0.0,
+        ),
+        UnusedGroup(
+            key="pacman:konsole",
+            title="Konsole",
+            apps=[by_id["org.kde.konsole"]],
+            package=PackageMeta(
+                name="konsole",
+                manager="pacman",
+                version="25.04.0-1",
+                installed_size_bytes=11 * 1024**2,
+                groups=("kde-applications", "kde-utilities"),
+                optional_for=("dolphin", "kate"),
+            ),
+            risk=Risk("low", 1, []),
+            last_seen=NOW - 79 * 86400,
+            sources=("kde",),
+        ),
+        UnusedGroup(
+            key="pacman:kinfocenter",
+            title="Info Center",
+            apps=[by_id["org.kde.kinfocenter"]],
+            package=PackageMeta(
+                name="kinfocenter",
+                manager="pacman",
+                version="6.3.4-1",
+                installed_size_bytes=4 * 1024**2,
+                groups=("plasma",),
+                required_by=("plasma-desktop",),
+            ),
+            risk=Risk("medium", 4, [Reason(2, "has extra privileges (file capabilities, setgid or a Polkit helper)")]),
+            last_seen=0.0,
+        ),
+    ]
+    return UnusedReport(
+        groups=groups,
+        watched_since=NOW - 120 * 86400,
+        sources_used=["Blocker", "KDE Activity", "systemd"],
+        total_apps=len(apps) + 3,
+    )
+
+
 def demo_snapshot() -> main_window._SystemStateSnapshot:
     ufw = UfwState(
         enabled_in_conf=True,
@@ -415,6 +581,7 @@ def demo_snapshot() -> main_window._SystemStateSnapshot:
             ),
         ],
     )
+    apps = demo_apps()
     state = audit_log.AuditLogState(running=True, readable=True, log_group="wheel", files=5)
     return main_window._SystemStateSnapshot(
         lsm_ok=True,
@@ -423,7 +590,7 @@ def demo_snapshot() -> main_window._SystemStateSnapshot:
         profiles=demo_profiles(),
         mac=MacSupport(apparmor=True),
         ufw_state=ufw,
-        apps=demo_apps(),
+        apps=apps,
         bwrap_ok=True,
         complain_activity={},
         observed_runs={},
@@ -435,6 +602,7 @@ def demo_snapshot() -> main_window._SystemStateSnapshot:
         firewall_backend="ufw",
         log_info=LogInfo(state=state, watched_since=NOW - 9 * 86400, background=True, growth_mb_day=30.0),
         plan=Plan(items=[]),
+        unused_report=demo_unused_report(apps),
     )
 
 
@@ -461,6 +629,8 @@ def main() -> int:
     win.switch_to_page(0)
     win.app_page.select_app_by_id("org.kde.ktorrent")
     shot("applications-workbench")
+    win.switch_to_page(6)
+    shot("unused-apps")
     win.switch_to_page(1)
     shot("network-radar")
     win.radar_page.flow_toggle_btn.setChecked(True)

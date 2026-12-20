@@ -17,7 +17,7 @@ Run the full check suite (identical to GitHub Actions CI):
 
 ```bash
 just fmt          # auto-fix lint and format with ruff
-just check        # ruff lint + format check, bandit security scan, pytest, --check-install
+just check        # ruff lint + format check, bandit security scan, pytest, check-install
 ```
 
 If you changed packaging files, also build the packages for your distribution (`just arch`,
