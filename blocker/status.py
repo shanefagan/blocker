@@ -140,7 +140,7 @@ def format_status(report: dict[str, Any]) -> str:
     else:
         layers = ", ".join(f"{n} {LAYER_LABELS.get(k, k).lower()}" for k, n in plan["by_layer"].items())
         pw = f"; {plan['needs_password']} need your password" if plan["needs_password"] else ""
-        lines.append(f"Plan:      {count(plan['changes'], 'change')} ({layers}{pw}). See blockerctl --plan")
+        lines.append(f"Plan:      {count(plan['changes'], 'change')} ({layers}{pw}). See blockerctl plan")
     lines += [f"           note: {n}" for n in plan["notes"]]
 
     if not cov["wrapped"]:
@@ -148,7 +148,7 @@ def format_status(report: dict[str, Any]) -> str:
     elif not cov["outside_sandbox"] and not cov["stale_launchers"]:
         lines.append(f"Coverage:  {count(cov['wrapped'], 'wrapped app')}, every running instance inside its sandbox")
     else:
-        lines.append(f"Coverage:  {count(cov['wrapped'], 'wrapped app')}. See blockerctl --coverage")
+        lines.append(f"Coverage:  {count(cov['wrapped'], 'wrapped app')}. See blockerctl coverage")
         lines += [f"           ⚠ {app}: {count(n, 'instance')} outside" for app, n in cov["outside_sandbox"].items()]
         lines += [f"           ⚠ {app}: launch command out of date" for app in cov["stale_launchers"]]
 
@@ -179,7 +179,7 @@ def format_status(report: dict[str, Any]) -> str:
         high = f" ({_few(risk['high'])})" if risk["high"] else ""
         lines.append(
             f"Risk:      {len(risk['high'])} high{high}, {risk['medium']} medium, {risk['low']} low. "
-            "See blockerctl --risk"
+            "See blockerctl risk"
         )
 
     last = report["last_change"]

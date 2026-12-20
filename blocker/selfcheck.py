@@ -1,4 +1,4 @@
-"""Install verification (`blockerctl --check-install`, `blocker --check-install`), used by CI and
+"""Install verification (`blockerctl check-install`, `blocker check-install`), used by CI and
 the package smoke tests.
 
 Blocker ships as two packages: blocker-core (everything Qt-free: blockerctl, the root helper,

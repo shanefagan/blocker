@@ -6,7 +6,7 @@ manages modes), the copies it keeps of packaged profiles, and its section of eac
 override. A plan is the list of changes that makes the system match. An empty plan means in
 sync; a package update or a hand edit shows up as a plan that is not empty.
 
-Nothing here imports Qt. The CLI (`blockerctl --plan/--apply/--status`) and the GUI share it,
+Nothing here imports Qt. The CLI (`blockerctl plan/apply/status`) and the GUI share it,
 and a future root service can apply the same plans by digest.
 """
 

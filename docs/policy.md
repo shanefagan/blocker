@@ -163,7 +163,7 @@ empty tmpfs and files read as empty. An app keeps its own data: Brave still sees
 With a separate sandbox home none of these exist in the first place.
 
 With `enforce: [launcher, kernel]` AppArmor holds it too, through its `private-files-strict`
-abstraction. `blockerctl --probe` checks from inside the sandbox that nothing on the list is
+abstraction. `blockerctl probe APP_ID` checks from inside the sandbox that nothing on the list is
 readable.
 
 ## Incoming connections
@@ -180,12 +180,12 @@ The app's **Network & Firewall** tab lists what the app listens on right now: th
 machine only, a single address or every network), the service that port is usually for, whether
 that fits the app (an unknown game listening on 22 stands out), and whether the firewall lets
 other machines in, with the rule that decides it. **Allow in Policy** adds the port to the app's
-user policy. `blockerctl --risk APP_ID` prints the same list.
+user policy. `blockerctl risk APP_ID` prints the same list.
 
 ## Risk
 
 Every app gets a low, medium or high rating with the reasons behind it, in the app list, the app's
-header, `blockerctl --risk` and `blockerctl --status`. Points add up from what the app could do
+header, `blockerctl risk` and `blockerctl status`. Points add up from what the app could do
 and what holds it back:
 
 | Fact | Points |
@@ -221,13 +221,13 @@ AppArmor rows only appear where AppArmor is available. What the plan cannot do b
 `sandbox: every-launch` without `bwrap` installed) is listed as a note.
 
 ```bash
-blockerctl --status                     # layers, policy files, plan, coverage and health (exit 2 / 3)
-blockerctl --plan [--diff] [--json]     # every change with the reason for it (exit 2 if any)
-blockerctl --plan --out plan.json       # save it to review or apply later
-blockerctl --apply [plan.json] [--yes]  # apply (a saved plan only if nothing changed since)
+blockerctl status                      # layers, policy files, plan, coverage and health (exit 2 / 3)
+blockerctl plan [--diff] [--json]      # every change with the reason for it (exit 2 if any)
+blockerctl plan --out plan.json        # save it to review or apply later
+blockerctl apply [plan.json] [--yes]   # apply (a saved plan only if nothing changed since)
 ```
 
-`--apply` makes every change to system files in one transaction (one password prompt, rolled back
+`apply` makes every change to system files in one transaction (one password prompt, rolled back
 whole if any step fails, listed in History), then the launcher changes. Afterwards it checks that
 each reloaded profile is loaded in the mode its file says and plans again; anything still different
 is reported and the exit status is 4. A saved plan carries a digest of the exact changes and file
@@ -236,15 +236,15 @@ contents, so it is refused if a policy file or a system file changed after it wa
 In the app, the rail shows **Policy: in sync** or the number of changes with a **Review** link,
 which lists each change and its reason, previews the diff, and applies the ones you leave ticked.
 
-`--status` exits 2 when the plan is not empty and 3 when something needs attention (an instance
+`status` exits 2 when the plan is not empty and 3 when something needs attention (an instance
 outside its sandbox, a stale launcher, a policy error or an enabled profile with missing
 includes), so a systemd timer or monitoring check can watch it.
 
 ## Checking and debugging
 
 ```bash
-blockerctl --check-policy               # validate every policy and preset (exit 1 on errors)
-blockerctl --cat-policy org.kde.okular  # the merged result, with the file and line of each value
+blockerctl check-policy                # validate every policy and preset (exit 1 on errors)
+blockerctl cat-policy org.kde.okular   # the merged result, with the file and line of each value
 ```
 
 A file that cannot be used never breaks Blocker: it is reported (with file and line) and skipped,

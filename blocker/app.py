@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import signal
 import sys
 from pathlib import Path
 
 from blocker import APP_ID, APP_NAME
-from blocker.cli import build_parser, run, wants_cli
+from blocker.cli import GUI_PAGES, build_parser, is_cli_argv, normalize_argv, run
 
 HERE = Path(__file__).resolve().parent
-PAGE_INDEX = {"apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4, "posture": 5}
+PAGE_INDEX = {"apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4, "posture": 5, "unused": 6}
 
 
 def _install_qt_translations(app) -> None:
@@ -26,12 +27,17 @@ def _install_qt_translations(app) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
-    parser = build_parser("blocker")
-    ns, qt_args = parser.parse_known_args(args[1:])
-    if wants_cli(ns):
-        if qt_args:
-            parser.error(f"unrecognized arguments: {' '.join(qt_args)}")
+    rest = args[1:]
+    if is_cli_argv(rest):
+        parser = build_parser("blocker", include_gui=True)
+        ns = parser.parse_args(normalize_argv(rest))
+        if ns.page:
+            parser.error("--page launches the GUI and cannot be combined with CLI actions")
         return run(ns)
+
+    gui_parser = argparse.ArgumentParser(add_help=False)
+    gui_parser.add_argument("--page", choices=GUI_PAGES)
+    ns, qt_args = gui_parser.parse_known_args(rest)
 
     # GUI only from here on: Qt is imported lazily so the CLI works without a display
     from PySide6.QtCore import Qt, QTimer

@@ -4,6 +4,6 @@ Documentation=man:blockerctl(1)
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/blockerctl --digest
+ExecStart=/usr/bin/blockerctl digest
 Nice=19
 IOSchedulingClass=idle

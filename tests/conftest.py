@@ -31,7 +31,7 @@ def _isolated_policy_layers(tmp_path, monkeypatch):
 def _private_home_paths(tmp_path, monkeypatch):
     """Nothing a test does may write to the real home folder (sandboxes, launchers, ledgers, history)."""
     from blocker import suggestions
-    from blocker.backends import bwrap, enforce_advisor, net_intel, sync_bundle
+    from blocker.backends import bwrap, enforce_advisor, net_intel, sync_bundle, unused_apps
 
     home = tmp_path / "home"
     monkeypatch.setattr(bwrap, "CONFIG_DIR", home / ".config/blocker/bwrap")
@@ -41,6 +41,14 @@ def _private_home_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(bwrap, "LOG_DIR", home / ".local/state/blocker/logs")
     monkeypatch.setattr(enforce_advisor, "PROFILE_SEEN_PATH", home / ".local/share/blocker/profile_seen.json")
     monkeypatch.setattr(net_intel, "OBSERVED_CACHE_PATH", home / ".local/share/blocker/network_observed.json")
+    monkeypatch.setattr(unused_apps, "APP_SEEN_PATH", home / ".local/share/blocker/app_seen.json")
+    monkeypatch.setattr(unused_apps, "KAM_DB_PATH", home / ".local/share/kactivitymanagerd/resources/database")
+    monkeypatch.setattr(unused_apps, "APPIMAGE_DIRS", ())
+    monkeypatch.setattr(unused_apps, "FLATPAK_SYSTEM_DIR", home / "var-lib-flatpak")
+    monkeypatch.setattr(unused_apps, "FLATPAK_USER_DIR", home / ".local/share/flatpak")
+    monkeypatch.setattr(unused_apps, "MOUNTS_PATH", home / "proc-mounts")
+    monkeypatch.setattr(unused_apps, "discover_flatpaks", list)
+    monkeypatch.setattr(unused_apps, "scan_active_flatpaks", set)
     monkeypatch.setattr(sync_bundle, "SYNC_CONFIG_PATH", home / ".config/blocker/sync.json")
     monkeypatch.setattr(suggestions, "INBOX_DIR", home / ".local/share/blocker/suggestions")
     monkeypatch.setattr(suggestions, "AI_CONFIG_PATH", home / ".config/blocker/ai.json")

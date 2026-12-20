@@ -7,8 +7,8 @@ inode and offset for auditd's files, by cursor for the journal) and keeps a comp
 per profile and day, for 30 days. It also records which stretches of log it read and where auditd
 deleted log before Blocker got to it, so "no complaints for 7 days" means Blocker saw those 7 days.
 
-The summary is updated whenever Blocker or `blockerctl --status` reads the log, and by the optional
-background job (`blockerctl --digest` from a systemd user timer and path unit).
+The summary is updated whenever Blocker or `blockerctl status` reads the log, and by the optional
+background job (`blockerctl digest` from a systemd user timer and path unit).
 """
 
 from __future__ import annotations

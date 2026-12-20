@@ -530,7 +530,7 @@ class ApplicationsPage(QWidget):
         if res.files:
             names = ", ".join(Path(f).name for f in res.files)
             parts.append(
-                f"Policy: {html.escape(names)}. <code>blockerctl --cat-policy {html.escape(app.app_id)}</code> "
+                f"Policy: {html.escape(names)}. <code>blockerctl cat-policy {html.escape(app.app_id)}</code> "
                 "shows where each value comes from."
             )
         home = str(Path.home())
@@ -649,7 +649,7 @@ class ApplicationsPage(QWidget):
                 tr("Some Changes Don't Apply Here"),
                 tr("A policy file sets these on this machine, so your choice is saved but not used:\n")
                 + "\n".join(f"• {k}" for k in keys)
-                + tr("\n\nblockerctl --cat-policy {app_id} shows which file sets each one.").format(app_id=app.app_id),
+                + tr("\n\nblockerctl cat-policy {app_id} shows which file sets each one.").format(app_id=app.app_id),
             )
 
     def _record_kernel_picks(self, app: DesktopApp, new_bw: BwrapProfile) -> None:

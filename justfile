@@ -53,7 +53,7 @@ test:
 
 # Every module imports (the core without Qt too) and MainWindow builds offscreen
 check-install:
-    {{ python }} -m blocker --check-install
+    {{ python }} -m blocker check-install
 
 # Everything that must pass before a change goes in (CI's test job)
 check: lint security test check-install
@@ -81,13 +81,13 @@ deb-smoke:
     ! dpkg-deb -f target/debian/blocker-core_*.deb Depends | grep -i pyside
     {{ sudo }} apt-get install -y ./target/debian/blocker-core_*.deb
     test ! -e /usr/bin/blocker
-    blockerctl --check-install
+    blockerctl check-install
     {{ sudo }} apt-get install -y ./target/debian/blocker_*.deb
-    blocker --version
-    blocker --check-install
+    blocker version
+    blocker check-install
     {{ sudo }} apt-get purge -y blocker
     test ! -e /usr/bin/blocker
-    blockerctl --check-install
+    blockerctl check-install
     {{ sudo }} apt-get purge -y blocker-core
     test ! -e /usr/bin/blockerctl
 
@@ -109,13 +109,13 @@ rpm-smoke:
     ! rpm -qp --requires target/rpm/RPMS/*/blocker-core-[0-9]*.rpm | grep -i pyside
     {{ sudo }} dnf -y install target/rpm/RPMS/*/blocker-core-[0-9]*.rpm
     test ! -e /usr/bin/blocker
-    blockerctl --check-install
+    blockerctl check-install
     {{ sudo }} dnf -y install target/rpm/RPMS/*/blocker-[0-9]*.rpm
-    blocker --version
-    blocker --check-install
+    blocker version
+    blocker check-install
     {{ sudo }} dnf -y remove blocker
     test ! -e /usr/bin/blocker
-    blockerctl --check-install
+    blockerctl check-install
     {{ sudo }} rpm -e blocker-core
     test ! -e /usr/bin/blockerctl
 

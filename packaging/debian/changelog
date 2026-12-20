@@ -1,3 +1,11 @@
+blocker (0.22.0-1) unstable; urgency=medium
+
+  * Unused Apps surface reduction (native packages, Flatpak, AppImage),
+    OS/desktop defaults & bootloader protection, persistent ignore rules,
+    and command-based CLI
+
+ -- Shane Fagan <mail@shanefagan.com>  Sun, 20 Dec 2026 01:15:56 +0000
+
 blocker (0.21.5-1) unstable; urgency=medium
 
   * Fix clipped tab bars, AppArmor desktop refresh, and MCP UX

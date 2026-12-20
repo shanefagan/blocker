@@ -235,7 +235,7 @@ class ReviewChangesDialog(QDialog):
                 tr(
                     "<b>⚠ Impact &amp; Risk Notice:</b><br>{bullets}<br><i>Tip: every applied change is stored "
                     "in History &amp; Rollback (or undo from a terminal with <code>blocker "
-                    "--revert-last</code>).</i>"
+                    "revert last</code>).</i>"
                 ).format(bullets=bullets)
             )
             self.warn_lbl.setVisible(True)

@@ -1,4 +1,4 @@
-"""Qt-free command line for Blocker (`blockerctl`, and `blocker --<option>`).
+"""Qt-free command line for Blocker (`blockerctl <command>`, and `blocker <command>`).
 
 Nothing here imports PySide6, so it works on headless machines, over SSH and from timers.
 """
@@ -21,101 +21,203 @@ from blocker.i18n import count
 SIGNATURE_NAMESPACE = "blocker-rules"
 
 
-def build_parser(prog: str = "blockerctl") -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog=prog, description="Blocker: application confinement workbench")
-    act = p.add_mutually_exclusive_group()
-    act.add_argument("--version", action="store_true", help="print the installed version")
-    act.add_argument(
-        "--check-install",
-        action="store_true",
-        help="check every module imports (and, with the app installed, its window builds offscreen)",
+GUI_PAGES = ("apps", "radar", "apparmor", "ufw", "history", "unused", "posture")
+
+# Legacy `--flag` invocations kept silently compatible for scripts, timers, and upgraded installs
+_LEGACY_ACTIONS: dict[str, tuple[str, str, str]] = {
+    "--check-install": ("check-install", "zero", ""),
+    "--history": ("history", "zero", ""),
+    "--revert-last": ("revert", "fixed", "last"),
+    "--revert-problematic": ("revert", "fixed", "problematic"),
+    "--check-policy": ("check-policy", "zero", ""),
+    "--coverage": ("coverage", "zero", ""),
+    "--status": ("status", "zero", ""),
+    "--digest": ("digest", "zero", ""),
+    "--plan": ("plan", "zero", ""),
+    "--revert": ("revert", "req", ""),
+    "--export-rules": ("export-rules", "req", ""),
+    "--import-rules": ("import-rules", "req", ""),
+    "--lint-bwrap": ("lint-bwrap", "req", ""),
+    "--probe": ("probe", "req", ""),
+    "--permissions": ("permissions", "req", ""),
+    "--cat-policy": ("cat-policy", "req", ""),
+    "--risk": ("risk", "opt", ""),
+    "--unused": ("unused", "opt", ""),
+    "--apply": ("apply", "opt", ""),
+}
+CLI_COMMANDS = frozenset(
+    {
+        "version",
+        "check-install",
+        "status",
+        "plan",
+        "apply",
+        "unused",
+        "risk",
+        "permissions",
+        "coverage",
+        "probe",
+        "lint-bwrap",
+        "lint",
+        "cat-policy",
+        "check-policy",
+        "history",
+        "revert",
+        "export-rules",
+        "export",
+        "import-rules",
+        "import",
+        "digest",
+    }
+)
+
+
+def normalize_argv(argv: list[str]) -> list[str]:
+    """Translate legacy `--<action>` invocations into `<command>` form before argparse runs."""
+    args = list(argv)
+    if not args or args[0] in CLI_COMMANDS:
+        return args
+    if any(tok == "--page" or tok.startswith("--page=") for tok in args):
+        return args
+    for idx, tok in enumerate(args):
+        flag, eq, val = tok.partition("=")
+        spec = _LEGACY_ACTIONS.get(flag)
+        if spec is None:
+            continue
+        subcmd, kind, fixed = spec
+        if eq and kind in ("zero", "fixed"):
+            return args  # malformed `--flag=val`: let argparse report it
+        rest = args[:idx] + args[idx + 1 :]
+        if kind == "zero":
+            return [subcmd, *rest]
+        if kind == "fixed":
+            return [subcmd, fixed, *rest]
+        if kind == "req":
+            if eq:
+                return [subcmd, val, *rest]
+            if idx < len(rest):
+                return [subcmd, rest[idx], *rest[:idx], *rest[idx + 1 :]]
+            return [subcmd, *rest]
+        # opt (`--unused [DAYS]`, `--risk [APP_ID]`, `--apply [PLAN_JSON]`)
+        if eq:
+            return [subcmd, val, *rest]
+        if idx < len(rest) and not rest[idx].startswith("-"):
+            return [subcmd, rest[idx], *rest[:idx], *rest[idx + 1 :]]
+        return [subcmd, *rest]
+    return args
+
+
+def is_cli_argv(argv: list[str]) -> bool:
+    """Return True when `blocker` was invoked as a CLI command rather than a GUI launch."""
+    norm = normalize_argv(argv)
+    if not norm:
+        return False
+    i = 0
+    while i < len(norm):
+        tok = norm[i]
+        if tok in ("-h", "--help", "--version"):
+            return True
+        if tok == "--page":
+            i += 2
+            continue
+        if tok.startswith("--page="):
+            i += 1
+            continue
+        if tok.startswith("-") and not tok.startswith("--"):
+            # Qt flags (`-platform offscreen`, `-style breeze`, `-widgetcount`) use single dashes
+            i += 2 if (i + 1 < len(norm) and not norm[i + 1].startswith("-")) else 1
+            continue
+        return True
+    return False
+
+
+def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog=prog,
+        description="Blocker: application confinement workbench (each action is its own command)",
     )
-    act.add_argument("--history", action="store_true", help="list recent recorded security changes")
-    act.add_argument("--revert-last", action="store_true", help="revert the most recent active change")
-    act.add_argument("--revert-problematic", action="store_true", help="revert all changes flagged as problematic")
-    act.add_argument("--revert", metavar="ID", help="revert a specific change by ID")
-    act.add_argument("--export-rules", metavar="DIR_OR_JSON", help="export personal bwrap, AppArmor & UFW rules")
-    act.add_argument("--import-rules", metavar="DIR_OR_JSON", help="show (and with --yes apply) a ruleset")
-    act.add_argument("--lint-bwrap", metavar="APP_ID", help="check a saved Bubblewrap profile for weak settings")
-    act.add_argument("--probe", metavar="APP_ID", help="run the escape probe inside an app's saved sandbox")
-    act.add_argument("--permissions", metavar="APP_ID", help="list an app's permissions and what enforces each")
-    act.add_argument(
-        "--cat-policy", metavar="APP_ID", help="print an app's merged policy and the file behind each value"
+    p.add_argument("--version", action="store_true", help="print the installed version")
+    if include_gui:
+        p.add_argument("--page", choices=GUI_PAGES, help="open the desktop window on a specific page")
+
+    sub = p.add_subparsers(dest="command", metavar="COMMAND", title="commands")
+
+    def _cmd(name: str, help_text: str, *, action: str | None = None, aliases: tuple[str, ...] = ()):
+        sp = sub.add_parser(name, help=help_text, description=help_text, aliases=list(aliases))
+        sp.set_defaults(action=action or name)
+        return sp
+
+    sp_status = _cmd("status", "summarise layers, policy, plan, coverage and health (exit 2/3)")
+    sp_status.add_argument("--json", action="store_true", help="print output as JSON")
+
+    sp_plan = _cmd("plan", "list the changes that make the system match its policy (exit 2 if any)")
+    sp_plan.add_argument("--diff", action="store_true", help="show each file change as a diff")
+    sp_plan.add_argument("--json", action="store_true", help="print output as JSON")
+    sp_plan.add_argument("--out", metavar="FILE", help="also save the plan as JSON for apply")
+
+    sp_apply = _cmd("apply", "apply the plan (or a plan saved with plan --out, if unchanged since)")
+    sp_apply.add_argument("apply_file", nargs="?", default="", metavar="PLAN_JSON", help="saved plan JSON file")
+    sp_apply.add_argument("--diff", action="store_true", help="show each file change as a diff")
+    sp_apply.add_argument("--yes", action="store_true", help="apply without prompting")
+
+    sp_unused = _cmd("unused", "list unused apps/packages (idle >= DAYS or never opened, default 30, or 'never')")
+    sp_unused.add_argument(
+        "days", nargs="?", default="30", metavar="DAYS", help="minimum idle days or 'never' (default: 30)"
     )
-    act.add_argument("--check-policy", action="store_true", help="validate every policy file and preset")
-    act.add_argument(
-        "--coverage", action="store_true", help="list sandboxed apps running outside their sandbox (exit 3 if any)"
+    sp_unused.add_argument("--json", action="store_true", help="print output as JSON")
+    sp_unused.add_argument(
+        "--all", action="store_true", help="include OS/desktop defaults and dependency-locked packages"
     )
-    act.add_argument(
-        "--status", action="store_true", help="summarise layers, policy, plan, coverage and health (exit 2/3)"
+
+    sp_risk = _cmd("risk", "rate apps low, medium or high risk and say why (or one app with its ports)")
+    sp_risk.add_argument("app_id", nargs="?", default="", metavar="APP_ID", help="inspect a single app ID")
+    sp_risk.add_argument("--json", action="store_true", help="print output as JSON")
+
+    sp_perm = _cmd("permissions", "list an app's permissions and what enforces each")
+    sp_perm.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
+    sp_perm.add_argument("--json", action="store_true", help="print output as JSON")
+
+    sp_cov = _cmd("coverage", "list sandboxed apps running outside their sandbox (exit 3 if any)")
+    sp_cov.add_argument("--json", action="store_true", help="print output as JSON")
+
+    sp_probe = _cmd("probe", "run the escape probe inside an app's saved sandbox")
+    sp_probe.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
+
+    sp_lint = _cmd("lint-bwrap", "check a saved Bubblewrap profile for weak settings", aliases=("lint",))
+    sp_lint.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
+
+    sp_cat = _cmd("cat-policy", "print an app's merged policy and the file behind each value")
+    sp_cat.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
+
+    _cmd("check-policy", "validate every policy file and preset")
+    _cmd("history", "list recent recorded security changes")
+
+    sp_rev = _cmd("revert", "roll back a recorded change by ID, 'last', or 'problematic'")
+    sp_rev.add_argument("revert_target", metavar="ID|last|problematic", help="change ID, 'last', or 'problematic'")
+    sp_rev.add_argument("--force", action="store_true", help="overwrite files changed after the transaction")
+
+    sp_exp = _cmd("export-rules", "export personal bwrap, AppArmor & UFW rules", aliases=("export",))
+    sp_exp.add_argument("export_target", metavar="DIR_OR_JSON", help="output directory or .json bundle path")
+    sp_exp.add_argument("--sign-key", metavar="SSH_KEY", help="for a .json export, write an ssh signature")
+
+    sp_imp = _cmd("import-rules", "show (and with --yes apply) an exported ruleset", aliases=("import",))
+    sp_imp.add_argument("import_source", metavar="DIR_OR_JSON", help="input directory or .json bundle path")
+    sp_imp.add_argument("--yes", action="store_true", help="apply the ruleset instead of a dry run")
+    sp_imp.add_argument("--allow-dangerous", action="store_true", help="accept profiles that weaken sandboxes")
+    sp_imp.add_argument("--allowed-signers", metavar="FILE", help="for a .json bundle, require an ssh signature")
+    sp_imp.add_argument("--signer", default="blocker", help="signer identity for --allowed-signers (default: blocker)")
+
+    _cmd("digest", "read what's new in AppArmor's log into Blocker's summary")
+    _cmd(
+        "check-install",
+        "check every module imports (and, with the app installed, its window builds offscreen)",
     )
-    act.add_argument(
-        "--digest",
-        action="store_true",
-        help="read what's new in AppArmor's log into Blocker's summary (run by the background job)",
-    )
-    act.add_argument(
-        "--risk",
-        nargs="?",
-        const="",
-        metavar="APP_ID",
-        help="rate apps low, medium or high risk and say why (or one app, with its incoming ports)",
-    )
-    act.add_argument(
-        "--plan", action="store_true", help="list the changes that make the system match its policy (exit 2 if any)"
-    )
-    act.add_argument(
-        "--apply",
-        nargs="?",
-        const="",
-        metavar="PLAN_JSON",
-        help="apply the plan (or a plan saved with --plan --out, if the system has not changed since)",
-    )
-    p.add_argument(
-        "--json", action="store_true", help="with --coverage, --permissions, --plan, --risk or --status: print JSON"
-    )
-    p.add_argument("--diff", action="store_true", help="with --plan or --apply: show each file change as a diff")
-    p.add_argument("--out", metavar="FILE", help="with --plan: also save the plan as JSON for --apply")
-    p.add_argument(
-        "--yes", action="store_true", help="with --import-rules: apply instead of a dry run; with --apply: don't ask"
-    )
-    p.add_argument("--force", action="store_true", help="with --revert*: overwrite files changed since")
-    p.add_argument(
-        "--allow-dangerous", action="store_true", help="with --import-rules: accept profiles that weaken sandboxes"
-    )
-    p.add_argument("--sign-key", metavar="SSH_KEY", help="with --export-rules (.json): write an ssh signature")
-    p.add_argument(
-        "--allowed-signers", metavar="FILE", help="with --import-rules (.json): require a valid ssh signature"
-    )
-    p.add_argument("--signer", default="blocker", help="signer identity for --allowed-signers (default: blocker)")
-    p.add_argument("--page", choices=["apps", "radar", "apparmor", "ufw", "history", "posture"], help="GUI start page")
+    _cmd("version", "print the installed version")
     return p
 
 
 def wants_cli(ns: argparse.Namespace) -> bool:
-    return any(
-        (
-            ns.version,
-            ns.check_install,
-            ns.history,
-            ns.revert_last,
-            ns.revert_problematic,
-            ns.revert,
-            ns.export_rules,
-            ns.import_rules,
-            ns.lint_bwrap,
-            ns.probe,
-            ns.risk is not None,
-            ns.digest,
-            ns.coverage,
-            ns.permissions,
-            ns.cat_policy,
-            ns.check_policy,
-            ns.status,
-            ns.plan,
-            ns.apply is not None,
-        )
-    )
+    return bool(getattr(ns, "version", False) or getattr(ns, "action", None))
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +610,7 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
         if want != plan.digest:
             sys.stderr.write(
                 "The system or its policy files changed since that plan was made, so it was not applied. "
-                "Run blockerctl --plan again.\n"
+                "Run blockerctl plan again.\n"
             )
             return 1
     print(format_plan(plan, diff=diff))
@@ -623,58 +725,125 @@ def _risk(app_id: str, *, as_json: bool) -> int:
     if not app_id:
         levels = Counter(r.level for _, r, _ in rated)
         print(
-            f"\n{levels['high']} high, {levels['medium']} medium, {levels['low']} low. One app in detail: --risk APP_ID"
+            f"\n{levels['high']} high, {levels['medium']} medium, {levels['low']} low. "
+            "One app in detail: blockerctl risk APP_ID"
         )
     return 0
 
 
+def _unused(days_arg: str, *, as_json: bool, show_all: bool = False) -> int:
+    """List apps/packages never opened or idle at least DAYS, ordered by attack-surface risk and size."""
+    from blocker.backends.inbound import load_firewall_view
+    from blocker.backends.mac import detect_mac_support
+    from blocker.backends.risk import app_risk
+    from blocker.backends.unused_apps import analyze_unused_apps, format_size
+
+    raw = days_arg.strip().lower()
+    if raw in ("never", "0"):
+        days: int | None = None
+    elif raw.isdigit():
+        days = int(raw)
+    else:
+        sys.stderr.write(f"Invalid unused window {days_arg!r}; give days (e.g. 30, 60) or 'never'\n")
+        return 2
+
+    apps, profiles = _discover()
+    view = load_firewall_view()
+    aa_ok = detect_mac_support().apparmor
+    risks = {a.app_id: app_risk(a, profiles, view, apparmor=aa_ok)[0] for a in apps}
+    report = analyze_unused_apps(apps, risks)
+    hits = report.unused(days)
+    ignored_count = sum(1 for g in report.ignored_groups() if g.matches_threshold(days))
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "threshold_days": days,
+                    "watched_since": report.watched_since,
+                    "sources": report.sources_used,
+                    "ignored_count": ignored_count,
+                    "unused": [g.as_dict() for g in hits],
+                },
+                indent=2,
+            )
+        )
+        return 0
+    actionable = [g for g in hits if g.removable and not g.is_distro_default]
+    defaults = [g for g in hits if not (g.removable and not g.is_distro_default)]
+    shown = hits if show_all else actionable
+
+    window_lbl = "never observed" if days is None else f"idle {days}+ days or never observed"
+    watched_days = max(0, int((time.time() - (report.watched_since or time.time())) / 86400))
+    print(f"Unused apps ({window_lbl}; history covers {watched_days}d via {', '.join(report.sources_used)}):")
+    for g in shown:
+        pkg_info = f"{g.package.name} ({format_size(g.size_bytes)})" if g.package else "standalone launcher"
+        idle = g.idle_days()
+        when = "never seen" if idle is None else f"{int(idle)}d ago"
+        note = g.protection_reason
+        if g.removable and not g.is_distro_default:
+            suffix = f"  ->  {g.uninstall_cmd}" if g.uninstall_cmd else ""
+        elif note:
+            suffix = f"  ({note})"
+        else:
+            suffix = f"  ->  {g.uninstall_cmd}" if g.uninstall_cmd else ""
+        print(f"  {g.risk.label:<6} {g.title} [{pkg_info}] · {when}{suffix}")
+    extras: list[str] = []
+    if not show_all and defaults:
+        extras.append(f"{len(defaults)} OS/desktop default or protected (use --all)")
+    if ignored_count:
+        extras.append(f"{ignored_count} ignored")
+    extra_txt = f" ({', '.join(extras)})" if extras else ""
+    print(f"\n{len(actionable)} removable target(s) out of {len(report.groups)} total{extra_txt}.")
+    return 0
+
+
 def run(ns: argparse.Namespace) -> int:
-    if ns.version:
+    action = getattr(ns, "action", None)
+    if ns.version or action == "version":
         print(f"blocker {selfcheck.blocker_version()}")
         return 0
-    if ns.check_install:
+    if action == "check-install":
         return selfcheck.check_install()
-    if ns.history:
+    if action == "history":
         return _history()
-    if ns.revert_last:
-        return _revert("last", force=ns.force)
-    if ns.revert_problematic:
-        return _revert("problematic", force=ns.force)
-    if ns.revert:
-        return _revert(ns.revert, force=ns.force)
-    if ns.export_rules:
-        return _export(ns.export_rules, ns.sign_key)
-    if ns.import_rules:
-        return _import(ns.import_rules, ns)
-    if ns.lint_bwrap:
-        return _lint(ns.lint_bwrap)
-    if ns.probe:
-        return _probe(ns.probe)
-    if ns.coverage:
+    if action == "revert":
+        return _revert(ns.revert_target, force=ns.force)
+    if action == "export-rules":
+        return _export(ns.export_target, ns.sign_key)
+    if action == "import-rules":
+        return _import(ns.import_source, ns)
+    if action == "lint-bwrap":
+        return _lint(ns.app_id)
+    if action == "probe":
+        return _probe(ns.app_id)
+    if action == "coverage":
         return _coverage(as_json=ns.json)
-    if ns.permissions:
-        return _permissions(ns.permissions, as_json=ns.json)
-    if ns.cat_policy:
-        return _cat_policy(ns.cat_policy)
-    if ns.check_policy:
+    if action == "permissions":
+        return _permissions(ns.app_id, as_json=ns.json)
+    if action == "cat-policy":
+        return _cat_policy(ns.app_id)
+    if action == "check-policy":
         return _check_policy()
-    if ns.status:
+    if action == "status":
         return _status(as_json=ns.json)
-    if ns.risk is not None:
-        return _risk(ns.risk, as_json=ns.json)
-    if ns.digest:
+    if action == "risk":
+        return _risk(ns.app_id, as_json=ns.json)
+    if action == "unused":
+        return _unused(ns.days, as_json=ns.json, show_all=getattr(ns, "all", False))
+    if action == "digest":
         return _digest()
-    if ns.plan:
+    if action == "plan":
         return _plan(as_json=ns.json, diff=ns.diff, out=ns.out)
-    if ns.apply is not None:
-        return _apply(ns.apply, assume_yes=ns.yes, diff=ns.diff)
+    if action == "apply":
+        return _apply(ns.apply_file, assume_yes=ns.yes, diff=ns.diff)
     return 2
 
 
 def main(argv: list[str] | None = None) -> int:
     """`blockerctl` entry point: CLI only, never starts the GUI."""
     parser = build_parser("blockerctl")
-    ns = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    raw = sys.argv[1:] if argv is None else list(argv)
+    ns = parser.parse_args(normalize_argv(raw))
     if not wants_cli(ns):
         parser.print_help()
         return 2

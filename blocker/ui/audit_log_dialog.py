@@ -106,7 +106,7 @@ class AuditLogDialog(QDialog):
             tr(
                 "Blocker keeps a small summary of AppArmor's log (per profile and day, for 30 days) so its "
                 "Enforce check and rule suggestions outlive auditd's rotation. It updates whenever Blocker or "
-                "blockerctl --status runs; in the background it also runs when auditd rotates its log and every "
+                "blockerctl status runs; in the background it also runs when auditd rotates its log and every "
                 "hour, as you, without root."
             )
         )

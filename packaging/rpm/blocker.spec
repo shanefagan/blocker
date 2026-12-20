@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.21.5
+Version:        0.22.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -127,6 +127,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Sun Dec 20 2026 Shane Fagan <mail@shanefagan.com> - 0.22.0-1
+- Unused Apps surface reduction (native packages, Flatpak, AppImage), OS/desktop defaults & bootloader protection, persistent ignore rules, and command-based CLI
+
 * Sun Dec 20 2026 Shane Fagan <mail@shanefagan.com> - 0.21.5-1
 - Fix clipped tab bars, AppArmor desktop refresh, and MCP UX
 

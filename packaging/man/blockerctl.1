@@ -1,12 +1,13 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.21.5"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.22.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
 .B blockerctl
-.RI [ OPTION ]
+.I COMMAND
+.RI [ ARGS ]
 .SH DESCRIPTION
 .B blockerctl
-offers the same actions as the options of
+offers the same commands as
 .BR blocker (1)
 without importing Qt, so it works over SSH, from timers and on machines without a display.
 It comes in the
@@ -14,19 +15,27 @@ It comes in the
 package, which needs no Qt; the desktop app is the
 .B blocker
 package.
+Each independent action is a separate subcommand; run
+.I COMMAND
+.B \-\-help
+for command-specific flags.
 Changes to AppArmor and UFW go through the transactional root helper and ask for
 authentication with Polkit.
-.SH OPTIONS
+.SH COMMANDS
 .TP
-.B \-\-history
+.B history
 List recent recorded changes with their helper transaction IDs.
 .TP
-.BR \-\-revert\-last ", " \-\-revert\-problematic ", " \-\-revert " ID"
-Roll back changes. Add
+.BI revert " ID|last|problematic"
+Roll back changes. Pass a change ID,
+.B last
+for the most recent active change, or
+.B problematic
+to revert all problematic changes. Add
 .B \-\-force
 to overwrite files that changed after the transaction.
 .TP
-.BI \-\-export\-rules " DIR|FILE.json"
+.BI "export " "DIR|FILE.json" "\fR (or " export\-rules ")"
 Export personal Bubblewrap, AppArmor and UFW rules. With a
 .I .json
 target,
@@ -35,7 +44,7 @@ writes an
 .BR ssh-keygen (1)
 signature next to it.
 .TP
-.BI \-\-import\-rules " DIR|FILE.json"
+.BI "import " "DIR|FILE.json" "\fR (or " import\-rules ")"
 Show what importing would change (a dry run). Add
 .B \-\-yes
 to apply,
@@ -44,14 +53,27 @@ to require a valid signature, and
 .B \-\-allow\-dangerous
 to accept sandbox profiles that weaken isolation.
 .TP
-.BI \-\-lint\-bwrap " APP_ID"
+.BI "unused " "\fR[\fPDAYS|never\fR]\fP"
+List native packages, Flatpaks, and AppImages never opened or idle at least
+.I DAYS
+days (default 30, or
+.BR never ),
+ordered by risk and size. Packages with active background daemons/services, Flatpak instances,
+mounted AppImages, or companion scripts are counted as active, and distro/desktop suite defaults
+or bootloader infrastructure are hidden from the default removal list. Add
+.B \-\-all
+to list distro/desktop defaults and protected packages as well, or
+.B \-\-json
+for machine-readable output.
+.TP
+.BI "lint " "APP_ID" "\fR (or " lint\-bwrap ")"
 Report settings in a saved Bubblewrap profile that weaken the sandbox.
 .TP
-.BI \-\-probe " APP_ID"
+.BI probe " APP_ID"
 Run the escape probe inside the app's saved sandbox and check every restriction it promises.
 Exits non-zero when a promise is broken.
 .TP
-.BI \-\-permissions " APP_ID"
+.BI permissions " APP_ID"
 List what the app can reach, grouped like Flatseal, and which layer enforces each limit:
 the launcher (Bubblewrap), the kernel (Blocker's AppArmor deny rules, held in Enforce and
 Complain mode), both, or nothing. The JSON output also carries the app's risk rating and the
@@ -60,7 +82,7 @@ Add
 .B \-\-json
 for machine-readable output.
 .TP
-.BR \-\-risk " [\fIAPP_ID\fR]"
+.BI risk " \fR[\fPAPP_ID\fR]\fP"
 Rate every app low, medium or high risk, highest first, with the reasons for medium and high
 ratings: root or extra privileges, ports other machines can connect to (and ports usually used by
 another service), network use, X11, sensitive portal permissions, autostart, and what confines
@@ -69,7 +91,7 @@ port is usually for and whether the firewall lets other machines in. Add
 .B \-\-json
 for machine-readable output.
 .TP
-.B \-\-digest
+.B digest
 Read what is new in AppArmor's log (the journal, and auditd's
 .I /var/log/audit
 files where auditd runs and you may read them) into Blocker's summary,
@@ -81,7 +103,7 @@ and say how much of the log it has covered without a gap. The optional backgroun
 (when auditd rotates its log), systemd user units turned on from the AppArmor page or with
 .BR "systemctl \-\-user enable \-\-now blocker\-log\-digest.timer blocker\-log\-digest.path" .
 .TP
-.B \-\-coverage
+.B coverage
 List apps whose launcher Blocker wraps that are running outside their sandbox, for example
 because they were started from a terminal, autostart or D-Bus activation, and say how each
 instance was started. Also reports sandboxed launchers whose launch command a package update
@@ -90,7 +112,7 @@ Add
 .B \-\-json
 for machine-readable output.
 .TP
-.B \-\-status
+.B status
 Summarise the machine in one place: which layers are available, policy files and errors, the
 plan, sandbox coverage, AppArmor profile health, how many apps rate high, medium and low risk,
 and the last recorded change.
@@ -100,7 +122,7 @@ otherwise. Add
 .B \-\-json
 for machine-readable output.
 .TP
-.B \-\-plan
+.B plan
 List the changes that make the system match its policy files and Blocker's records, each with
 the reason: launchers to wrap, unwrap or refresh, kernel deny rules a policy asks for, AppArmor
 modes recorded for aa-install, copies of packaged profiles a package update made stale, and
@@ -112,25 +134,25 @@ to show every file change,
 for machine-readable output, or
 .BI \-\-out " FILE"
 to save the plan for
-.BR \-\-apply .
+.BR apply .
 .TP
-.BI \-\-apply " \fR[\fPPLAN_JSON\fR]\fP"
+.BI apply " \fR[\fPPLAN_JSON\fR]\fP"
 Apply the plan: changes to system files as one transaction through the root helper (one
 password prompt, rolled back whole on failure, recorded in history), then launcher changes.
 Afterwards each reloaded AppArmor profile is checked to be loaded in the mode its file says,
 and the plan is worked out again. Given a plan saved with
-.BR "\-\-plan \-\-out" ,
+.BR "plan \-\-out" ,
 applies only if its digest still matches, that is, nothing changed since it was made.
 Asks before applying unless
 .B \-\-yes
 is given. Exits 1 on failure, 4 when the check afterwards finds a difference, 0 otherwise.
 .TP
-.BI \-\-cat\-policy " APP_ID"
+.BI cat\-policy " APP_ID"
 Print the app's merged policy: every key with the value that applies on this machine and the
 file and line that set it, plus warnings such as values ignored because an administrator locked
 them. Exits 1 when a policy file has errors or the app's policy has warnings.
 .TP
-.B \-\-check\-policy
+.B check\-policy
 Validate every policy and preset in the vendor, admin
 .RI ( /etc/blocker )
 and user
@@ -138,13 +160,14 @@ and user
 layers, and resolve each app policy once to catch missing presets and preset loops.
 Exits 1 on errors, 3 when only warnings were found, 0 otherwise.
 .TP
-.B \-\-check\-install
+.B check\-install
 Verify that every module of blocker-core imports, and, when the
 .B blocker
 package (the desktop app) is installed, that its window can be built offscreen.
 .TP
-.B \-\-version
-Print the installed version.
+.B version
+Print the installed version (also
+.BR \-\-version ).
 .SH SEE ALSO
 .BR blocker (1),
 .BR blocker-bwrap-exec (1),

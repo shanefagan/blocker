@@ -258,7 +258,7 @@ def assess_promotion(
             summary=(
                 f"No complaints in the {_span(cur_ts - watched)} of AppArmor's log Blocker has watched; it wants "
                 f"{window_days} days. auditd keeps only the newest part of its log, so open Blocker (or run "
-                "blockerctl --status) at least daily until then."
+                "blockerctl status) at least daily until then."
             ),
         )
 

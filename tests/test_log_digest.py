@@ -186,7 +186,7 @@ def test_background_units(monkeypatch):
     for unit in (*log_digest.BACKGROUND_UNITS, "blocker-log-digest.service"):
         assert os.path.isfile(os.path.join(units, unit)), unit
     with open(os.path.join(units, "blocker-log-digest.service")) as fh:
-        assert "ExecStart=/usr/bin/blockerctl --digest" in fh.read()
+        assert "ExecStart=/usr/bin/blockerctl digest" in fh.read()
 
 
 # --- the AppArmor page -------------------------------------------------------------------------

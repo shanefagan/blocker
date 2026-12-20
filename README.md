@@ -63,7 +63,7 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   rules a policy asks for, a hand edit in Blocker's part of an AppArmor override, a profile mode
   that changed, or a profile copy behind its packaged original.
 - The rail shows **Policy: in sync** or the number of changes, with a review dialog. `blockerctl
-  --plan`, `--apply` and `--status` do the same from a terminal or a timer. Applying runs as one
+  plan`, `apply` and `status` do the same from a terminal or a timer. Applying runs as one
   transaction, then checks that each profile loaded in the mode its file says.
 
 ### Bubblewrap sandboxes
@@ -76,7 +76,7 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   PipeWire manager socket is never shared, secrets are removed from the environment, and DNS works
   on systemd-resolved hosts. Per-app private networking through `pasta` is optional.
 - Each app runs in its own systemd scope with its log in `~/.local/state/blocker/logs/`.
-- **Verify Sandbox** (or `blockerctl --probe APP_ID`) runs a probe inside the sandbox and checks
+- **Verify Sandbox** (or `blockerctl probe APP_ID`) runs a probe inside the sandbox and checks
   every limit it promises.
 - Blocker flags sandboxed apps running outside their sandbox and says how they were started (a
   terminal, autostart, D-Bus activation, the system launcher or another app).
@@ -97,7 +97,7 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 - Keeps its own small summary of AppArmor's log (per profile and day, 30 days, in
   `~/.local/share/blocker/apparmor_digest.json`), read incrementally, so suggestions and the
   Enforce check outlive auditd's rotation. **AppArmor Log…** on the AppArmor page turns on a
-  background summary (a systemd user timer and path unit that run `blockerctl --digest` when
+  background summary (a systemd user timer and path unit that run `blockerctl digest` when
   auditd rotates its log and hourly, as you) and sets how much log auditd keeps, offering only
   sizes that fit the disk. Blocker says when auditd deleted log before it was read.
 - For apps without a profile, suggests similar confined profiles to adapt, keeping the original
@@ -168,29 +168,29 @@ just uninstall       # removes them; your policies, sandboxes and history stay i
 ## Command line
 
 `blockerctl` does the same without the GUI (it never imports Qt, and blocker-core installs it
-without the app), for SSH sessions, servers and timers. `blocker --<option>` works too.
+without the app), for SSH sessions, servers and timers. `blocker <command>` works too.
 
 ```bash
-blocker                                    # the app
-blockerctl --status [--json]               # layers, policy, plan, coverage and health (exit 2 or 3)
-blockerctl --plan [--diff] [--out FILE]    # changes that make the system match its policy (exit 2 if any)
-blockerctl --apply [FILE] [--yes]          # apply the plan as one transaction, then verify it
-blockerctl --permissions APP_ID [--json]   # what an app can reach and which layer enforces each limit
-blockerctl --risk [APP_ID] [--json]        # apps rated low/medium/high with reasons; one app with its ports
-blockerctl --digest                        # read what's new in AppArmor's log into Blocker's summary
-blockerctl --coverage [--json]             # sandboxed apps running outside their sandbox (exit 3)
-blockerctl --cat-policy APP_ID             # an app's merged policy, with the file and line of each value
-blockerctl --check-policy                  # validate every policy file and preset
-blockerctl --lint-bwrap APP_ID             # settings that weaken an app's sandbox
-blockerctl --probe APP_ID                  # run the escape probe in an app's sandbox
-blockerctl --history                       # recent changes, with transaction IDs
-blockerctl --revert ID [--force]           # roll back a change (--force: even if files changed since)
-blockerctl --revert-last | --revert-problematic
-blockerctl --export-rules DIR|FILE.json [--sign-key ~/.ssh/id_ed25519]
-blockerctl --import-rules DIR|FILE.json    # a dry run; add --yes to apply
-blockerctl --check-install                 # every module imports (and the app's window builds, if installed)
-blockerctl --version
-blocker-mcp                                # the optional MCP server (stdio)
+blocker                                     # the app
+blockerctl status [--json]                  # layers, policy, plan, coverage and health (exit 2 or 3)
+blockerctl plan [--diff] [--out FILE]       # changes that make the system match its policy (exit 2 if any)
+blockerctl apply [FILE] [--yes]             # apply the plan as one transaction, then verify it
+blockerctl unused [DAYS|never] [--all] [--json]  # idle distro, Flatpak & AppImage apps (default: 30 days)
+blockerctl permissions APP_ID [--json]      # what an app can reach and which layer enforces each limit
+blockerctl risk [APP_ID] [--json]           # apps rated low/medium/high with reasons; one app with its ports
+blockerctl digest                           # read what's new in AppArmor's log into Blocker's summary
+blockerctl coverage [--json]                # sandboxed apps running outside their sandbox (exit 3)
+blockerctl cat-policy APP_ID                # an app's merged policy, with the file and line of each value
+blockerctl check-policy                     # validate every policy file and preset
+blockerctl lint APP_ID                      # settings that weaken an app's sandbox
+blockerctl probe APP_ID                     # run the escape probe in an app's sandbox
+blockerctl history                          # recent changes, with transaction IDs
+blockerctl revert ID|last|problematic [--force]
+blockerctl export DIR|FILE.json [--sign-key ~/.ssh/id_ed25519]
+blockerctl import DIR|FILE.json             # a dry run; add --yes to apply
+blockerctl check-install                    # every module imports (and the app's window builds, if installed)
+blockerctl version
+blocker-mcp                                 # the optional MCP server (stdio)
 ```
 
 See `man blockerctl` for exit codes and the rest of the options.
@@ -209,8 +209,8 @@ All of it is plain text you can keep in a private Git repository or a synced fol
 | UFW rules | `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` |
 | Change history | `~/.local/share/blocker/history.db` |
 
-`blockerctl --export-rules ~/Sync/blocker-rules` writes your rules as files per layer, and
-`--export-rules backup.json` as one file (optionally signed with an SSH key). `--import-rules`
+`blockerctl export ~/Sync/blocker-rules` writes your rules as files per layer, and
+`export backup.json` as one file (optionally signed with an SSH key). `import`
 shows what would change and applies only with `--yes`.
 
 ## Development

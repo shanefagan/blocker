@@ -963,6 +963,8 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     assert win.stack.currentIndex() == 4
     win.switch_to_page(5)  # System Posture
     assert win.stack.currentIndex() == 5
+    win.switch_to_page(6)  # Unused Apps
+    assert win.stack.currentIndex() == 6
     win.switch_to_page(2)  # AppArmor
     win.switch_to_page(3)  # UFW
     win.switch_to_page(0)  # Applications

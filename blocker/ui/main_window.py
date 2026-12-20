@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QThread, QTimer, Signal
@@ -54,8 +54,10 @@ from blocker.backends.net_intel import (
     scan_live_sockets_by_exe,
 )
 from blocker.backends.polkit import ChangeQueue
+from blocker.backends.risk import app_risk
 from blocker.backends.system_posture import SystemPostureReport, collect_system_posture
 from blocker.backends.ufw import load_ufw_state
+from blocker.backends.unused_apps import UnusedReport, analyze_unused_apps
 from blocker.i18n import tr, trn
 from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwState, format_bytes
 from blocker.plan import LAYER_LABELS, Plan, build_plan
@@ -69,6 +71,7 @@ from blocker.ui.history_page import HistoryPage
 from blocker.ui.posture_page import SystemPosturePage
 from blocker.ui.radar_page import NetworkRadarPage
 from blocker.ui.ufw_page import UfwPage
+from blocker.ui.unused_page import UnusedAppsPage
 
 
 @dataclass
@@ -92,6 +95,7 @@ class _SystemStateSnapshot:
     firewalld_state: FirewalldState | None = None
     log_info: LogInfo | None = None
     plan: Plan | None = None  # None: the plan could not be worked out
+    unused_report: UnusedReport = field(default_factory=UnusedReport)
 
 
 def _log_info() -> LogInfo:
@@ -152,12 +156,19 @@ class _StateRefreshWorker(QThread):
         firewall_backend = detect_firewall_backend()
         firewalld_state = load_firewalld_state() if firewall_backend == "firewalld" else None
         log_info = _log_info() if mac.apparmor else None
+        view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state)
+        profiles_by_file = {p.filename: p for p in profiles}
         try:
-            view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state)
-            plan = build_plan(apps, {p.filename: p for p in profiles}, bwrap_ok=bwrap_ok, firewall=view)
+            plan = build_plan(apps, profiles_by_file, bwrap_ok=bwrap_ok, firewall=view)
         except Exception:
             logging.getLogger(__name__).exception("Could not work out the plan")
             plan = None
+        try:
+            risks = {a.app_id: app_risk(a, profiles_by_file, view, apparmor=mac.apparmor)[0] for a in apps}
+            unused_report = analyze_unused_apps(apps, risks)
+        except Exception:
+            logging.getLogger(__name__).exception("Could not analyze unused apps")
+            unused_report = UnusedReport()
 
         self.snapshotReady.emit(
             _SystemStateSnapshot(
@@ -180,6 +191,7 @@ class _StateRefreshWorker(QThread):
                 firewalld_state=firewalld_state,
                 log_info=log_info,
                 plan=plan,
+                unused_report=unused_report,
             )
         )
 
@@ -292,6 +304,7 @@ class MainWindow(QMainWindow):
 
         nav_items = [
             ("Applications", "applications-all", 0),
+            ("Unused Apps", "user-trash", 6),
             ("Network Radar", "network-workgroup", 1),
             ("AppArmor Policies", "security-medium", 2),
             ("Firewall", "network-firewall", 3),
@@ -416,6 +429,7 @@ class MainWindow(QMainWindow):
         self.ufw_page = UfwPage(queue=self.queue, parent=self.stack)
         self.history_page = HistoryPage(db=self.db, queue=self.queue, parent=self.stack)
         self.posture_page = SystemPosturePage(parent=self.stack)
+        self.unused_page = UnusedAppsPage(parent=self.stack)
 
         self.app_page.refreshRequested.connect(self.reload_system_state)
         self.app_page.reviewRequested.connect(self._open_review_dialog)
@@ -425,6 +439,8 @@ class MainWindow(QMainWindow):
         self.radar_page.toggleEbpfRequested.connect(self.toggle_ebpf_monitor)
         self.history_page.stateRestored.connect(self.reload_system_state)
         self.posture_page.refreshRequested.connect(self.reload_system_state)
+        self.unused_page.refreshRequested.connect(self.reload_system_state)
+        self.unused_page.inspectAppRequested.connect(self._jump_to_app_in_workbench)
 
         self.stack.addWidget(self.app_page)
         self.stack.addWidget(self.radar_page)
@@ -432,6 +448,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.ufw_page)
         self.stack.addWidget(self.history_page)
         self.stack.addWidget(self.posture_page)
+        self.stack.addWidget(self.unused_page)
         rc_l.addWidget(self.stack, stretch=1)
         self._apply_mac_support(detect_mac_support())  # before the first snapshot, so nothing flashes
 
@@ -711,6 +728,7 @@ class MainWindow(QMainWindow):
         if snap.firewalld_state is not None:
             self.ufw_page.set_firewalld_state(snap.firewalld_state)
         self.posture_page.set_report(snap.posture)
+        self.unused_page.set_report(snap.unused_report)
 
         net_n = sum(1 for a in apps if a.net_report.uses_network)
         live_n = sum(1 for a in apps if a.net_report.active_sockets > 0 or a.net_report.listening_ports)
