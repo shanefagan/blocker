@@ -58,8 +58,8 @@ class PlanItem:
         return bool(self.actions)
 
     @property
-    def key(self) -> tuple[str, str]:
-        return self.layer, self.subject
+    def key(self) -> tuple[str, str, str]:
+        return self.layer, self.subject, self.change
 
     def to_dict(self) -> dict[str, Any]:
         return {

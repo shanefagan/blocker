@@ -89,6 +89,33 @@ def test_rollback_uses_root_owned_preimages_and_refuses_drift(fake_root) -> None
     assert redo["ok"] and (aa / "app").read_text().count("complain") == 1
 
 
+def test_rollback_restores_symlink_when_replaced_with_regular_file(fake_root, monkeypatch) -> None:
+    aa, txroot, _ = fake_root
+    target = aa / "app"
+    target.write_text("profile app {}\n")
+    link = aa / "local" / "app"
+    link.symlink_to(target)
+
+    real_exec = pa.execute_action
+    calls = {"n": 0}
+
+    def fail_second(act):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            return False, "boom"
+        return real_exec(act)
+
+    monkeypatch.setattr(pa, "execute_action", fail_second)
+    out = pa.apply_plan(
+        [_write(str(link), "replaced by regular file\n"), _write(str(aa / "local" / "fail"), "y\n")],
+        uid="1000",
+        tx_root=txroot,
+    )
+    assert out["ok"] is False and out["rolled_back"] is True
+    assert not out["restore_errors"]
+    assert link.is_symlink() and str(link.readlink()) == str(target)
+
+
 def test_transaction_ids_and_actions_are_validated(fake_root) -> None:
     _, txroot, _ = fake_root
     with pytest.raises(ValueError):

@@ -434,7 +434,7 @@ class Transaction:
         for key, entry in self.manifest["files"].items():
             path = Path(key)
             try:
-                if path.is_symlink() or (path.exists() and not entry["existed"]):
+                if path.is_symlink() or (path.exists() and (not entry["existed"] or entry["symlink"] is not None)):
                     path.unlink()
                 if entry["symlink"] is not None:
                     path.symlink_to(entry["symlink"])

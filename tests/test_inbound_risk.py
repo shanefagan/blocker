@@ -218,6 +218,19 @@ def test_plan_opens_blocked_inbound_ports(_isolated_policy_layers):
     # Already allowed: nothing to do
     allowed = _ufw(_rule("allow", "6881"), _rule("allow", "22", "tcp", src="192.168.1.0/24", index=2))
     assert plan.build_plan(apps, {}, firewall=allowed).items == []
+
+    # Multiple inbound ports on one app must stay distinguishable in still_planned()
+    _policy(
+        _isolated_policy_layers,
+        "org.example.App",
+        "app: org.example.App\npermissions:\n  inbound:\n    - 6881/tcp\n    - 22/tcp\n",
+    )
+    both_blocked = plan.build_plan(apps, {}, firewall=_ufw())
+    assert len(both_blocked.items) == 2
+    only_22_left = plan.build_plan(apps, {}, firewall=_ufw(_rule("allow", "6881", "tcp")))
+    remaining = plan.still_planned(both_blocked.items, only_22_left)
+    assert len(remaining) == 1 and "22/tcp" in remaining[0].change
+
     # No firewall / firewall off: reachable already, a note only
     for view in (inbound.FirewallView("none"), _ufw(on=False)):
         p = plan.build_plan(apps, {}, firewall=view)

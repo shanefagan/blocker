@@ -75,13 +75,15 @@ ACCESS: dict[str, tuple[str, ...]] = {
     "files.home": ("empty", "sandbox", "read-only", "allow"),
     **{f"files.{x}": ("hidden", "ro", "rw") for x in XDG_KEYS},
     "files.keys": ("hidden", "allow"),
-    "files.private": ("hidden", "allow", "block"),  # "block": what 0.20 and older wrote
+    "files.private": ("hidden", "allow"),
     "session-bus.mode": ("block", "filtered", "unfiltered"),
     "isolation.processes": ("hidden", "visible"),
     "isolation.groups": ("drop", "keep"),
     "isolation.secrets": ("clear", "remove", "keep"),
     "isolation.syscalls": ("block", "allow"),
 }
+# Legacy aliases normalized on load and when comparing lock strength ("block" -> "hidden" in 0.21).
+_VALUE_ALIASES: dict[tuple[str, str], str] = {("files.private", "block"): "hidden"}
 LIST_KEYS = ("session-bus.talk", "session-bus.own", "files.extra", "inbound")
 # Keys the firewall enforces (through the plan), not the launcher: kept as they are when Blocker
 # rewrites a user policy from the sandbox settings
@@ -241,6 +243,8 @@ def flatten_permissions(perms: Any, pf: PolicyFile, *, at: str = "permissions") 
             value, enforce = raw["access"], raw.get("enforce")
             if enforce is not None:
                 _check_enforce(enforce, where)
+        if isinstance(value, str):
+            value = _VALUE_ALIASES.get((key, value), value)
         if key in ACCESS:
             if value not in ACCESS[key]:
                 raise PolicyError(f"{where}: {key} must be one of {', '.join(ACCESS[key])}, not {value!r}")
@@ -569,7 +573,9 @@ class Resolved:
 def stricter_or_equal(key: str, new: Any, old: Any) -> bool:
     if key in ACCESS:
         order = ACCESS[key]
-        return order.index(new) <= order.index(old)
+        norm_new = _VALUE_ALIASES.get((key, new), new) if isinstance(new, str) else new
+        norm_old = _VALUE_ALIASES.get((key, old), old) if isinstance(old, str) else old
+        return order.index(norm_new) <= order.index(norm_old)
     if key in LAUNCHER_BOOLS:
         return new == old or new == LAUNCHER_BOOLS[key]
     if key == "sandbox":

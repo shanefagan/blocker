@@ -848,6 +848,36 @@ def test_sqlite_history_bwrap_problematic_and_rollback(tmp_path, monkeypatch) ->
     assert all(inc.resolved for inc in rec_after.incidents)
 
 
+def test_history_bwrap_json_revert_preserves_every_launch_policy(tmp_path) -> None:
+    from blocker import policy_render
+    from blocker.backends import bwrap
+
+    db = HistoryDB(tmp_path / "wrap_history.db")
+    bwrap.USER_APPS_DIR.mkdir(parents=True, exist_ok=True)
+    (bwrap.USER_APPS_DIR / "wrap_app.desktop").write_text("[Desktop Entry]\nX-Blocker-Bwrap=true\n", encoding="utf-8")
+
+    bwrap.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    prof_file = bwrap.CONFIG_DIR / "wrap_app.json"
+    before_json = '{"app_id": "wrap_app", "share_net": false}\n'
+    after_json = '{"app_id": "wrap_app", "share_net": true}\n'
+    prof_file.write_text(after_json, encoding="utf-8")
+
+    cid = db.record_bwrap_change(
+        app_id="wrap_app",
+        title="Allow network in Bubblewrap for Wrap App",
+        profile_file=prof_file,
+        existed_before=True,
+        before_profile_json=before_json,
+        after_profile_json=after_json,
+    )
+    ok, _msg = db.revert_change(cid)
+    assert ok
+    policy_render._cache.update(sig=None, store=None)
+    res = policy_render.resolve("wrap_app")
+    assert res.value("sandbox") == "every-launch"
+    assert res.value("network") == "block"
+
+
 def test_sqlite_privileged_inverse_builder(tmp_path) -> None:
     db = HistoryDB(tmp_path / "priv_history.db")
     existing_local = tmp_path / "firefox_local"

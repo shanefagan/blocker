@@ -240,6 +240,16 @@ def assess_promotion(
         )
 
     watched = getattr(activity, "watched_since", None)
+    if isinstance(activity, ComplaintActivity) and watched is None:
+        return PromotionAssessment(
+            ready=False,
+            complaint_count=0,
+            window_days=window_days,
+            summary=(
+                f"Blocker hasn't watched AppArmor's log continuously yet; open Blocker or enable the "
+                f"background summary until it has {window_days} days."
+            ),
+        )
     if watched is not None and watched > cur_ts - window_days * 86400 + LEDGER_GAP:
         return PromotionAssessment(
             ready=False,

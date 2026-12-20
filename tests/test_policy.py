@@ -189,6 +189,30 @@ def test_stricter_or_equal():
     assert not policy.stricter_or_equal("launcher.landlock", False, True)
     assert policy.stricter_or_equal("session-bus.talk", ["a.b"], ["a.b", "c.d"])
     assert not policy.stricter_or_equal("sandbox", "off", "every-launch")
+    assert not policy.stricter_or_equal("files.private", "allow", "block")
+    assert policy.stricter_or_equal("files.private", "block", "hidden")
+
+
+def test_files_private_legacy_block_lock_cannot_be_bypassed(layers):
+    _write(
+        layers["admin"],
+        "00-lock.yaml",
+        "app: org.example.App\npermissions:\n  files: {private: block}\nlocked: [files.private]\n",
+    )
+    _write(layers["user"], "org.example.App.yaml", "app: org.example.App\npermissions:\n  files: {private: allow}\n")
+    res = _resolve()
+    assert res.value("files.private") == "hidden"
+    assert res.settings["files.private"].origin.endswith("00-lock.yaml")
+    assert any("files.private" in w for w in res.warnings)
+
+    _write(
+        layers["admin"],
+        "00-lock.yaml",
+        "app: org.example.App\npermissions:\n  files: {private: hidden}\nlocked: [files.private]\n",
+    )
+    _write(layers["user"], "org.example.App.yaml", "app: org.example.App\npermissions:\n  files: {private: block}\n")
+    res = _resolve()
+    assert res.value("files.private") == "hidden" and not res.warnings
 
 
 # --- writing ----------------------------------------------------------------------------------------

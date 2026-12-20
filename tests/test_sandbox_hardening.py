@@ -380,3 +380,53 @@ def test_private_files_hidden_in_a_real_home_except_the_apps_own(tmp_path, monke
         res = policy.Resolved(app_id="x", settings={"files.private": policy.Setting(value=value, origin="test")})
         assert policy_render.apply_to_bwrap(res, BwrapProfile(app_id="x")).hide_private
     assert policy_render.policy_from_bwrap(BwrapProfile(app_id="x", hide_private=True))["files.private"] == "hidden"
+
+
+def test_private_paths_avoids_substring_false_positives_and_hides_symlinks(tmp_path, monkeypatch):
+    from blocker.backends import bwrap
+    from blocker.models import BwrapProfile
+
+    home = tmp_path / "me"
+    (home / ".config/gh").mkdir(parents=True)
+    dots = home / ".dotfiles"
+    dots.mkdir()
+    (dots / "netrc").write_text("password\n")
+    (dots / "rclone").mkdir()
+    (dots / "rclone/rclone.conf").write_text("[remote]\n")
+    (home / ".netrc").symlink_to(".dotfiles/netrc")
+    (home / ".config/rclone").symlink_to(dots / "rclone")
+    monkeypatch.setattr(bwrap.Path, "home", staticmethod(lambda: home))
+
+    # "gh" inside "ghostty" or via `env` wrapper must not expose ~/.config/gh, and symlinks resolve inside home
+    ghostty = BwrapProfile(
+        app_id="com.mitchellh.ghostty",
+        exec_cmd="/usr/bin/env FOO=1 /usr/bin/ghostty",
+        home_mode="real_rw",
+        hide_private=True,
+    )
+    hidden = set(bwrap.private_paths_for(ghostty, home))
+    assert {home / ".config/gh", home / ".dotfiles/netrc", home / ".dotfiles/rclone"} <= hidden
+
+    # Exact owner match keeps gh's own ~/.config/gh
+    gh = BwrapProfile(app_id="gh", exec_cmd="/usr/bin/gh", home_mode="real_rw", hide_private=True)
+    assert (home / ".config/gh") not in bwrap.private_paths_for(gh, home)
+
+
+def test_clearenv_preserves_wayland_only_and_dbus_env(monkeypatch):
+    from blocker.backends import bwrap
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")
+    argv = build_bwrap_argv(_profile(clear_env=True, wayland=True, x11=False), dbus_proxy_socket="/run/user/1/proxy")
+    clear_idx = argv.index("--clearenv")
+    # Every WAYLAND_ONLY_ENV and DBUS_SESSION_BUS_ADDRESS setting must come after --clearenv
+    seen_after: dict[str, str] = {}
+    i = clear_idx + 1
+    while i < len(argv):
+        if argv[i] == "--setenv" and i + 2 < len(argv):
+            seen_after[argv[i + 1]] = argv[i + 2]
+            i += 3
+        else:
+            i += 1
+    for name, value in bwrap.WAYLAND_ONLY_ENV:
+        assert seen_after.get(name) == value
+    assert seen_after.get("DBUS_SESSION_BUS_ADDRESS") == f"unix:path={seen_after['XDG_RUNTIME_DIR']}/bus"

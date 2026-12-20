@@ -100,7 +100,7 @@ def _clean_exec_to_binary(exec_line: str) -> tuple[str, str]:
     idx = 0
     while idx < len(parts):
         tok = parts[idx]
-        if tok == "env" or ("=" in tok and not tok.startswith("/")):
+        if Path(tok).name == "env" or ("=" in tok and not tok.startswith("/")):
             idx += 1
             continue
         break

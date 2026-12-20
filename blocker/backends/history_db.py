@@ -340,8 +340,10 @@ def _sync_policy_after_restore(app_id: str, prof_path: Path, desk_path: Path | N
         return
     with contextlib.suppress(policy.PolicyError, OSError, ValueError):
         policy_render.sync_user_policy_from_json(app_id, prof_path)
-        if prof_path.exists():
-            wrapped = bool(desk_path and desk_path.exists() and "X-Blocker-Bwrap=true" in desk_path.read_text())
+        if prof_path.exists() and desk_path is not None:
+            wrapped = bool(
+                desk_path.exists() and "X-Blocker-Bwrap=true" in desk_path.read_text(encoding="utf-8", errors="replace")
+            )
             policy_render.set_user_sandbox(app_id, "every-launch" if wrapped else "on-demand")
 
 

@@ -169,6 +169,20 @@ def test_short_watch_is_not_a_quiet_week(tmp_path):
     )
     assert res.ready
 
+    # An un-watched ComplaintActivity (watched_since=None, e.g. stale digest past GAP) is never ready
+    unwatched = enforce_advisor.ComplaintActivity()
+    stale = enforce_advisor.assess_promotion(
+        prof,
+        unwatched,
+        7,
+        observed_runs=seen,
+        profile_mtime=NOW - 30 * 86400,
+        log_blind=False,
+        now=NOW,
+        confined_days=used,
+    )
+    assert not stale.ready and "continuously" in stale.summary
+
 
 def test_helper_never_signals_or_restarts_auditd(fake_audit, monkeypatch):
     _conf, perms = fake_audit

@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from blocker.backends.desktop_apps import strip_desktop_field_codes
+from blocker.backends.desktop_apps import _clean_exec_to_binary, strip_desktop_field_codes
 from blocker.models import BwrapExtraBind, BwrapProfile, DesktopApp
 from blocker.xdg_dirs import user_dir
 
@@ -69,17 +69,17 @@ PRIVATE_HOME_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (".mozilla-thunderbird", ("thunderbird",)),
     (".config/evolution", ("evolution",)),
     (".local/share/evolution", ("evolution",)),
-    (".local/share/akonadi", ("akonadi", "kmail", "kontact", "korganizer", "kaddressbook")),
+    (".local/share/akonadi", ("akonadi", "akonadiconsole", "kmail", "kontact", "korganizer", "kaddressbook")),
     (".local/share/local-mail", ("akonadi", "kmail", "kontact")),
     # Chats
     (".config/Signal", ("signal",)),
-    (".config/discord", ("discord",)),
+    (".config/discord", ("discord", "discordapp")),
     (".local/share/TelegramDesktop", ("telegram",)),
     (".config/Element", ("element",)),
     # Wallets and keyrings
-    (".local/share/kwalletd", ("kwallet",)),
+    (".local/share/kwalletd", ("kwallet", "kwalletd", "kwalletmanager")),
     (".local/share/keyrings", ("keyring", "seahorse")),
-    (".config/kdeconnect", ("kdeconnect",)),
+    (".config/kdeconnect", ("kdeconnect", "kdeconnectd")),
     # Tokens and credentials
     (".netrc", ()),
     (".git-credentials", ("git",)),
@@ -105,19 +105,59 @@ PRIVATE_HOME_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+_OWNER_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def _app_owner_tokens(profile: BwrapProfile) -> set[str]:
+    """Word tokens identifying the app (from app_id and unwrapped binary), avoiding substring traps."""
+    tokens: set[str] = set()
+    sources = [profile.app_id]
+    _, bin_name = _clean_exec_to_binary(profile.exec_cmd)
+    if bin_name:
+        sources.append(bin_name)
+    for src in sources:
+        for tok in _OWNER_TOKEN_RE.findall(src.lower()):
+            tokens.add(tok)
+            stripped = tok.rstrip("0123456789")
+            if len(stripped) >= 3:
+                tokens.add(stripped)
+    return tokens
+
+
+def _resolve_private_target(p: Path, home: Path, home_res: Path) -> Path | None:
+    """Resolve `p` (following symlinks inside `home`) to a real mount point for bwrap."""
+    try:
+        res = p.resolve(strict=True)
+    except OSError:
+        return None
+    if res == home_res or not res.is_relative_to(home_res):
+        return None
+    try:
+        parent_res = p.parent.resolve(strict=True)
+    except OSError:
+        return None
+    if p.is_symlink() and res in (parent_res, *parent_res.parents):
+        return None
+    return home / res.relative_to(home_res)
+
+
 def private_paths_for(profile: BwrapProfile, home: Path | None = None) -> list[Path]:
     """The private paths that exist and aren't the app's own (what files.private hides)."""
     home = home or Path.home()
-    names = {profile.app_id.lower()}
-    if profile.exec_cmd.strip():
-        names.add(Path(profile.exec_cmd.split()[0]).name.lower())
-    out = []
+    try:
+        home_res = home.resolve(strict=True)
+    except OSError:
+        return []
+    tokens = _app_owner_tokens(profile)
+    out: list[Path] = []
+    seen: set[Path] = set()
     for rel, owners in PRIVATE_HOME_PATHS:
-        if any(o in n for o in owners for n in names):
+        if any(o in tokens for o in owners):
             continue
-        p = home / rel
-        if p.exists() and not p.is_symlink():
-            out.append(p)
+        target = _resolve_private_target(home / rel, home, home_res)
+        if target is not None and target not in seen:
+            seen.add(target)
+            out.append(target)
     return out
 
 
@@ -652,7 +692,7 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
     return argv
 
 
-def _env_args(profile: BwrapProfile, runtime_dir: str, dbus_proxy_socket: str | None) -> list[str]:
+def _env_args(profile: BwrapProfile) -> list[str]:
     from blocker.backends.sandbox_launch import secret_env_names
 
     argv: list[str] = []
@@ -666,8 +706,6 @@ def _env_args(profile: BwrapProfile, runtime_dir: str, dbus_proxy_socket: str | 
         for kv in keep:
             if kv in os.environ:
                 argv += ["--setenv", kv, os.environ[kv]]
-        if profile.dbus_session and (dbus_proxy_socket or profile.dbus_unfiltered):
-            argv += ["--setenv", "DBUS_SESSION_BUS_ADDRESS", f"unix:path={runtime_dir}/bus"]
     elif profile.scrub_secrets:
         for name in secret_env_names():
             argv += ["--unsetenv", name]
@@ -692,10 +730,10 @@ def build_bwrap_argv(
     argv += _filesystem_args(profile, runtime_dir)
     argv += _namespace_args(profile)
     argv += _device_args(profile)
+    argv += _env_args(profile)
     argv += _display_args(profile, runtime_dir)
     argv += _session_socket_args(profile, runtime_dir, dbus_proxy_socket)
     argv += _home_args(profile, ensure_dirs)
-    argv += _env_args(profile, runtime_dir, dbus_proxy_socket)
     if seccomp_fd is not None:
         argv += ["--seccomp", str(seccomp_fd)]
     argv += profile.custom_args
