@@ -42,7 +42,7 @@ blockerctl = "blocker.cli:main"
 blocker-mcp = "blocker.mcp_server:main"
 
 [dependency-groups]
-dev = ["pytest>=9.2.0", "ruff>=0.17.7", "bandit>=1.9.4"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.8", "bandit>=1.9.4"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["blocker"]
