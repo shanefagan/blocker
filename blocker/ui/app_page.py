@@ -368,6 +368,7 @@ class ApplicationsPage(QWidget):
 
         # Enforcement & Inspection Tabs
         self.detail_tabs = QTabWidget()
+        self.detail_tabs.setUsesScrollButtons(False)
         right_l.addWidget(self.detail_tabs, stretch=1)
 
         self._build_permissions_tab()
@@ -943,7 +944,7 @@ class ApplicationsPage(QWidget):
         cmd_panel.body_layout.addLayout(verify_row)
         vbox.addWidget(cmd_panel)
 
-        self.detail_tabs.addTab(tab, tr("Bubblewrap Container"))
+        self.detail_tabs.addTab(tab, tr("Bubblewrap"))
 
     # ------------------------------------------------------------------
     # Tab 2: AppArmor Policy Tab
@@ -1034,7 +1035,7 @@ class ApplicationsPage(QWidget):
         self.aa_editor.reviewRequested.connect(self.reviewRequested.emit)
         self.aa_stack.addWidget(self.aa_editor)
 
-        self._aa_tab_index = self.detail_tabs.addTab(tab, tr("AppArmor Policy"))
+        self._aa_tab_index = self.detail_tabs.addTab(tab, tr("AppArmor"))
 
     # ------------------------------------------------------------------
     # Tab 3: Privilege, Account & Group Access Inspector
@@ -1146,7 +1147,7 @@ class ApplicationsPage(QWidget):
         self.grp_table.setMinimumHeight(180)
         vbox.addWidget(grp_panel, stretch=1)
 
-        self.detail_tabs.addTab(outer, tr("Privilege, Groups && Portals"))
+        self.detail_tabs.addTab(outer, tr("Privileges && Portals"))
 
     # ------------------------------------------------------------------
     # Tab 4: Network & UFW Port Presets
@@ -2236,7 +2237,7 @@ class ApplicationsPage(QWidget):
                     "{name} escalates to root ({esc_cmd}).\n\nUnprivileged Bubblewrap containers cannot wrap "
                     "pkexec/setuid-root binaries"
                 ).format(name=self._current_app.name, esc_cmd=esc_cmd)
-                + (tr("; use the AppArmor Policy tab to confine root-level binaries.") if self._aa_available else "."),
+                + (tr("; use the AppArmor tab to confine root-level binaries.") if self._aa_available else "."),
             )
             return
 

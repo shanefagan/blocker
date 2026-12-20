@@ -446,14 +446,17 @@ class AppArmorProfileEditor(QWidget):
         add_btn = QPushButton(tr("+ Add"))
         add_btn.clicked.connect(self._add_custom_path)
         add_row.addWidget(add_btn)
-        rm_btn = QPushButton(tr("Remove"))
-        rm_btn.clicked.connect(self._remove_custom_path)
-        add_row.addWidget(rm_btn)
         cp_panel.body_layout.addLayout(add_row)
 
         self.cpath_list = QListWidget()
         self.cpath_list.setMaximumHeight(82)
         cp_panel.body_layout.addWidget(self.cpath_list)
+        rm_row = QHBoxLayout()
+        rm_row.addStretch(1)
+        rm_btn = QPushButton(tr("Remove Selected"))
+        rm_btn.clicked.connect(self._remove_custom_path)
+        rm_row.addWidget(rm_btn)
+        cp_panel.body_layout.addLayout(rm_row)
         matrix.addWidget(cp_panel, 1, 1)
 
         matrix.setColumnStretch(0, 1)
@@ -462,6 +465,7 @@ class AppArmorProfileEditor(QWidget):
 
         # Policy Source & Inspector Tabs
         inspector_tabs = QTabWidget()
+        inspector_tabs.setUsesScrollButtons(False)
         mono = QFont("JetBrains Mono")
         mono.setStyleHint(QFont.StyleHint.Monospace)
         mono.setPointSize(9)
@@ -470,7 +474,7 @@ class AppArmorProfileEditor(QWidget):
         self.local_preview.setReadOnly(True)
         self.local_preview.setFont(mono)
         self.local_preview.setMinimumHeight(135)
-        inspector_tabs.addTab(self.local_preview, tr("Staged Local Override (/etc/apparmor.d/local/)"))
+        inspector_tabs.addTab(self.local_preview, tr("Local Overrides"))
 
         extra_box = QWidget()
         extra_l = QVBoxLayout(extra_box)
@@ -483,17 +487,17 @@ class AppArmorProfileEditor(QWidget):
         self.extra_raw_edit.setMaximumHeight(135)
         self.extra_raw_edit.textChanged.connect(self._refresh_live_preview)
         extra_l.addWidget(self.extra_raw_edit)
-        inspector_tabs.addTab(extra_box, tr("Custom Raw Statements"))
+        inspector_tabs.addTab(extra_box, tr("Custom Rules"))
 
         self.raw_profile_view = QPlainTextEdit()
         self.raw_profile_view.setReadOnly(True)
         self.raw_profile_view.setFont(mono)
-        inspector_tabs.addTab(self.raw_profile_view, tr("Base Profile Source"))
+        inspector_tabs.addTab(self.raw_profile_view, tr("Base Profile"))
 
         self.summary_view = QPlainTextEdit()
         self.summary_view.setReadOnly(True)
         self.summary_view.setFont(mono)
-        inspector_tabs.addTab(self.summary_view, tr("Parsed Capabilities && Rules"))
+        inspector_tabs.addTab(self.summary_view, tr("Capabilities && Rules"))
 
         self.vbox.addWidget(inspector_tabs)
 

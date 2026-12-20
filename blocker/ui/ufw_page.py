@@ -191,6 +191,7 @@ class UfwPage(QWidget):
         root.addWidget(top_panel)
 
         tabs = QTabWidget()
+        tabs.setUsesScrollButtons(False)
         root.addWidget(tabs, stretch=1)
 
         # Tab 1: Active Rules

@@ -131,6 +131,7 @@ def get_app_confinement(app_id: str) -> dict:
         ov = dataclasses.asdict(prof.managed_overrides)
         ov.pop("custom_paths", None)
         ov.pop("extra_raw_rules", None)
+        prof_denials = [] if prof.is_disabled else denials.get(prof.profile_name, [])[:20]
         aa.append(
             {
                 "profile": fname,
@@ -138,7 +139,7 @@ def get_app_confinement(app_id: str) -> dict:
                 "managed_overrides": ov,
                 "recent_denials": [
                     {"event": d.event_type, "operation": d.operation, "target": d.target_display, "count": d.count}
-                    for d in denials.get(prof.profile_name, [])[:20]
+                    for d in prof_denials
                 ],
             }
         )

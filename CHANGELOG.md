@@ -4,6 +4,14 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.5] - 2026-12-20
+
+### Fixed
+- **UI tab bar and path-input clipping:** History's filter tabs now sit on their own row below the search and action bar using `make_filter_tabs()`, preventing Qt from shrinking tabs behind `< >` scroll arrows; disabled tab scroll buttons across Applications, Network Radar, AppArmor, Firewall, History, and System Posture; shortened overly wide tab titles (`Local Overrides`, `Privileges & Portals`, etc.); and moved `Remove Selected` below the custom-path list so `@{HOME}/Projects/**` stays legible.
+- **Blocker self-profile (`packaging/apparmor/blocker`):** permitted `/usr/bin/update-desktop-database ix` and `/usr/bin/kbuildsycoca6 ix` so desktop menu refreshes succeed when wrapping or unwrapping launchers from the GUI.
+- **MCP UX & correctness:** toggling **Enable MCP** now warns when the optional `mcp` package (`python-mcp` / `blocker[mcp]`) is not installed, `get_app_confinement()` omits `recent_denials` on disabled AppArmor profiles, and `find_desktop_entry()` checks `~/.local/share/applications/` before system directories and populates `categories` / `is_bwrap_overridden`.
+- **Midnight boundary test flake:** pinned `test_reads_only_whats_new_and_follows_rotation` to local noon so running `just check` or package builds between `00:33` and `00:50` no longer splits events across two calendar days.
+
 ## [0.21.4] - 2026-12-20
 
 ### Fixed

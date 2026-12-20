@@ -231,7 +231,7 @@ def _policy_view(app_id: str, binary: str, shares_net: bool, unshares_user: bool
 def find_desktop_entry(app_id: str) -> DesktopApp | None:
     """A bare DesktopApp (name, Exec, Terminal) for one desktop ID, without the full discovery scan."""
     filename = f"{app_id}.desktop"
-    for d in (*SYSTEM_APPS_DIRS, USER_APPS_DIR):
+    for d in (USER_APPS_DIR, *SYSTEM_APPS_DIRS):
         path = d / filename
         if not path.is_file():
             continue
@@ -245,6 +245,7 @@ def find_desktop_entry(app_id: str) -> DesktopApp | None:
         if not exec_line:
             continue
         bin_path, bin_name = _clean_exec_to_binary(exec_line)
+        cats = [c.strip() for c in sec.get("Categories", "").split(";") if c.strip()]
         return DesktopApp(
             app_id=app_id,
             desktop_filename=filename,
@@ -253,7 +254,9 @@ def find_desktop_entry(app_id: str) -> DesktopApp | None:
             exec_line=exec_line,
             binary_path=bin_path,
             binary_name=bin_name,
+            categories=cats,
             terminal=sec.get("Terminal", "false").lower() == "true",
+            is_bwrap_overridden=sec.get("X-Blocker-Bwrap", "").lower() == "true",
         )
     return None
 

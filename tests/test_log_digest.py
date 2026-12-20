@@ -48,11 +48,16 @@ def _rotate(d, content: str) -> None:
 
 
 def test_reads_only_whats_new_and_follows_rotation(audit_dir, monkeypatch):
+    # Pin clock to local noon so -3600..-100 never straddle midnight.
+    lt = time.localtime(NOW)
+    mid = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 12, 0, 0, 0, 0, lt.tm_isdst))
+    monkeypatch.setattr(log_digest.time, "time", lambda: mid)
+
     log = audit_dir / "audit.log"
-    log.write_text(_start(NOW - 3600, 1) + "\n" + _avc(NOW - 3000, 2, "ALLOWED", "ghostty", "/etc/a") + "\n")
+    log.write_text(_start(mid - 3600, 1) + "\n" + _avc(mid - 3000, 2, "ALLOWED", "ghostty", "/etc/a") + "\n")
     d = _update()
-    assert d.days[log_digest._day(NOW - 3000)]["ghostty"]["allowed"] == 1
-    assert d.watched_since(NOW) == pytest.approx(NOW - 3600, abs=1)
+    assert d.days[log_digest._day(mid - 3000)]["ghostty"]["allowed"] == 1
+    assert d.watched_since(mid) == pytest.approx(mid - 3600, abs=1)
 
     reads: list[int] = []
     real_open = type(log).open
@@ -64,17 +69,17 @@ def test_reads_only_whats_new_and_follows_rotation(audit_dir, monkeypatch):
 
     monkeypatch.setattr(type(log), "open", counting_open)
     with log.open("a") as fh:
-        fh.write(_avc(NOW - 2000, 3, "DENIED", "ghostty", "/etc/b") + "\n")
+        fh.write(_avc(mid - 2000, 3, "DENIED", "ghostty", "/etc/b") + "\n")
         fh.write('type=AVC msg=audit(1.0:4): apparmor="DENIED" profile="half')  # mid-write: no newline yet
     d = _update()
-    rec = d.days[log_digest._day(NOW - 2000)]["ghostty"]
+    rec = d.days[log_digest._day(mid - 2000)]["ghostty"]
     assert (rec["allowed"], rec["denied"]) == (1, 1)
 
-    _rotate(audit_dir, _avc(NOW - 100, 5, "ALLOWED", "brave", "/etc/os-release") + "\n")
+    _rotate(audit_dir, _avc(mid - 100, 5, "ALLOWED", "brave", "/etc/os-release") + "\n")
     d = _update()
-    assert d.days[log_digest._day(NOW - 100)]["brave"]["allowed"] == 1
-    assert d.days[log_digest._day(NOW - 2000)]["ghostty"]["denied"] == 1  # the renamed file wasn't re-read
-    assert d.recent_loss(NOW - 86400) is None
+    assert d.days[log_digest._day(mid - 100)]["brave"]["allowed"] == 1
+    assert d.days[log_digest._day(mid - 2000)]["ghostty"]["denied"] == 1  # the renamed file wasn't re-read
+    assert d.recent_loss(mid - 86400) is None
 
 
 def test_log_deleted_before_it_was_read_is_a_loss(audit_dir):

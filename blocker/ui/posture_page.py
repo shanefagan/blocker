@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
-    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -19,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from blocker.backends.system_posture import PostureCheck, SystemPostureReport
 from blocker.i18n import tr, trn
-from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, qcolor_for_variant
+from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, make_filter_tabs, qcolor_for_variant
 
 
 class SystemPosturePage(QWidget):
@@ -51,20 +50,18 @@ class SystemPosturePage(QWidget):
         # Category Tabs & Actions Row
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        self.filter_tabs = QTabBar(self)
-        self.filter_tabs.setExpanding(False)
-        self.filter_tabs.setDrawBase(True)
-        tabs = [
-            ("All Checks", "all"),
-            ("Platform && Anti-Cheat", "platform"),
-            ("Kernel && LSM", "kernel"),
-            ("Memory && Hardware", "hardware"),
-        ]
-        for lbl, key in tabs:
-            t_idx = self.filter_tabs.addTab(lbl)
-            self.filter_tabs.setTabData(t_idx, key)
+        self.filter_tabs = make_filter_tabs(
+            [
+                (tr("All Checks"), "all"),
+                (tr("Platform && Anti-Cheat"), "platform"),
+                (tr("Kernel && LSM"), "kernel"),
+                (tr("Memory && Hardware"), "hardware"),
+            ],
+            self,
+        )
         self.filter_tabs.currentChanged.connect(self._on_tab_changed)
-        bar.addWidget(self.filter_tabs, stretch=1)
+        bar.addWidget(self.filter_tabs)
+        bar.addStretch(1)
 
         self.copy_btn = QPushButton(tr("Copy Summary"))
         self.copy_btn.clicked.connect(self._copy_report)

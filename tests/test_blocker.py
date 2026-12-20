@@ -932,6 +932,31 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
 
     app = QApplication.instance() or QApplication([])
     win = MainWindow()
+    win._init_timer.stop()  # keep test deterministic without launching background host scan
+    win.resize(1340, 850)
+    win.show()
+    app.processEvents()
+    for p_idx in range(win.stack.count()):
+        win.stack.setCurrentIndex(p_idx)
+        app.processEvents()
+        page = win.stack.widget(p_idx)
+        for tb in page.findChildren(type(win.history_page.filter_tabs)):
+            if tb.isVisibleTo(page):
+                assert tb.usesScrollButtons() is False
+                assert tb.width() >= tb.sizeHint().width()
+        from PySide6.QtWidgets import QTabWidget
+
+        for tw in page.findChildren(QTabWidget):
+            if tw.isVisibleTo(page):
+                tb = tw.tabBar()
+                assert tb.usesScrollButtons() is False
+                assert tb.width() >= tb.sizeHint().width()
+
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None if name == "mcp" else object())
+    win._on_ai_toggled(True)
+    assert "python-mcp" in win.statusBar().currentMessage()
+    win._on_ai_toggled(False)
+
     win.switch_to_page(1)  # Network Radar
     assert win.stack.currentIndex() == 1
     win.switch_to_page(4)  # History & Rollback
@@ -1094,6 +1119,30 @@ def test_desktop_scanner_skips_missing_binaries_and_kmenuedit_hidden(tmp_path) -
     )
     hidden = load_kmenuedit_hidden_desktops(menu_xml)
     assert "ai.storyteller.effectcraft.desktop" in hidden
+
+
+def test_find_desktop_entry_prefers_user_override(tmp_path, monkeypatch) -> None:
+    from blocker.backends import desktop_apps
+
+    sys_dir = tmp_path / "sys_apps"
+    usr_dir = tmp_path / "user_apps"
+    sys_dir.mkdir()
+    usr_dir.mkdir()
+    (sys_dir / "demo.desktop").write_text(
+        "[Desktop Entry]\nName=System Demo\nExec=/usr/bin/demo\nCategories=Utility;\n"
+    )
+    (usr_dir / "demo.desktop").write_text(
+        "[Desktop Entry]\nName=User Demo\nExec=/usr/bin/blocker-bwrap-exec --app-id demo --\n"
+        "X-Blocker-Bwrap=true\nX-Blocker-Orig-Exec=/usr/bin/demo\nCategories=Network;Utility;\n"
+    )
+    monkeypatch.setattr(desktop_apps, "SYSTEM_APPS_DIRS", [sys_dir])
+    monkeypatch.setattr(desktop_apps, "USER_APPS_DIR", usr_dir)
+    found = desktop_apps.find_desktop_entry("demo")
+    assert found is not None
+    assert found.desktop_path == str(usr_dir / "demo.desktop")
+    assert found.is_bwrap_overridden is True
+    assert found.binary_name == "demo"
+    assert found.categories == ["Network", "Utility"]
 
 
 def test_apparmor_log_tuner_parses_files_caps_net_and_sensitive_warnings() -> None:

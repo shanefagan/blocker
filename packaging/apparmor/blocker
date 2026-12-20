@@ -170,6 +170,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/systemctl ix,
   /usr/bin/journalctl ix,
   /usr/bin/ss ix,
+  /usr/bin/update-desktop-database ix,
+  /usr/bin/kbuildsycoca6 ix,
   /var/lib/pacman/{,**} r,
   # package: conditions in policy files ask the package manager
   /usr/bin/dpkg-query ix,

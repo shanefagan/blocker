@@ -158,3 +158,59 @@ def test_suggestions_target_the_profile_that_confines_the_app() -> None:
     assert target_profile([real, helper], app) is helper  # the kernel says which one applies
     app.running_pids = [(1, "brave//&helper (complain)")]
     assert target_profile([helper, real], app) is real
+
+
+def test_mcp_omits_denials_from_disabled_apparmor_profiles(inbox, monkeypatch) -> None:
+    from blocker import mcp_server
+    from blocker.backends import log_tuner
+    from blocker.models import AppArmorProfile, DesktopApp
+
+    sg.set_mcp_enabled(True)
+    disabled = AppArmorProfile(
+        filename="brave",
+        file_path="/etc/apparmor.d/brave",
+        profile_name="brave",
+        attachment="",
+        is_disabled=True,
+    )
+    active = AppArmorProfile(
+        filename="brave.apparmor.d",
+        file_path="/etc/apparmor.d/brave.apparmor.d",
+        profile_name="brave",
+        attachment="",
+        flags=[],
+    )
+    app = DesktopApp(
+        app_id="brave-browser",
+        desktop_filename="brave-browser.desktop",
+        desktop_path="/usr/share/applications/brave-browser.desktop",
+        name="Brave",
+        binary_name="brave",
+        matched_apparmor=["brave", "brave.apparmor.d"],
+    )
+    monkeypatch.setattr(mcp_server, "_apparmor", lambda: True)
+    monkeypatch.setattr(
+        mcp_server,
+        "_cache",
+        {"at": 1e18, "apps": [app], "profiles": {"brave": disabled, "brave.apparmor.d": active}},
+    )
+    monkeypatch.setattr(
+        log_tuner,
+        "scan_apparmor_log_suggestions",
+        lambda window_days=7: {
+            "brave": [
+                log_tuner.AppArmorLogSuggestion(
+                    profile="brave",
+                    event_type="DENIED",
+                    operation="open",
+                    target_display="/tmp/test",
+                    suggested_rule="/tmp/test r,",
+                    count=2,
+                )
+            ]
+        },
+    )
+    out = mcp_server.get_app_confinement("brave-browser")
+    by_prof = {a["profile"]: a["recent_denials"] for a in out["apparmor"]}
+    assert by_prof["brave"] == []
+    assert len(by_prof["brave.apparmor.d"]) == 1

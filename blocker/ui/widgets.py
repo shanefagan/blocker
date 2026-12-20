@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QSizePolicy,
+    QTabBar,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +31,19 @@ BADGE_COLORS = theme.TONES  # kept for older imports
 
 def qcolor_for_variant(variant: str) -> QColor:
     return theme.tone_color(variant)
+
+
+def make_filter_tabs(tabs: list[tuple[str, str]], parent: QWidget | None = None) -> QTabBar:
+    """Create a horizontal filter tab bar that never collapses its labels into scroll arrows."""
+    bar = QTabBar(parent)
+    bar.setExpanding(False)
+    bar.setUsesScrollButtons(False)
+    bar.setDrawBase(True)
+    bar.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+    for label, key in tabs:
+        idx = bar.addTab(label)
+        bar.setTabData(idx, key)
+    return bar
 
 
 class StatusBadge(QLabel):

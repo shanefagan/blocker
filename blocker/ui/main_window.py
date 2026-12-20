@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import time
 from dataclasses import dataclass
@@ -464,12 +465,18 @@ class MainWindow(QMainWindow):
         from blocker.suggestions import set_mcp_enabled
 
         set_mcp_enabled(enabled)
-        self.statusBar().showMessage(
-            tr("MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review")
-            if enabled
-            else tr("MCP suggestions off: blocker-mcp refuses all requests"),
-            6000,
-        )
+        if not enabled:
+            msg = tr("MCP suggestions off: blocker-mcp refuses all requests")
+        elif importlib.util.find_spec("mcp") is None:
+            msg = tr(
+                "MCP suggestions enabled, but optional 'mcp' package isn't installed "
+                "(install python-mcp or blocker[mcp])"
+            )
+        else:
+            msg = tr(
+                "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
+            )
+        self.statusBar().showMessage(msg, 6000)
         self.app_page._apply_filter()
 
     def toggle_ebpf_monitor(self) -> None:

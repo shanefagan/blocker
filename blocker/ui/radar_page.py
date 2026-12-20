@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSplitter,
     QStackedWidget,
-    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -31,7 +30,7 @@ from blocker.models import (
     format_bytes,
 )
 from blocker.ui.flow_canvas import FlowMapWidget
-from blocker.ui.widgets import MetricTile, PanelBox, qcolor_for_variant
+from blocker.ui.widgets import MetricTile, PanelBox, make_filter_tabs, qcolor_for_variant
 
 
 class NetworkRadarPage(QWidget):
@@ -103,12 +102,13 @@ class NetworkRadarPage(QWidget):
         self.flow_toggle_btn.toggled.connect(self._on_flow_view_toggled)
         top_bar.addWidget(self.flow_toggle_btn)
 
-        cut_btn = QPushButton(tr("⊘ Cut Network (bwrap)"))
+        cut_btn = QPushButton(tr("⊘ Cut Network"))
         cut_btn.setToolTip(tr("Save a Bubblewrap profile with --unshare-net for the selected application"))
         cut_btn.clicked.connect(self._cut_selected_network)
         top_bar.addWidget(cut_btn)
 
-        open_btn = QPushButton(tr("Open in Applications →"))
+        open_btn = QPushButton(tr("Open App →"))
+        open_btn.setToolTip(tr("Open the selected application in the Applications workbench"))
         open_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         open_btn.clicked.connect(self._inspect_selected)
         top_bar.addWidget(open_btn)
@@ -124,20 +124,17 @@ class NetworkRadarPage(QWidget):
         tp_vbox.setSpacing(8)
 
         # Row 2: Filter Tabs
-        self.filter_tabs = QTabBar(table_page)
-        self.filter_tabs.setExpanding(False)
-        self.filter_tabs.setDrawBase(True)
-        tabs = [
-            ("Uses Network", "networked"),
-            ("Live Activity", "live"),
-            ("Listening Ports", "listening"),
-            ("Unprotected Net Apps", "unconfined_net"),
-            ("Blocked", "blocked"),
-            ("All Installed", "all"),
-        ]
-        for label, key in tabs:
-            t_idx = self.filter_tabs.addTab(label)
-            self.filter_tabs.setTabData(t_idx, key)
+        self.filter_tabs = make_filter_tabs(
+            [
+                (tr("Uses Network"), "networked"),
+                (tr("Live Activity"), "live"),
+                (tr("Listening Ports"), "listening"),
+                (tr("Unprotected Net Apps"), "unconfined_net"),
+                (tr("Blocked"), "blocked"),
+                (tr("All Installed"), "all"),
+            ],
+            table_page,
+        )
         self.filter_tabs.currentChanged.connect(self._on_tab_changed)
         tp_vbox.addWidget(self.filter_tabs)
 

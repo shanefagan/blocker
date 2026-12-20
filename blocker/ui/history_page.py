@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSplitter,
-    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -32,7 +31,7 @@ from blocker.backends.history_db import (
 from blocker.backends.polkit import ChangeQueue
 from blocker.i18n import tr, trn
 from blocker.ui.diff_dialog import DiffHighlighter
-from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, qcolor_for_variant
+from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, make_filter_tabs, qcolor_for_variant
 
 
 class _RevertWorker(QThread):
@@ -93,27 +92,9 @@ class HistoryPage(QWidget):
             metrics.addWidget(t, stretch=1)
         root.addLayout(metrics)
 
-        # Filter Tabs + Search + Global Scan / Batch Revert Bar
+        # Search + Global Scan / Batch Revert Bar, then dedicated Filter Tabs row
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        self.filter_tabs = QTabBar(self)
-        self.filter_tabs.setExpanding(False)
-        self.filter_tabs.setDrawBase(True)
-        tabs = [
-            ("All History", "all"),
-            ("⚠ Problematic", "problematic"),
-            ("Active", "active"),
-            ("Bubblewrap", "bwrap"),
-            ("AppArmor", "apparmor"),
-            ("Firewall", "firewall"),
-            ("Reverted", "reverted"),
-        ]
-        for lbl, key in tabs:
-            t_idx = self.filter_tabs.addTab(lbl)
-            self.filter_tabs.setTabData(t_idx, key)
-        self.filter_tabs.currentChanged.connect(self._on_tab_changed)
-        bar.addWidget(self.filter_tabs)
-
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText(tr("Filter history by app, profile, or rule…"))
         self.search_edit.setClearButtonEnabled(True)
@@ -129,8 +110,22 @@ class HistoryPage(QWidget):
         self.revert_prob_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.revert_prob_btn.clicked.connect(self._revert_all_problematic)
         bar.addWidget(self.revert_prob_btn)
-
         root.addLayout(bar)
+
+        self.filter_tabs = make_filter_tabs(
+            [
+                (tr("All History"), "all"),
+                (tr("⚠ Problematic"), "problematic"),
+                (tr("Active"), "active"),
+                (tr("Bubblewrap"), "bwrap"),
+                (tr("AppArmor"), "apparmor"),
+                (tr("Firewall"), "firewall"),
+                (tr("Reverted"), "reverted"),
+            ],
+            self,
+        )
+        self.filter_tabs.currentChanged.connect(self._on_tab_changed)
+        root.addWidget(self.filter_tabs)
 
         # Master-Detail Vertical Split: Timeline Table (Top) + Snapshot/Diff Inspector (Bottom)
         splitter = QSplitter(Qt.Orientation.Vertical, self)
@@ -183,6 +178,7 @@ class HistoryPage(QWidget):
         insp.body_layout.addLayout(act_row)
 
         bottom_tabs = QTabWidget()
+        bottom_tabs.setUsesScrollButtons(False)
         mono = QFont("JetBrains Mono")
         mono.setStyleHint(QFont.StyleHint.Monospace)
         mono.setPointSize(9)
