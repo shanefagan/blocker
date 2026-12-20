@@ -415,8 +415,9 @@ def test_private_paths_avoids_substring_false_positives_and_hides_symlinks(tmp_p
 def test_clearenv_preserves_wayland_only_and_dbus_env(monkeypatch):
     from blocker.backends import bwrap
 
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/4242")
     monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")
-    argv = build_bwrap_argv(_profile(clear_env=True, wayland=True, x11=False), dbus_proxy_socket="/run/user/1/proxy")
+    argv = build_bwrap_argv(_profile(clear_env=True, wayland=True, x11=False), dbus_proxy_socket="/run/user/4242/proxy")
     clear_idx = argv.index("--clearenv")
     # Every WAYLAND_ONLY_ENV and DBUS_SESSION_BUS_ADDRESS setting must come after --clearenv
     seen_after: dict[str, str] = {}
@@ -429,4 +430,4 @@ def test_clearenv_preserves_wayland_only_and_dbus_env(monkeypatch):
             i += 1
     for name, value in bwrap.WAYLAND_ONLY_ENV:
         assert seen_after.get(name) == value
-    assert seen_after.get("DBUS_SESSION_BUS_ADDRESS") == f"unix:path={seen_after['XDG_RUNTIME_DIR']}/bus"
+    assert seen_after.get("DBUS_SESSION_BUS_ADDRESS") == "unix:path=/run/user/4242/bus"

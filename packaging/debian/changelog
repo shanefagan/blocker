@@ -1,3 +1,9 @@
+blocker (0.21.4-1) unstable; urgency=medium
+
+  * Set XDG_RUNTIME_DIR in clearenv test
+
+ -- Shane Fagan <mail@shanefagan.com>  Sun, 20 Dec 2026 00:12:35 +0000
+
 blocker (0.21.3-1) unstable; urgency=medium
 
   * Security and state-tracking fixes

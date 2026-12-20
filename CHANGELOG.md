@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.4] - 2026-12-20
+
+### Fixed
+- `test_clearenv_preserves_wayland_only_and_dbus_env` now sets `XDG_RUNTIME_DIR` explicitly so the test passes in minimal CI containers without a user runtime session. Same code as `0.21.3` otherwise.
+
 ## [0.21.3] - 2026-12-20
 
 ### Fixed
