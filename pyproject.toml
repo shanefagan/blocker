@@ -24,7 +24,7 @@ classifiers = [
 # so Qt platform/theme plugins match the host KDE Plasma session. PyYAML reads policy files
 # (pacman: python-yaml, apt: python3-yaml, dnf: python3-pyyaml); jeepney talks to the portal
 # permission store over D-Bus without Qt (python-jeepney, python3-jeepney).
-dependencies = ["PyYAML>=6", "jeepney>=0.8"]
+dependencies = ["PyYAML>=6", "jeepney>=0.9.0"]
 
 [project.optional-dependencies]
 # The Qt app (`blocker`). Distribution packages split the same files: blocker-core is
