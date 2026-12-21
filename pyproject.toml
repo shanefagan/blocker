@@ -31,7 +31,7 @@ dependencies = ["PyYAML>=6", "jeepney>=0.9.0"]
 # everything but blocker/app.py, blocker/ui and blocker/icons, and needs no Qt.
 gui = ["PySide6>=6.5"]
 # Opt-in AI confinement suggestions over MCP (blocker-mcp). Never needed by the GUI or CLI.
-mcp = ["mcp>=1.2"]
+mcp = ["mcp>=2.3.0"]
 
 [project.gui-scripts]
 blocker = "blocker.app:main"
