@@ -153,8 +153,8 @@ class AppArmorPage(QWidget):
             )
             if group is not None and state.log_group == group:
                 text += " " + tr(
-                    "auditd is set to let {group} read it, but applies that to the files it rotates only from its "
-                    "next start: reboot, or use the button to fix the current files until the next rotation."
+                    "auditd is set to let {group} read it, but the folder is root-only again: the audit package "
+                    "resets it at boot on some systems. The button fixes it now and keeps it readable after reboots."
                 ).format(group=group)
             if group is not None:
                 self._audit_fix = "group"

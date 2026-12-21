@@ -222,6 +222,7 @@ All of it is plain text you can keep in a private Git repository or a synced fol
 | AppArmor overrides and copies | `/etc/apparmor.d/local/*`, `/etc/apparmor.d/blocker.*` |
 | AppArmor modes for `aa-install` | `/etc/apparmor/flags.d/99-blocker.conf` |
 | UFW rules | `/etc/ufw/user.rules`, `/etc/ufw/user6.rules` |
+| Who may read auditd's log (only if you allow it) | `log_group` and sizes in `/etc/audit/auditd.conf`, `/etc/tmpfiles.d/zz-blocker-audit-log.conf` |
 | Change history | `~/.local/share/blocker/history.db` |
 
 `blockerctl export ~/Sync/blocker-rules` writes your rules as files per layer, and

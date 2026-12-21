@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-21
+
+### Fixed
+- **Blocker lost AppArmor's log again after a reboot.** The audit package's tmpfiles rule makes `/var/log/audit` root-only at boot (and whenever `systemd-tmpfiles` runs), undoing the group access Blocker gave it, so Blocker read nothing while saying so only on the AppArmor page. Letting a group read the log now also writes `/etc/tmpfiles.d/zz-blocker-audit-log.conf`, whose line runs after the package's and keeps the folder readable; it goes away when the log is made root-only again, and with a rollback. If the folder was reset, the AppArmor page, `blockerctl status` and `blockerctl digest` say so and the same button fixes it.
+
 ## [0.22.0] - 2026-12-20
 
 ### Added

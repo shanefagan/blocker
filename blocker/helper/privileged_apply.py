@@ -58,6 +58,10 @@ UFW_STATE_FILES = (
 AUDITD_CONF = Path("/etc/audit/auditd.conf")
 AUDIT_DIR = Path("/var/log/audit")
 AUDIT_LOG_GROUPS = ("root", "wheel", "sudo", "adm")
+# The audit package's tmpfiles rule (`z /var/log/audit 700 root root`) makes the folder root-only at
+# every boot and whenever systemd-tmpfiles runs. A `z` line for the same path in a file that sorts
+# after audit.conf runs after it, so this one keeps the folder readable by log_group.
+AUDIT_TMPFILES = Path("/etc/tmpfiles.d/zz-blocker-audit-log.conf")
 _AUDIT_FILE_RE = re.compile(r"^audit\.log(?:\.\d{1,3})?$")
 _LOG_GROUP_RE = re.compile(r"^[ \t]*log_group[ \t]*=.*$", re.MULTILINE)
 AUDIT_MAX_FILE_MB = (8, 1024)  # audit_retention: size of each log file, MB
@@ -242,6 +246,29 @@ def apply_audit_log_group(group: str) -> str:
     return "the current log files follow now; files auditd rotates follow from its next start (your next boot)"
 
 
+def audit_tmpfiles_text(group: str) -> str | None:
+    """Blocker's tmpfiles.d file for the audit log folder (None for root: no file needed)."""
+    if group == "root":
+        return None
+    return (
+        "# Managed by Blocker: keeps auditd's log folder readable by auditd.conf's log_group.\n"
+        "# The audit package's tmpfiles rule makes it root-only (700) at boot and whenever\n"
+        "# systemd-tmpfiles runs; this file sorts after that one, so its line runs last.\n"
+        f"z {AUDIT_DIR} 0750 root {group} - -\n"
+    )
+
+
+def write_audit_tmpfiles(group: str) -> None:
+    """Write (or, for root, remove) Blocker's tmpfiles.d line for the audit log folder."""
+    text = audit_tmpfiles_text(group)
+    if text is None:
+        if AUDIT_TMPFILES.is_symlink() or AUDIT_TMPFILES.exists():
+            AUDIT_TMPFILES.unlink()
+        return
+    AUDIT_TMPFILES.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    _atomic_write_nofollow(AUDIT_TMPFILES, text, 0o644)
+
+
 def _tool(name: str) -> str:
     found = shutil.which(name, path=SAFE_PATH)
     if not found:
@@ -415,6 +442,8 @@ class Transaction:
             self.snapshot_file(FIREWALLD_ZONES_DIR / f"{_firewalld_zone(act['argv'])}.xml")
         elif kind in ("audit_log_group", "audit_retention"):
             self.snapshot_file(AUDITD_CONF)
+            if kind == "audit_log_group":
+                self.snapshot_file(AUDIT_TMPFILES)
         elif kind == "service_cmd":
             self.snapshot_service(act["argv"][2])
         elif kind == "pacman_install":
@@ -648,6 +677,7 @@ def _act_audit_log_group(act: dict) -> tuple[bool, str]:
         return False, f"{AUDITD_CONF} not found; is auditd installed?"
     mode = AUDITD_CONF.stat().st_mode & 0o7777
     _atomic_write_nofollow(AUDITD_CONF, set_log_group_text(AUDITD_CONF.read_text(encoding="utf-8"), group), mode)
+    write_audit_tmpfiles(group)
     note = apply_audit_log_group(group)
     return True, f"auditd log_group = {group}; {note}"
 

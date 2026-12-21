@@ -674,7 +674,12 @@ def _digest() -> int:
     now = time.time()
     since = digest.watched_since(now)
     days = sum(1 for d in digest.days.values() if d)
-    if state.blind:
+    if state.blind and state.log_group != "root":
+        print(
+            f"auditd's log_group is {state.log_group}, but its folder is root-only again (the audit package resets "
+            "it at boot); Blocker can't read it (fix it again on the AppArmor page to keep it readable)"
+        )
+    elif state.blind:
         print("auditd keeps AppArmor's log root-only; Blocker can't read it (see the AppArmor page)")
     elif since is None:
         print("No AppArmor log read yet")

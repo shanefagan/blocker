@@ -171,7 +171,8 @@ def format_status(report: dict[str, Any]) -> str:
         if health.get("apparmor_log") == "unreadable":
             lines.append(
                 "           ⚠ AppArmor's log is in /var/log/audit, readable only by root: Blocker can't tell "
-                "whether a profile is ready to enforce (fix it on the AppArmor page)"
+                "whether a profile is ready to enforce (fix it on the AppArmor page; if you did, the audit "
+                "package made the folder root-only again at boot, and fixing it again keeps it readable)"
             )
 
     risk = report.get("risk")

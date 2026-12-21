@@ -23,6 +23,8 @@ from blocker.models import PrivilegedAction
 
 AUDIT_DIR = Path("/var/log/audit")
 AUDITD_CONF = Path("/etc/audit/auditd.conf")
+# Keeps the log folder readable by log_group after the audit package's tmpfiles rule resets it
+AUDIT_TMPFILES = Path("/etc/tmpfiles.d/zz-blocker-audit-log.conf")
 # audit 4 keeps its pid file in /run/audit/, older releases in /run/
 AUDITD_PIDS = (Path("/run/audit/auditd.pid"), Path("/run/auditd.pid"))
 ADMIN_GROUPS = ("wheel", "sudo", "adm")  # the groups the root helper may give read access
@@ -109,6 +111,11 @@ def log_group_action(group: str, previous: str = "root") -> PrivilegedAction:
         raise ValueError(f"not a group Blocker gives the audit log to: {group!r}")
     if group == "root":
         desc = "Make auditd's log readable by root only again (log_group = root)"
+    elif previous == group:
+        desc = (
+            f"Let the {group} group read auditd's log again, and keep its folder readable after reboots "
+            "(the audit package makes it root-only at boot)"
+        )
     else:
         desc = f"Let the {group} group read auditd's log, where AppArmor reports (log_group = {group})"
     return PrivilegedAction(
@@ -144,8 +151,13 @@ def retention_shell_lines(size_mb: str, count: str) -> list[str]:
 def audit_shell_lines(group: str) -> list[str]:
     """What the helper does for an audit_log_group action, as shell commands for review."""
     dmode, fmode = ("0700", "0600") if group == "root" else ("0750", "0640")
+    if group == "root":
+        tmpfiles = f"rm -f {AUDIT_TMPFILES}"
+    else:
+        tmpfiles = f"echo 'z {AUDIT_DIR} 0750 root {group} - -' > {AUDIT_TMPFILES}  # keeps it after reboots"
     return [
         f"sed -i -E 's/^[[:space:]]*log_group[[:space:]]*=.*/log_group = {group}/' {AUDITD_CONF}",
+        tmpfiles,
         f"chgrp {group} {AUDIT_DIR} {AUDIT_DIR}/audit.log*",
         f"chmod {dmode} {AUDIT_DIR}; chmod {fmode} {AUDIT_DIR}/audit.log*",
         "# auditd applies log_group to the files it rotates from its next start (your next boot)",

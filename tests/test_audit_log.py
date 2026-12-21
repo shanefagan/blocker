@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,6 +107,7 @@ def fake_audit(tmp_path, monkeypatch):
         (logs / name).write_text("")
     monkeypatch.setattr(pa, "AUDITD_CONF", conf)
     monkeypatch.setattr(pa, "AUDIT_DIR", logs)
+    monkeypatch.setattr(pa, "AUDIT_TMPFILES", tmp_path / "etc" / "tmpfiles.d" / "zz-blocker-audit-log.conf")
     monkeypatch.setattr(pa, "STATE_DIR", tmp_path / "var" / "lib" / "blocker")
     monkeypatch.setattr(pa, "journal_log", lambda *a, **k: None)
     monkeypatch.setattr(pa, "compile_check", lambda actions: None)
@@ -128,6 +130,40 @@ def test_helper_applies_and_rolls_back_log_group(fake_audit):
     done = pa.rollback_transaction(out["txid"], "1000", tx_root=pa.STATE_DIR / "transactions")
     assert done["ok"], done
     assert perms  # permissions follow the restored log_group
+
+
+def test_helper_keeps_the_folder_readable_after_reboots(fake_audit, monkeypatch):
+    """The audit package's tmpfiles rule makes /var/log/audit root-only at every boot; Blocker's own
+    rule sorts after it (its `z` line runs last) and goes away again with the change."""
+    conf, _perms = fake_audit
+    monkeypatch.setattr(pa.grp, "getgrnam", lambda name: SimpleNamespace(gr_name=name, gr_gid=998))
+    tx_root = pa.STATE_DIR / "transactions"
+    assert pa.AUDIT_TMPFILES.name > "audit.conf"
+
+    act = {"kind": "audit_log_group", "description": "let wheel read", "argv": ["wheel"], "target_path": str(conf)}
+    out = pa.apply_plan([act], uid="1000", tx_root=tx_root)
+    assert out["ok"], out
+    text = pa.AUDIT_TMPFILES.read_text()
+    assert f"z {pa.AUDIT_DIR} 0750 root wheel - -" in text.splitlines()
+    assert pa.AUDIT_TMPFILES.stat().st_mode & 0o777 == 0o644
+
+    done = pa.rollback_transaction(out["txid"], "1000", tx_root=tx_root)
+    assert done["ok"], done
+    assert not pa.AUDIT_TMPFILES.exists()
+
+    pa.apply_plan([act], uid="1000", tx_root=tx_root)
+    back = {**act, "argv": ["root"]}
+    assert pa.apply_plan([back], uid="1000", tx_root=tx_root)["ok"]
+    assert not pa.AUDIT_TMPFILES.exists()
+    assert pa.audit_tmpfiles_text("root") is None
+
+
+def test_action_says_when_the_folder_was_reset(audit_dir):
+    again = audit_log.log_group_action("wheel", previous="wheel")
+    assert "again" in again.description and "after reboots" in again.description
+    first = audit_log.log_group_action("wheel", previous="root")
+    assert "again" not in first.description
+    assert any("zz-blocker-audit-log.conf" in line for line in audit_log.audit_shell_lines("wheel"))
 
 
 def test_auditd_is_found_by_pid_file_or_process(tmp_path):
