@@ -20,6 +20,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15  # a stuck mirror must not hold a release for hours
     container: debian:trixie
     steps:
       - name: Install system PySide6, bubblewrap, just, git and curl
@@ -49,6 +50,7 @@ jobs:
   confined:
     # On the runner itself, not in a container: AppArmor has to be the host kernel's
     runs-on: ubuntu-24.04
+    timeout-minutes: 15  # a stuck mirror must not hold a release for hours
     steps:
       - name: Install just, AppArmor's tools and the core's dependencies
         run: |
@@ -60,6 +62,7 @@ jobs:
 
   deb:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15  # a stuck mirror must not hold a release for hours
     container: debian:trixie
     steps:
       - name: Install packaging tools
@@ -87,6 +90,7 @@ jobs:
 
   rpm:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15  # a stuck mirror must not hold a release for hours
     container: fedora:latest
     env:
       LC_ALL: C.UTF-8
@@ -113,6 +117,7 @@ jobs:
 
   arch:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15  # a stuck mirror must not hold a release for hours
     container: archlinux:latest
     steps:
       - name: Install build tools and a user for makepkg
