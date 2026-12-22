@@ -124,6 +124,8 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   (`inbound:`), and the plan opens them.
 - Rates every app low, medium or high risk, with the reasons: root or extra privileges, ports
   other machines can reach, network use, X11, sensitive portal permissions, and what confines it.
+  Mark your home network as trusted and ports only it can reach count much less; trust follows
+  the network's router, so a laptop elsewhere isn't trusted on a look-alike network.
 
 ### Privileges and portals
 - Sorts apps into root, elevated (file capabilities, setgid, Polkit helpers) and user level,
@@ -198,6 +200,7 @@ blockerctl unused [DAYS|never] [--all] [--json]  # idle distro, Flatpak & AppIma
 blockerctl permissions APP_ID [--json]      # what an app can reach and which layer enforces each limit
 blockerctl risk [APP_ID] [--json]           # apps rated low/medium/high with reasons; one app with its ports
 blockerctl digest                           # read what's new in AppArmor's log into Blocker's summary
+blockerctl networks [--trust CIDR|current] [--untrust CIDR]  # the networks here, and which you trust
 blockerctl coverage [--json]                # sandboxed apps running outside their sandbox (exit 3)
 blockerctl cat-policy APP_ID                # an app's merged policy, with the file and line of each value
 blockerctl check-policy                     # validate every policy file and preset

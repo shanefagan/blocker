@@ -68,6 +68,7 @@ CLI_COMMANDS = frozenset(
         "import-rules",
         "import",
         "digest",
+        "networks",
     }
 )
 
@@ -208,6 +209,14 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_imp.add_argument("--signer", default="blocker", help="signer identity for --allowed-signers (default: blocker)")
 
     _cmd("digest", "read what's new in AppArmor's log into Blocker's summary")
+
+    sp_net = _cmd("networks", "list the networks this machine is on and which you trust")
+    sp_net.add_argument(
+        "--trust", metavar="CIDR", help="trust a network: a range like 192.168.1.0/24, or 'current' for every one here"
+    )
+    sp_net.add_argument("--untrust", metavar="CIDR", help="stop trusting a network")
+    sp_net.add_argument("--name", default="", help="a name for the network you trust, such as Home")
+    sp_net.add_argument("--json", action="store_true", help="print output as JSON")
     _cmd(
         "check-install",
         "check every module imports (and, with the app installed, its window builds offscreen)",
@@ -802,6 +811,69 @@ def _unused(days_arg: str, *, as_json: bool, show_all: bool = False) -> int:
     return 0
 
 
+def _networks(trust: str | None, untrust: str | None, *, name: str, as_json: bool) -> int:
+    """The networks this machine is on, which you trust, and changes to that (no root needed)."""
+    from dataclasses import asdict
+
+    from blocker.backends import networks as nw
+
+    view = nw.load_network_view()
+    try:
+        if trust:
+            targets = [c.cidr for c in nw.current_networks(view)] if trust == "current" else [trust]
+            if not targets:
+                sys.stderr.write("This machine isn't on a network with a router right now\n")
+                return 1
+            for cidr in targets:
+                entry = nw.trust(cidr, view, name)
+                router = f" behind router {entry.gateway_mac}" if entry.gateway_mac else " behind any router"
+                print(f"Trusted {entry.label}{router}")
+        if untrust:
+            print(f"No longer trusted: {untrust}" if nw.untrust(untrust) else f"{untrust} wasn't trusted")
+    except ValueError as exc:
+        sys.stderr.write(f"Not a network range: {exc}\n")
+        return 1
+    if trust or untrust:
+        view = nw.load_network_view()
+    rows = []
+    for iface in view.interfaces:
+        home = view.trusted_for(iface)
+        rows.append(
+            {
+                "interface": iface.name,
+                "addresses": list(iface.addresses),
+                "gateway": iface.gateway,
+                "gateway_mac": iface.gateway_mac,
+                "trusted": home.label if home else None,
+                "only_trusted": None
+                if iface.local_bridge
+                else bool(view.only_trusted_reach(iface.addresses[0].split("/")[0]))
+                if iface.addresses
+                else None,
+            }
+        )
+    if as_json:
+        print(json.dumps({"interfaces": rows, "trusted": [asdict(t) for t in view.trusted]}, indent=2))
+        return 0
+    if trust or untrust:
+        print()
+    for r in rows:
+        where = (
+            "bridge to this machine's containers or VMs"
+            if r["only_trusted"] is None
+            else (f"trusted: {r['trusted']}" if r["trusted"] else "not trusted")
+        )
+        router = f" via {r['gateway']} ({r['gateway_mac'] or 'router address unknown'})" if r["gateway"] else ""
+        print(f"{r['interface']:<10} {', '.join(r['addresses']) or '-'}{router}\n           {where}")
+    here = {t for i in view.interfaces if (t := view.trusted_for(i)) is not None}
+    away = [t for t in view.trusted if t not in here]
+    for t in away:
+        print(f"Trusted, not connected now: {t.label}" + (f" behind router {t.gateway_mac}" if t.gateway_mac else ""))
+    if not view.trusted:
+        print("\nNo trusted networks. Trust the one you're on: blockerctl networks --trust current")
+    return 0
+
+
 def run(ns: argparse.Namespace) -> int:
     action = getattr(ns, "action", None)
     if ns.version or action == "version":
@@ -837,6 +909,8 @@ def run(ns: argparse.Namespace) -> int:
         return _unused(ns.days, as_json=ns.json, show_all=getattr(ns, "all", False))
     if action == "digest":
         return _digest()
+    if action == "networks":
+        return _networks(ns.trust, ns.untrust, name=ns.name, as_json=ns.json)
     if action == "plan":
         return _plan(as_json=ns.json, diff=ns.diff, out=ns.out)
     if action == "apply":

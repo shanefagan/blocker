@@ -1424,9 +1424,12 @@ class ApplicationsPage(QWidget):
             self._risks[app.app_id] = hit
         return hit
 
-    def set_firewall(self, backend: str, firewalld_state=None) -> None:
-        """Which firewall runs, for each app's incoming-connection verdicts (applied on the next set_data)."""
-        self._firewall = FirewallView(backend=backend, ufw=self._ufw_state, firewalld=firewalld_state)
+    def set_firewall(self, backend: str, firewalld_state=None, networks=None) -> None:
+        """Which firewall runs and which networks you trust, for each app's incoming-connection verdicts
+        (applied on the next set_data)."""
+        self._firewall = FirewallView(
+            backend=backend, ufw=self._ufw_state, firewalld=firewalld_state, networks=networks
+        )
 
     def _protection(self, app: DesktopApp):
         from blocker.permissions import launch_mode, protection

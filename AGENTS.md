@@ -31,7 +31,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `mac.py` — Which MAC layers are usable (`detect_mac_support()`).
   - `polkit.py` — `ChangeQueue`, diff formatting, shell export, `pkexec` runner. `privileged_client.py` — the only client of the root helper.
   - `history_db.py` — SQLite ledger, inverse actions, incident detection, rollback.
-  - `firewall.py` (backend detection), `ufw.py`, `firewalld.py` (D-Bus reads, typed `firewall-cmd` changes). `inbound.py` — ports each app listens on, their usual services and the firewall's verdict. `risk.py` — the low/medium/high rating.
+  - `firewall.py` (backend detection), `ufw.py`, `firewalld.py` (D-Bus reads, typed `firewall-cmd` changes). `inbound.py` — ports each app listens on, their usual services and the firewall's verdict. `networks.py` — the networks this machine is on (`ip -j`) and the ones you trust (settings, tied to the router's hardware address). `risk.py` — the low/medium/high rating.
   - `audit_log.py` — Where AppArmor logs (journal or auditd's `/var/log/audit`), whether it's readable, auditd's settings and the typed `log_group` / `audit_retention` changes. `log_digest.py` — Blocker's incremental per-day summary of that log (inode + offset, journal cursor, watched spans, losses) and the optional background units in `packaging/systemd/`.
   - `net_intel.py`, `display_intel.py`, `flow_graph.py` — Network exposure, Wayland vs XWayland, the flow map.
   - `priv_intel.py`, `portal_intel.py`, `autostart_intel.py` — Privilege tiers, portal permission store (jeepney), login autostart.

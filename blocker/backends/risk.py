@@ -118,14 +118,22 @@ def assess(app: DesktopApp, protection_label: str, inbound: InboundReport | None
 
 def _inbound_reasons(inbound: InboundReport) -> list[Reason]:
     services = inbound.services
-    if services:
-        out = [Reason(3, N_("other machines can connect to it ({ports})"), (("ports", _ports(services)),))]
-        odd = next((p for p in services if p.expected is False and p.service is not None), None)
-        if odd is not None:
-            params = (("port", _ports([odd])), ("service", odd.service.name))
-            out.append(Reason(1, N_("listens on {port}, usually {service}"), params))
+    exposed = [p for p in services if p.exposed]
+    if exposed:
+        out = [Reason(3, N_("other machines can connect to it ({ports})"), (("ports", _ports(exposed)),))]
+    elif services:
+        # only a network you trust (your home or office, one that doesn't move) can reach these
+        params = (("network", services[0].trusted), ("ports", _ports(services)))
+        out = [Reason(1, N_("machines on your trusted network {network} can connect to it ({ports})"), params)]
+    else:
+        out = []
+    odd = next((p for p in services if p.expected is False and p.service is not None), None)
+    if odd is not None:
+        params = (("port", _ports([odd])), ("service", odd.service.name))
+        out.append(Reason(1, N_("listens on {port}, usually {service}"), params))
+    if out:
         return out
-    if inbound.reachable:
+    if any(p.exposed for p in inbound.reachable):
         names = ", ".join(sorted({p.service.name for p in inbound.reachable if p.service}))
         return [Reason(1, N_("listens for local network discovery ({services})"), (("services", names),))]
     return []

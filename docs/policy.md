@@ -192,13 +192,22 @@ and what holds it back:
 | --- | --- |
 | Runs as root / has extra privileges (file capabilities, setgid, a Polkit helper) | 4 / 2 |
 | Other machines can connect to it (a port the firewall lets in, discovery aside) | 3 |
+| Only machines on a trusted network can connect to it | 1 |
 | One of those ports is usually another service's | 1 |
-| Listens only for local network discovery (mDNS, SSDP, LLMNR) | 1 |
+| Listens for local network discovery (mDNS, SSDP, LLMNR) beyond your trusted networks | 1 |
 | Uses the network | 1 |
 | Nothing confines it / a copy runs outside its sandbox | 2 / 3 |
 | AppArmor only logs, or the sandbox is used only on demand | 1 |
 | Sandboxed on every launch and confined by an enforced AppArmor profile | −1 |
 | Uses X11 (other apps' input is readable there), has saved sensitive portal permissions, starts with your session | 1 each |
+
+A trusted network is your home or office network, one that doesn't move. Mark it on the firewall
+page or with `blockerctl networks --trust current`. A port counts as reaching only a trusted network
+when the firewall rule that lets it in is limited to that network's range, or when every network
+this machine is on is trusted: bridges to this machine's containers and VMs don't count against
+that, but a VPN, a public address or a global IPv6 address you haven't trusted does. Trust is tied
+to the network's router (its hardware address), so a laptop on someone else's 192.168.1.0/24 isn't
+trusted there.
 
 0–2 is low, 3–5 medium, 6 or more high. Facts every app shares (your user's groups, the firewall's
 default policy) are part of the machine's posture, not any one app's rating. The rating is a guide

@@ -53,6 +53,7 @@ from blocker.backends.net_intel import (
     load_observed_history,
     scan_live_sockets_by_exe,
 )
+from blocker.backends.networks import NetworkView, load_network_view
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.risk import app_risk
 from blocker.backends.system_posture import SystemPostureReport, collect_system_posture
@@ -93,6 +94,7 @@ class _SystemStateSnapshot:
     aa_d_in_repo: bool
     firewall_backend: str
     firewalld_state: FirewalldState | None = None
+    networks: NetworkView | None = None
     log_info: LogInfo | None = None
     plan: Plan | None = None  # None: the plan could not be worked out
     unused_report: UnusedReport = field(default_factory=UnusedReport)
@@ -157,7 +159,8 @@ class _StateRefreshWorker(QThread):
         firewall_backend = detect_firewall_backend()
         firewalld_state = load_firewalld_state() if firewall_backend == "firewalld" else None
         log_info = _log_info() if mac.apparmor else None
-        view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state)
+        networks = load_network_view()
+        view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state, networks=networks)
         profiles_by_file = {p.filename: p for p in profiles}
         try:
             plan = build_plan(apps, profiles_by_file, bwrap_ok=bwrap_ok, firewall=view)
@@ -190,6 +193,7 @@ class _StateRefreshWorker(QThread):
                 aa_d_in_repo=aa_d_in_repo,
                 firewall_backend=firewall_backend,
                 firewalld_state=firewalld_state,
+                networks=networks,
                 log_info=log_info,
                 plan=plan,
                 unused_report=unused_report,
@@ -428,6 +432,7 @@ class MainWindow(QMainWindow):
         self.radar_page = NetworkRadarPage(parent=self.stack)
         self.apparmor_page = AppArmorPage(queue=self.queue, parent=self.stack)
         self.ufw_page = UfwPage(queue=self.queue, parent=self.stack)
+        self.ufw_page.networksChanged.connect(self.reload_system_state)
         self.history_page = HistoryPage(db=self.db, queue=self.queue, parent=self.stack)
         self.posture_page = SystemPosturePage(parent=self.stack)
         self.unused_page = UnusedAppsPage(parent=self.stack)
@@ -706,7 +711,7 @@ class MainWindow(QMainWindow):
                 self._history_nav_btn.setText(tr("  History && Rollback"))
             self._fit_rail()
 
-        self.app_page.set_firewall(snap.firewall_backend, snap.firewalld_state)
+        self.app_page.set_firewall(snap.firewall_backend, snap.firewalld_state, snap.networks)
         self.app_page.set_data(
             apps,
             profiles,
@@ -726,6 +731,8 @@ class MainWindow(QMainWindow):
         )
         self.ufw_page.set_ufw_state(ufw_state)
         self.ufw_page.set_firewall_backend(snap.firewall_backend)
+        if snap.networks is not None:
+            self.ufw_page.set_networks(snap.networks)
         if snap.firewalld_state is not None:
             self.ufw_page.set_firewalld_state(snap.firewalld_state)
         self.posture_page.set_report(snap.posture)

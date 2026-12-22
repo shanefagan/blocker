@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-22
+
+### Added
+- **Trusted networks.** Mark your home or office network as trusted, on the firewall page or with `blockerctl networks --trust current`, and a port only it can reach counts 1 point in an app's risk instead of 3; the reason says "machines on your trusted network … can connect to it", and the app's incoming-connections list says which network. A port counts as home-only when the firewall rule letting it in is limited to the trusted range, or when every network the machine is on is trusted: bridges to local containers and VMs don't count against that, a VPN, a public address or an untrusted global IPv6 address does. Trust is tied to the network's router (its hardware address), so a laptop on someone else's 192.168.1.0/24 isn't trusted there. Kept in Blocker's settings; no root needed. `blockerctl networks` lists the networks here and which are trusted.
+
 ## [0.23.1] - 2026-12-22
 
 ### Fixed

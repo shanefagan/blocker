@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.23.1"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.24.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -159,6 +159,13 @@ and user
 .RI ( ~/.config/blocker )
 layers, and resolve each app policy once to catch missing presets and preset loops.
 Exits 1 on errors, 3 when only warnings were found, 0 otherwise.
+.TP
+.B networks \fR[\fB\-\-trust\fR \fICIDR\fR|\fBcurrent\fR] [\fB\-\-untrust\fR \fICIDR\fR] [\fB\-\-name\fR \fINAME\fR] [\fB\-\-json\fR]
+List the networks this machine is on and which you trust. A trusted network is your home or office
+network, one that doesn't move: an app's port that only it can reach counts much less in the app's
+risk. Trust is tied to the network's router (its hardware address) when the machine is on it, so
+another network with the same addresses isn't trusted. \fB\-\-trust current\fR trusts every network
+this machine reaches its router through now. Kept in Blocker's settings; no root needed.
 .TP
 .B check\-install
 Verify that every module of blocker-core imports, and, when the

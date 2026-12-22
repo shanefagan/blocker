@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from blocker.backends import networks as nw
 from blocker.backends.polkit import ChangeQueue
 from blocker.backends.ufw import build_ufw_add_argv, build_ufw_delete_argv
 from blocker.i18n import tr
@@ -127,6 +130,8 @@ class AddUfwRuleDialog(QDialog):
 class UfwPage(QWidget):
     """Host UFW firewall workbench reading /etc/ufw/*.rules and /etc/ufw/applications.d/."""
 
+    networksChanged = Signal()  # a network was trusted or untrusted: risk ratings change
+
     def __init__(self, queue: ChangeQueue, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.queue = queue
@@ -142,6 +147,19 @@ class UfwPage(QWidget):
         self.backend_banner = BannerBox("", "amber", self)
         self.backend_banner.setVisible(False)
         root.addWidget(self.backend_banner)
+
+        self.trust_panel = PanelBox(
+            tr("Trusted Networks"),
+            tr(
+                "Your home or office network, one that doesn't move. A port only a trusted network can reach "
+                "counts much less in an app's risk; trust follows the network's router, so another network "
+                "with the same addresses isn't trusted."
+            ),
+        )
+        self.trust_rows = QVBoxLayout()
+        self.trust_rows.setSpacing(4)
+        self.trust_panel.body_layout.addLayout(self.trust_rows)
+        root.addWidget(self.trust_panel)
 
         self._stack = QStackedWidget(self)
         root.addWidget(self._stack, stretch=1)
@@ -275,6 +293,42 @@ class UfwPage(QWidget):
         pt_l.addWidget(self.presets_table, stretch=1)
 
         tabs.addTab(presets_tab, tr("Application Port Presets (/etc/ufw/applications.d)"))
+
+    def set_networks(self, view: nw.NetworkView) -> None:
+        """One row per network this machine is on (and each trusted one it isn't on now)."""
+        while self.trust_rows.count():
+            item = self.trust_rows.takeAt(0)
+            if (w := item.widget()) is not None:
+                w.deleteLater()
+        current = nw.current_networks(view)
+        here = {str(c.network) for c in current}
+        trusted = {str(t.network): t for t in view.trusted}
+        for entry in current:
+            home = view.trusted_for_cidr(entry.cidr)
+            on = home is not None
+            via = [i.name for i in view.interfaces if any(str(n) == entry.cidr for n in i.networks)]
+            text = tr("{network} on {interfaces}, router {mac}").format(
+                network=(home or entry).label, interfaces=", ".join(via), mac=entry.gateway_mac or tr("unknown")
+            )
+            self._add_trust_row(text, entry.cidr, on)
+        for cidr, t in trusted.items():
+            if cidr not in here:
+                self._add_trust_row(tr("{network} (not connected now)").format(network=t.label), cidr, True)
+        if not current and not trusted:
+            self.trust_rows.addWidget(QLabel(tr("This machine isn't on a network with a router right now.")))
+
+    def _add_trust_row(self, text: str, cidr: str, on: bool) -> None:
+        box = QCheckBox(text)
+        box.setChecked(on)
+        box.toggled.connect(lambda checked, c=cidr: self._set_trusted(c, checked))
+        self.trust_rows.addWidget(box)
+
+    def _set_trusted(self, cidr: str, on: bool) -> None:
+        if on:
+            nw.trust(cidr, nw.load_network_view())
+        else:
+            nw.untrust(cidr)
+        self.networksChanged.emit()
 
     def set_apparmor_available(self, on: bool) -> None:
         self._aa_available = on

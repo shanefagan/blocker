@@ -73,6 +73,11 @@ def _no_host_audit_log(tmp_path, monkeypatch):
     monkeypatch.setattr(audit_log, "auditd_running", lambda: False)
     monkeypatch.setattr(audit_log, "AUDITD_CONF", tmp_path / "auditd.conf")
     audit_log._cache.clear()
+    # nor the host's network interfaces (trusted networks), unless a test supplies some
+    from blocker.backends import networks
+
+    monkeypatch.setattr(networks, "_ip_json", lambda *args: [])
+    networks._cache.clear()
     # suggested-rule shaping reads the host's tunables and abstractions: tests get an empty apparmor.d
     monkeypatch.setattr(rule_shapes, "APPARMOR_ROOT", tmp_path / "etc-apparmor.d")
     rule_shapes._defined_variables.cache_clear()
