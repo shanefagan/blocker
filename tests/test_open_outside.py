@@ -46,7 +46,7 @@ def test_files_in_the_sandboxes_own_tmp_are_copied(monkeypatch, tmp_path):
         source.unlink()
     assert copy.is_relative_to(tmp_path / ".cache") and copy.name == source.name
     assert copy.read_text() == "unpacked" and copy.stat().st_mode & 0o222 == 0
-    assert open_outside._share(tmp_path / "x") == tmp_path / "x"
+    assert open_outside._share(Path("/srv/x")) == Path("/srv/x")
 
 
 def test_browsers_in_the_sandbox_hand_over(monkeypatch, tmp_path):
