@@ -674,12 +674,24 @@ def _status(*, as_json: bool) -> int:
     return exit_code(report)
 
 
+def _record_confined_use() -> None:
+    """Note which profiles the kernel applies to running apps now: the Enforce check wants use on
+    several days, and on a machine without the app only this (hourly) command sees it."""
+    from blocker.backends.apparmor import load_all_profiles, scan_running_processes
+    from blocker.backends.enforce_advisor import update_observed_profile_runs
+    from blocker.backends.mac import detect_mac_support
+
+    if detect_mac_support().apparmor:
+        update_observed_profile_runs(scan_running_processes(), load_all_profiles())
+
+
 def _digest() -> int:
     """Update Blocker's summary of AppArmor's log and say what it covers."""
     from blocker.backends import audit_log, log_digest
 
     state = audit_log.audit_log_state()
     digest = log_digest.update(force=True)
+    _record_confined_use()
     now = time.time()
     since = digest.watched_since(now)
     days = sum(1 for d in digest.days.values() if d)

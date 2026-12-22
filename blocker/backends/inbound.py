@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from blocker.backends.firewalld import FirewalldState
     from blocker.backends.networks import NetworkView
-    from blocker.models import DesktopApp, UfwState
+    from blocker.models import DesktopApp, UfwRule, UfwState
 
 EPHEMERAL_START = 32768  # Linux's default ip_local_port_range starts here
 
@@ -160,33 +160,91 @@ def _ports_in(spec: str, proto: str) -> list[tuple[int, int]]:
     return out
 
 
-def _ufw_verdict(view: FirewallView, port: int, proto: str) -> tuple[str, str, str]:
+ANYWHERE = ("0.0.0.0/0", "::/0", "any")
+
+
+@dataclass(frozen=True)
+class Opening:
+    """One way in: a firewall rule (or default) that lets other machines reach a port."""
+
+    rule: str
+    source: str = ""  # limited to this source range ("": anywhere)
+    interface: str = ""  # only through this interface ("": any)
+
+
+def _rule_covers(rule: UfwRule, port: int, proto: str, presets: dict[str, str]) -> bool:
+    if rule.app_name:
+        ranges = _ports_in(presets.get(rule.app_name, ""), proto)
+    elif rule.protocol not in ("any", proto):
+        return False
+    elif rule.dst_port in ("any", ""):
+        return True
+    else:
+        ranges = _ports_in(rule.dst_port, proto)
+    return any(lo <= port <= hi for lo, hi in ranges)
+
+
+def _dst_applies(rule: UfwRule, address: str) -> bool:
+    """False when the rule is for another local address than the one the socket is bound to."""
+    if rule.dst_addr in ANYWHERE:
+        return True
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0].strip("[]"))
+        return ip.is_unspecified or ip.is_multicast or ip in ipaddress.ip_network(rule.dst_addr, strict=False)
+    except (ValueError, TypeError):
+        return True
+
+
+def _ufw_openings(view: FirewallView, port: int, proto: str, address: str, *, ipv6: bool) -> tuple[list[Opening], str]:
+    """Every rule of one IP family that lets someone in, and what decides for everyone else. UFW uses
+    the first rule that matches a connection, so a rule limited to a source, an address or an
+    interface leaves the later ones in force for the rest."""
     ufw = view.ufw
-    if ufw is None or not (ufw.service_active and ufw.enabled_in_conf):
-        return "open", "UFW is off", ""
+    assert ufw is not None  # noqa: S101  # nosec B101 - callers checked
     presets = {p.name: p.ports for p in ufw.app_presets}
+    openings: list[Opening] = []
     for rule in ufw.rules:
-        if rule.direction != "in" or rule.ipv6:
+        if rule.direction != "in" or rule.ipv6 != ipv6 or not _rule_covers(rule, port, proto, presets):
             continue
-        if rule.protocol not in ("any", proto) and not rule.app_name:
+        if not _dst_applies(rule, address):
             continue
-        if rule.app_name:
-            ranges = _ports_in(presets.get(rule.app_name, ""), proto)
-        elif rule.dst_port in ("any", ""):
-            ranges = [(1, 65535)]
-        else:
-            ranges = _ports_in(rule.dst_port, proto)
-        if not any(lo <= port <= hi for lo, hi in ranges):
-            continue
-        source = "" if rule.src_addr in ("0.0.0.0/0", "::/0", "any") else rule.src_addr
+        nets = view.networks
+        if rule.interface and nets is not None and nets.interfaces and not nets.outside(rule.interface):
+            continue  # a bridge to this machine's containers or VMs, or an interface that is down
+        source = "" if rule.src_addr in ANYWHERE else rule.src_addr
         text = f"ufw {rule.action} {rule.human_to}{f' from {source}' if source else ''}".strip()
-        if rule.action in ("allow", "limit"):
-            return "allowed", text, source
-        return "blocked", text, source
+        allows = rule.action in ("allow", "limit")
+        if allows:
+            openings.append(Opening(text, source, rule.interface))
+        if not source and not rule.interface and rule.dst_addr in ANYWHERE:
+            return openings, "" if allows else text
     default = ufw.default_input.upper()
     if default == "ACCEPT":
-        return "open", "UFW's default for incoming traffic is allow", ""
-    return "blocked", f"UFW's default for incoming traffic ({default.lower()})", ""
+        return [*openings, Opening("UFW's default for incoming traffic is allow")], ""
+    return openings, f"UFW's default for incoming traffic ({default.lower()})"
+
+
+def _ufw_verdict(view: FirewallView, port: int, proto: str, address: str) -> tuple[str, str, list[Opening]]:
+    ufw = view.ufw
+    if ufw is None or not (ufw.service_active and ufw.enabled_in_conf):
+        return "open", "UFW is off", [Opening("UFW is off")]
+    openings, closed_by = _ufw_openings(view, port, proto, address, ipv6=False)
+    if _listens_on_ipv6(view, address) and ufw.ipv6_enabled:
+        v6, _ = _ufw_openings(view, port, proto, address, ipv6=True)
+        openings += [Opening(f"{o.rule} (IPv6)", o.source, o.interface) for o in v6]
+    if not openings:
+        return "blocked", closed_by, []
+    if openings[0].rule.startswith("UFW's default"):
+        return "open", openings[0].rule, openings
+    return "allowed", openings[0].rule, openings
+
+
+def _listens_on_ipv6(view: FirewallView, address: str) -> bool:
+    """The socket takes IPv6 connections and this machine has an IPv6 address to take them on."""
+    if ":" not in address and address != "*":
+        return False
+    nets = view.networks
+    return nets is None or not nets.interfaces or any(":" in a for i in nets.interfaces for a in i.addresses)
 
 
 def _firewalld_verdict(view: FirewallView, port: int, proto: str) -> tuple[str, str]:
@@ -213,21 +271,41 @@ def _firewalld_verdict(view: FirewallView, port: int, proto: str) -> tuple[str, 
     return "blocked", f"not allowed in zone {fw.default_zone}{note}"
 
 
-def firewall_decision(view: FirewallView, port: int, proto: str) -> tuple[str, str, str]:
-    """(verdict, the rule or setting that decides, the source range it's limited to or "")."""
+def firewall_decision(
+    view: FirewallView,
+    port: int,
+    proto: str,
+    address: str = "0.0.0.0",  # noqa: S104  # nosec B104 - a label
+) -> tuple[str, str, list[Opening]]:
+    """(verdict, the rule or setting that decides, every way in) for incoming traffic."""
     if view.backend == "firewalld":
-        return (*_firewalld_verdict(view, port, proto), "")
+        verdict, rule = _firewalld_verdict(view, port, proto)
+        return verdict, rule, [Opening(rule)] if verdict != "blocked" else []
     if view.backend == "ufw":
-        return _ufw_verdict(view, port, proto)
+        return _ufw_verdict(view, port, proto, address)
     if view.backend == "nftables":
-        return "unknown", "nftables rules are not read by Blocker", ""
-    return "open", "no firewall is running", ""
+        rule = "nftables rules are not read by Blocker"
+        return "unknown", rule, [Opening(rule)]
+    return "open", "no firewall is running", [Opening("no firewall is running")]
 
 
 def firewall_verdict(view: FirewallView, port: int, proto: str) -> tuple[str, str]:
     """('allowed' | 'blocked' | 'open' | 'unknown', the rule or setting that decides) for incoming traffic."""
-    verdict, rule, _source = firewall_decision(view, port, proto)
+    verdict, rule, _openings = firewall_decision(view, port, proto)
     return verdict, rule
+
+
+def _trusted_reach(nets: NetworkView, address: str, openings: list[Opening]) -> tuple[str, str]:
+    """(the trusted network every way in is limited to, "") or ("", the rule that lets others in)."""
+    label = ""
+    for o in openings:
+        home = nets.trusted_source(o.source) or nets.only_trusted_reach(address)
+        if home is None and o.interface:
+            home = nets.trusted_interface(o.interface)
+        if home is None:
+            return "", o.rule
+        label = home.label
+    return label, ""
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +341,8 @@ class InboundPort:
     @property
     def where(self) -> str:
         if self.trusted and self.scope != "local":
-            return f"your trusted network {self.trusted}"
+            at = f"{self.address}, " if self.scope == "address" else ""
+            return f"{at}your trusted network {self.trusted}"
         return {"local": "this machine only", "network": "every network"}.get(self.scope, self.address)
 
     def as_dict(self) -> dict:
@@ -341,23 +420,24 @@ def inbound_report(app: DesktopApp, view: FirewallView) -> InboundReport:
     entries = policy_inbound(app)
     seen: set[tuple[str, int, str]] = set()
     ports: list[InboundPort] = []
-    for proto, address, port in app.net_report.listeners:
+    # an IPv6 "every address" socket takes IPv4 too, so it stands for its IPv4 twin, not the reverse
+    for proto, address, port in sorted(app.net_report.listeners, key=lambda x: ":" not in x[1]):
         info = port_info(port, proto)
         if proto == "udp" and port >= EPHEMERAL_START and info is None:
             continue  # an unconnected client socket (DNS, QUIC), not a service
         scope = _scope(address)
-        if (proto, port, scope) in seen:
+        where = address if scope == "address" else scope
+        if (proto, port, where) in seen:
             continue
-        seen.add((proto, port, scope))
+        seen.add((proto, port, where))
         trusted = ""
         if scope == "local":
             verdict, rule = "local", "loopback address"
         else:
-            verdict, rule, source = firewall_decision(view, port, proto)
-            nets = view.networks
-            if nets is not None and verdict in ("allowed", "open", "unknown"):
-                home = nets.trusted_source(source) or nets.only_trusted_reach(address)
-                trusted = home.label if home is not None else ""
+            verdict, rule, openings = firewall_decision(view, port, proto, address)
+            if view.networks is not None and openings:
+                trusted, widest = _trusted_reach(view.networks, address, openings)
+                rule = widest or rule  # name the rule that lets in more than your own network
         ports.append(
             InboundPort(
                 proto=proto,

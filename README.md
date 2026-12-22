@@ -82,6 +82,11 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 - Each app runs in its own systemd scope with its log in `~/.local/state/blocker/logs/`.
 - **Verify Sandbox** (or `blockerctl probe APP_ID`) runs a probe inside the sandbox and checks
   every limit it promises.
+- An app given your real home still can't change your shell start-up files, autostart entries,
+  launchers or Blocker's own files, unless you allow it (`files.startup`; see
+  [docs/policy.md](docs/policy.md#start-up-files) for its limits).
+- Apps that start at login are sandboxed there too: Blocker wraps their autostart entry and puts it
+  back when you unwrap the app.
 - Blocker flags sandboxed apps running outside their sandbox and says how they were started (a
   terminal, autostart, D-Bus activation, the system launcher or another app).
 

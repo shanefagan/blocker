@@ -46,6 +46,18 @@ jobs:
       - name: Every module imports and UI instantiates offscreen
         run: just check-install
 
+  confined:
+    # On the runner itself, not in a container: AppArmor has to be the host kernel's
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install just, AppArmor's tools and the core's dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends just apparmor iproute2 python3-yaml python3-jeepney
+      - uses: actions/checkout@v7
+      - name: The core works under Blocker's own AppArmor profile
+        run: just confined
+
   deb:
     runs-on: ubuntu-24.04
     container: debian:trixie

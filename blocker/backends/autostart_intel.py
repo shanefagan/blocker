@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import configparser
 import contextlib
+import re
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
@@ -151,6 +152,23 @@ def _read_systemd_exec_start(unit_path: Path) -> str:
     return ""
 
 
+def _has_word(text: str, word: str, *, at_start: bool = False) -> bool:
+    """`word` in `text` as a whole word: "signal" is in "signal-tray", not in "signalrgb"."""
+    before = "^" if at_start else r"(?<![a-z0-9])"
+    return re.search(rf"{before}{re.escape(word)}(?![a-z0-9])", text) is not None
+
+
+def _wrapped_app_id(exec_line: str) -> str:
+    """The app a blocker-bwrap-exec command starts ("" for any other command)."""
+    try:
+        argv = shlex.split(exec_line)
+    except ValueError:
+        return ""
+    if not argv or Path(argv[0]).name != "blocker-bwrap-exec" or "--app-id" not in argv[:-1]:
+        return ""
+    return argv[argv.index("--app-id") + 1]
+
+
 def match_background_units_for_app(
     app_id: str,
     desktop_filename: str,
@@ -167,15 +185,18 @@ def match_background_units_for_app(
     for u in all_units:
         u_name_low = u.name.lower()
         u_stem = u_name_low.removesuffix(".desktop").removesuffix(".service")
-        u_bin, u_exec_low = _extract_exec_tokens(u.exec_line)
+        u_bin, _ = _extract_exec_tokens(u.exec_line)
+        if wrapped_for := _wrapped_app_id(u.exec_line):  # Blocker wrote whose entry it is
+            if wrapped_for.lower() == app_id_low:
+                matched.append(u)
+            continue
 
         is_match = (
             u_name_low == desk_low
             or u_stem == app_id_low
-            or (len(bin_low) >= 4 and (u_bin == bin_low or u_stem.startswith(bin_low)))
-            or (len(app_id_low) >= 6 and app_id_low in u_stem)
+            or (len(bin_low) >= 4 and (u_bin == bin_low or _has_word(u_stem, bin_low, at_start=True)))
+            or (len(app_id_low) >= 6 and _has_word(u_stem, app_id_low))
             or (len(tail_tok) >= 5 and (u_bin == tail_tok or u_stem == tail_tok))
-            or (app_id_low and f"--app-id {app_id_low}" in u_exec_low)
         )
         if is_match:
             matched.append(u)

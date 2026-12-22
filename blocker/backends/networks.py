@@ -18,7 +18,7 @@ import json
 import shutil
 import subprocess
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from blocker import settings
@@ -120,6 +120,14 @@ class NetworkView:
             return None
         return homes[0]
 
+    def trusted_interface(self, name: str) -> TrustedNetwork | None:
+        """The trusted network behind one interface, when that is all it reaches."""
+        return next((self._private(i) for i in self.interfaces if i.name == name), None)
+
+    def outside(self, name: str) -> bool:
+        """Other machines are behind this interface: it is up, and not a bridge to local guests."""
+        return any(i.name == name and not i.local_bridge for i in self.interfaces)
+
     def trusted_source(self, source: str) -> TrustedNetwork | None:
         """The trusted network a firewall rule's source range lies in, while this machine is on it."""
         if not source:
@@ -154,6 +162,10 @@ def read_interfaces() -> list[Interface]:
         for n in _ip_json("neigh", "show")
         if n.get("lladdr") and n.get("dst")
     }
+    # Two cards on one network share a router, but the idle one may have no neighbour entry for it
+    by_gateway: dict[str, set[str]] = {}
+    for (_dev, dst), mac in macs.items():
+        by_gateway.setdefault(dst, set()).add(mac)
     out: list[Interface] = []
     for link in _ip_json("addr", "show"):
         name = link.get("ifname", "")
@@ -166,6 +178,14 @@ def read_interfaces() -> list[Interface]:
         )
         gw = gateways.get(name, "")
         out.append(Interface(name, addrs, gw, macs.get((name, gw), "") if gw else ""))
+    for i, iface in enumerate(out):
+        known = by_gateway.get(iface.gateway, set())
+        if iface.gateway and not iface.gateway_mac and len(known) == 1:
+            twin = any(
+                o.gateway == iface.gateway and o.gateway_mac and set(o.networks) & set(iface.networks) for o in out
+            )
+            if twin:
+                out[i] = replace(iface, gateway_mac=next(iter(known)))
     return out
 
 

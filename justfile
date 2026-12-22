@@ -55,6 +55,13 @@ test:
 check-install:
     {{ python }} -m blocker check-install
 
+# The core under Blocker's own AppArmor profile: a tool the profile forgets fails only there (root; loads the profile)
+confined:
+    {{ sudo }} apparmor_parser -r -T packaging/apparmor/blocker
+    aa-exec -p blocker -- /usr/bin/python3 -m blocker networks --json | /usr/bin/python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin)["interfaces"] else "no networks seen under the profile")'
+    aa-exec -p blocker -- /usr/bin/python3 -m blocker status > /dev/null || test $? -le 3
+    aa-exec -p blocker -- /usr/bin/python3 -m blocker risk > /dev/null
+
 # Everything that must pass before a change goes in (CI's test job)
 check: lint security test check-install
 

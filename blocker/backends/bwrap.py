@@ -104,6 +104,94 @@ PRIVATE_HOME_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (".viminfo", ()),
 )
 
+# With a writable real home, an app that can write these runs code outside its sandbox at the next
+# login, shell or launch. Blocker's own folders decide what the sandbox is, so they are read-only
+# whatever the policy says; the rest is files.startup.
+BLOCKER_HOME_DIRS = (".config/blocker", ".local/share/blocker")
+STARTUP_HOME_DIRS = (
+    ".config/autostart",
+    ".config/autostart-scripts",
+    ".config/systemd/user",
+    ".local/share/systemd/user",
+    ".config/environment.d",
+    ".config/plasma-workspace",
+    ".config/fish",
+    ".local/share/applications",
+    ".local/share/dbus-1/services",
+    ".local/bin",
+    "bin",
+)
+STARTUP_HOME_FILES = (
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".bash_logout",
+    ".profile",
+    ".zshrc",
+    ".zprofile",
+    ".zshenv",
+    ".zlogin",
+    ".xprofile",
+    ".xinitrc",
+    ".xsession",
+    ".xsessionrc",
+    ".pam_environment",
+)
+# Created empty when missing, so the app can't create them itself. Not the others: an empty
+# ~/.bash_profile would change how the shell starts, and ~/bin is the user's to make.
+_ENSURE_STARTUP_DIRS = (
+    ".config/autostart",
+    ".config/systemd/user",
+    ".config/environment.d",
+    ".config/plasma-workspace",
+    ".local/share/applications",
+    ".local/share/dbus-1/services",
+    ".local/share/systemd/user",
+    ".local/bin",
+)
+
+
+def startup_paths(profile: BwrapProfile) -> list[str]:
+    """Paths under a writable real home that this sandbox keeps read-only."""
+    if profile.home_mode != "real_rw":
+        return []
+    return [*BLOCKER_HOME_DIRS, *((*STARTUP_HOME_DIRS, *STARTUP_HOME_FILES) if profile.protect_startup else ())]
+
+
+def _startup_args(profile: BwrapProfile, home: Path, ensure_dirs: bool) -> list[str]:
+    """Read-only binds for `startup_paths`. Their parent folders are bound onto themselves first: a
+    folder that isn't a mount point could be renamed away and replaced with a writable one."""
+    rels = startup_paths(profile)
+    if not rels:
+        return []
+    if ensure_dirs:
+        for rel in _ENSURE_STARTUP_DIRS if profile.protect_startup else ():
+            with contextlib.suppress(OSError):
+                (home / rel).mkdir(parents=True, exist_ok=True)
+    try:
+        home_res = home.resolve(strict=True)
+    except OSError:
+        return []
+    targets: dict[Path, None] = {}
+    for rel in rels:
+        try:
+            res = (home / rel).resolve(strict=True)
+        except OSError:
+            continue
+        if res != home_res and res.is_relative_to(home_res):  # outside home nothing is writable anyway
+            targets[home / res.relative_to(home_res)] = None
+    parents: dict[Path, None] = {}
+    for t in targets:
+        for anc in reversed(t.parents):
+            if anc != home and anc.is_relative_to(home) and anc not in targets:
+                parents[anc] = None
+    argv: list[str] = []
+    for anc in sorted(parents, key=lambda x: len(x.parts)):
+        argv += _bind("--bind", str(anc))
+    for t in targets:
+        argv += _bind("--ro-bind", str(t))
+    return argv
+
 
 _OWNER_TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -333,7 +421,16 @@ def lint_bwrap_profile(profile: BwrapProfile) -> list[tuple[str, str]]:
     if profile.dbus_unfiltered:
         out.append(("danger", "Raw session D-Bus: the app can start unsandboxed processes via systemd --user."))
     if profile.home_mode == "real_rw":
-        out.append(("warn", "Real home is writable: the app can edit shell start-up files and autostart entries."))
+        if profile.protect_startup:
+            out.append(("info", "Real home is writable; shell start-up files, autostart and launchers stay read-only."))
+        else:
+            out.append(
+                (
+                    "danger",
+                    "Real home is writable with files.startup allowed: the app can run code outside its sandbox "
+                    "at the next login.",
+                )
+            )
     if profile.home_mode in ("real_ro", "real_rw") and not profile.hide_private:
         out.append(
             ("warn", "Real home with browser profiles, mail, wallets and shell history in view (files.private).")
@@ -659,6 +756,7 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
     elif profile.home_mode == "real_rw":
         argv += _bind("--bind", home)
 
+    argv += _startup_args(profile, home_path, ensure_dirs)
     real_home = profile.home_mode in ("real_ro", "real_rw")
     if profile.hide_ssh_gpg and real_home:
         for sec_rel in SENSITIVE_HOME_DIRS:
@@ -947,6 +1045,9 @@ def install_desktop_override(
     target_path.write_text(after_desk, encoding="utf-8")
     _refresh_desktop_db()
     _set_policy_sandbox(profile.app_id, "every-launch")
+    from blocker.backends.autostart_wrap import wrap_autostart
+
+    wrap_autostart(app, record_history=record_history, db=db)  # the copy that starts at login too
 
     if record_history:
         from blocker.backends.history_db import HistoryDB
@@ -1003,6 +1104,9 @@ def remove_desktop_override(
             target.unlink()
             _refresh_desktop_db()
             _set_policy_sandbox(app_id or desktop_filename.removesuffix(".desktop"), "on-demand")
+            from blocker.backends.autostart_wrap import unwrap_autostart
+
+            unwrap_autostart(app_id or desktop_filename.removesuffix(".desktop"), record_history=record_history, db=db)
             if record_history:
                 from blocker.backends.history_db import HistoryDB
 

@@ -49,6 +49,7 @@ permissions:
     downloads: rw               #                     music, videos, desktop)
     keys: hidden                # ~/.ssh, ~/.gnupg and similar: hidden | allow
     private: hidden             # other apps' private data in a real home: hidden | allow (see below)
+    startup: read-only          # shell start-up, autostart, launchers in a real home: read-only | allow
     extra:
       - {path: "${XDG_DOCUMENTS_DIR}/Papers", mode: rw}
   session-bus:
@@ -148,7 +149,9 @@ locked: [files.keys, isolation.syscalls]
 ```
 
 A user value that is looser than a locked one is ignored with a warning; a stricter one still
-applies. Locks in user files are ignored. The Permissions tab shows locked rows without a choice, and
+applies. Locks in user files are ignored. Locks hold for launches through Blocker: they set what a
+sandbox may do, and don't stop a user from starting the program directly. AppArmor in Enforce is
+the layer that does. The Permissions tab shows locked rows without a choice, and
 names the file that locks them.
 
 ## Private files
@@ -165,6 +168,20 @@ With a separate sandbox home none of these exist in the first place.
 With `enforce: [launcher, kernel]` AppArmor holds it too, through its `private-files-strict`
 abstraction. `blockerctl probe APP_ID` checks from inside the sandbox that nothing on the list is
 readable.
+
+## Start-up files
+
+With `files.home: allow` the app can write your real home, and some files there run code outside
+the sandbox at the next login, shell or launch. `files.startup: read-only` (the default) keeps
+those read-only: shell start-up files, `~/.config/autostart`, systemd user units, fish and Plasma
+start-up scripts, app launchers, D-Bus services, `~/.local/bin` and `~/bin`. Use `allow` for an app
+you edit them with, such as a text editor. Blocker's own folders (`~/.config/blocker` and
+`~/.local/share/blocker`) stay read-only either way, since they decide what the sandbox is.
+
+Two limits: a start-up file that doesn't exist yet (say `~/.zshrc`) can still be created, and one
+that is a symlink can be replaced. The folders above are created when missing, so they can't be.
+`files.home: sandbox` avoids the question altogether. `internet-only` needs `pasta`; without it the
+app starts with no network rather than the whole one.
 
 ## Incoming connections
 
@@ -203,7 +220,7 @@ and what holds it back:
 
 A trusted network is your home or office network, one that doesn't move. Mark it on the firewall
 page or with `blockerctl networks --trust current`. A port counts as reaching only a trusted network
-when the firewall rule that lets it in is limited to that network's range, or when every network
+when every firewall rule that lets it in (IPv4 and IPv6) is limited to that network's range, or when every network
 this machine is on is trusted: bridges to this machine's containers and VMs don't count against
 that, but a VPN, a public address or a global IPv6 address you haven't trusted does. Trust is tied
 to the network's router (its hardware address), so a laptop on someone else's 192.168.1.0/24 isn't

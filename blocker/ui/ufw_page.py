@@ -136,6 +136,7 @@ class UfwPage(QWidget):
         super().__init__(parent)
         self.queue = queue
         self._aa_available = True
+        self._networks = nw.NetworkView()
         self._state = UfwState()
         self._filtered_presets: list[UfwAppPreset] = []
         self._displayed_rule_indices: list[int] = []
@@ -296,6 +297,7 @@ class UfwPage(QWidget):
 
     def set_networks(self, view: nw.NetworkView) -> None:
         """One row per network this machine is on (and each trusted one it isn't on now)."""
+        self._networks = view
         while self.trust_rows.count():
             item = self.trust_rows.takeAt(0)
             if (w := item.widget()) is not None:
@@ -325,7 +327,7 @@ class UfwPage(QWidget):
 
     def _set_trusted(self, cidr: str, on: bool) -> None:
         if on:
-            nw.trust(cidr, nw.load_network_view())
+            nw.trust(cidr, self._networks)
         else:
             nw.untrust(cidr)
         self.networksChanged.emit()

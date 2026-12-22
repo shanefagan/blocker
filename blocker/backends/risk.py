@@ -140,7 +140,8 @@ def _inbound_reasons(inbound: InboundReport) -> list[Reason]:
 
 
 def _ports(ports: list[InboundPort]) -> str:
-    return ", ".join(f"{p.port}/{p.proto}" for p in ports[:3]) + ("…" if len(ports) > 3 else "")
+    names = list(dict.fromkeys(f"{p.port}/{p.proto}" for p in ports))  # one port on two addresses is one port
+    return ", ".join(names[:3]) + ("…" if len(names) > 3 else "")
 
 
 def app_risk(

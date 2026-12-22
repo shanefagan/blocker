@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from blocker.backends import landlock, seccomp_filter
-from blocker.backends.bwrap import private_paths_for
+from blocker.backends.bwrap import private_paths_for, startup_paths
 from blocker.backends.sandbox_launch import prepare_launch
 from blocker.models import BwrapProfile
 
@@ -76,6 +76,13 @@ for rel in (json.loads(sys.argv[1]) if len(sys.argv) > 1 else []):
     except OSError:
         pass
 r["private_files"] = ",".join(seen) if seen else "hidden"
+# Start-up files and Blocker's own folders a writable real home must not let the app change: argv[2]
+open_ = []
+for rel in (json.loads(sys.argv[2]) if len(sys.argv) > 2 else []):
+    p = os.path.join(home, rel)
+    if os.path.exists(p) and os.access(p, os.W_OK):
+        open_.append(rel)
+r["startup_files"] = ",".join(open_) if open_ else "protected"
 r["network"] = "present" if [n for _, n in socket.if_nameindex() if n != "lo"] else "absent"
 pat = re.compile(r"(TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_?KEY|CREDENTIAL)|^(SSH_AUTH_SOCK|AWS_|GITHUB_)", re.I)
 leaked = sorted(k for k in os.environ if pat.search(k))
@@ -90,6 +97,7 @@ SAFE_VALUES = {
     "pipewire_manager": "blocked",
     "ssh_keys": "blocked",
     "private_files": "hidden",
+    "startup_files": "protected",
     "network": "absent",
     "secret_env": "none",  # an observation label, not a credential  # nosec B105
     "x11_abstract": "blocked",
@@ -122,6 +130,11 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
         "pipewire_manager": (True, "fail", "manager socket grants unrestricted PipeWire"),
         "ssh_keys": (profile.home_mode in ("sandbox", "tmpfs") or profile.hide_ssh_gpg, "fail", ""),
         "private_files": (profile.home_mode in ("sandbox", "tmpfs") or profile.hide_private, "fail", ""),
+        "startup_files": (
+            profile.home_mode != "real_rw" or profile.protect_startup,
+            "fail",
+            "the app can run code outside its sandbox at the next login",
+        ),
         "network": (not profile.share_net, "fail", ""),
         "secret_env": (profile.scrub_secrets or profile.clear_env, "fail", ""),
         "x11_abstract": (
@@ -142,7 +155,9 @@ def run_probe(profile: BwrapProfile, timeout: int = 30) -> list[ProbeResult]:
     if profile.home_mode in ("real_ro", "real_rw"):  # a separate home never holds the real ones
         home = Path.home()
         private = [str(p.relative_to(home)) for p in private_paths_for(profile, home)]
-    with prepare_launch(probe_prof, ["-I", "-c", PROBE_CODE, json.dumps(private)]) as launch:
+    with prepare_launch(
+        probe_prof, ["-I", "-c", PROBE_CODE, json.dumps(private), json.dumps(startup_paths(profile))]
+    ) as launch:
         res = subprocess.run(
             launch.argv,
             pass_fds=launch.pass_fds,

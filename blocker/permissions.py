@@ -144,6 +144,10 @@ def permission_rows(bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = 
     )
     private = N_("Hidden") if hidden_home or bw.hide_private else N_("Read-only") if bw.home_mode == "real_ro" else None
     b.add("private", N_("Files"), N_("Browser profiles, mail and wallets"), private, deny("deny_private_files"))
+    startup = (
+        N_("Hidden") if hidden_home else N_("Read-only") if bw.protect_startup or bw.home_mode == "real_ro" else None
+    )
+    b.add("startup", N_("Files"), N_("Shell start-up, autostart and launchers"), startup)
     if bw.extra_binds:
         n = len(bw.extra_binds)
         b.add(

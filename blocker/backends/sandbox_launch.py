@@ -8,6 +8,7 @@ as long as the sandbox runs, and torn down afterwards.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import os
 import re
@@ -218,6 +219,14 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             seccomp_fd = seccomp_filter.filter_memfd()
             if seccomp_fd is None:
                 warnings.append("No seccomp filter for this CPU architecture.")
+        prefix: list[str] | None = None
+        if profile.network_isolation == "pasta" and profile.share_net:
+            prefix = pasta_prefix()
+            if prefix is None:  # fail closed: never the host's whole network instead
+                profile = dataclasses.replace(profile, share_net=False)
+                warnings.append(
+                    "Internet only needs pasta (package passt), which isn't installed: started without any network."
+                )
         preexec = None
         if profile.landlock_scope:
             preexec = landlock.scope_preexec()
@@ -232,12 +241,8 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             dbus_proxy_socket=proxy.socket_path if proxy else None,
             seccomp_fd=seccomp_fd,
         )
-        if profile.network_isolation == "pasta" and profile.share_net:
-            prefix = pasta_prefix()
-            if prefix:
-                argv = [*prefix, *argv]
-            else:
-                warnings.append("pasta is not installed: the sandbox shares the host network namespace.")
+        if prefix:
+            argv = [*prefix, *argv]
         fds = tuple(fd for fd in (seccomp_fd,) if fd is not None)
         yield PreparedLaunch(argv=argv, pass_fds=fds, preexec_fn=preexec, warnings=warnings)
     finally:
@@ -248,10 +253,24 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             proxy.close()
 
 
+def _notify(app: str, warnings: list[str]) -> None:
+    exe = shutil.which("notify-send")
+    if exe:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [exe, "--app-name=Blocker", "--", f"{app}: sandbox started with limits", "\n".join(warnings)],
+                timeout=3,
+                check=False,
+                stderr=subprocess.DEVNULL,
+            )
+
+
 def run_sandboxed(profile: BwrapProfile, extra_exec_args: list[str] | None = None) -> int:
     """Run the profile's app to completion inside its sandbox (used by blocker-bwrap-exec)."""
     with prepare_launch(profile, extra_exec_args) as launch:
         for w in launch.warnings:
             sys.stderr.write(f"blocker-bwrap-exec: warning: {w}\n")
+        if launch.warnings and not sys.stderr.isatty():
+            _notify(profile.app_name or profile.app_id, launch.warnings)  # started from a menu: nobody sees stderr
         res = subprocess.run(launch.argv, pass_fds=launch.pass_fds, preexec_fn=launch.preexec_fn, check=False)
         return res.returncode

@@ -4,6 +4,26 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-22
+
+A review of the code, design and docs. The first four let through more than Blocker said they did.
+
+### Security
+- **A sandbox with your real home writable could be left.** The app could rewrite its own policy, launchers, autostart entries or shell start-up files. Blocker's own folders are now read-only in every sandbox, and the start-up files are too unless the policy says `files.startup: allow`. `blockerctl probe` checks it. Limits: a start-up file that doesn't exist yet can be created, and a symlinked one replaced.
+- **Internet only gave the whole network when `pasta` was missing.** The app now starts without any network, and a notification says why.
+
+### Fixed
+- **Ratings and port lists stopped at UFW's first matching rule.** A rule for your LAN hid a later one for everyone, IPv6 rules were skipped, and a rule for one interface (such as Waydroid's bridge) counted for all. Every way in is now considered, and the list names the rule that lets in the most.
+- **Trusted Networks found no networks in the app**, because Blocker's own AppArmor profile refused `ip`. It worked only in `blockerctl`.
+- A second network card with nothing to say lost the network its trust.
+- A rollback that failed halfway was marked done and couldn't be tried again. The root helper also runs one transaction at a time now.
+- The Enforce check counted days of use only while the app was open; the background summary counts them too.
+- Signal was given SignalRGB's autostart entry (app names now match whole words).
+
+### Added
+- **Apps set to sandbox every launch are sandboxed at login too.** Blocker wraps their autostart entry, keeping its arguments, and puts it back when you unwrap the app. A plan item covers apps wrapped before this version.
+- `just confined`, also in CI: the core runs under Blocker's own AppArmor profile.
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

@@ -111,6 +111,34 @@ def _home(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Launchers: sandbox: every-launch in a policy means Blocker's wrapped launcher
 # ---------------------------------------------------------------------------
+def _autostart_items(app: DesktopApp, plan: Plan) -> None:
+    """A wrapped app whose login autostart still starts it outside the sandbox."""
+    from blocker.backends.autostart_wrap import own_program_args, wrappable
+
+    if wrappable(app):
+        names = ", ".join(h.name for h in wrappable(app))
+        plan.items.append(
+            PlanItem(
+                "launcher",
+                app.app_id,
+                f"Sandbox {app.name} when it starts at login ({names})",
+                "its launcher is sandboxed, but its login autostart starts it outside the sandbox",
+                op="autostart",
+            )
+        )
+    for h in app.background_helpers:
+        if (
+            h.kind == "autostart"
+            and h.enabled
+            and not h.bwrap_wrapped
+            and own_program_args(app.exec_line, h.exec_line) is None
+        ):
+            plan.notes.append(
+                f"{app.name}: {h.name} starts another program at login, outside the sandbox; "
+                "Blocker can only sandbox the app's own program"
+            )
+
+
 def _launcher_detail(app: DesktopApp, op: str) -> str:
     from blocker import policy_render
     from blocker.backends.bwrap import USER_APPS_DIR
@@ -123,6 +151,14 @@ def _launcher_detail(app: DesktopApp, op: str) -> str:
         )
     if op == "remove":
         return f"Deletes Blocker's {entry}, so the system's own launcher starts {app.name} again."
+    if op == "autostart":
+        names = ", ".join(h.name for h in app.background_helpers if h.kind == "autostart" and not h.bwrap_wrapped)
+        return (
+            f"Rewrites {names} in ~/.config/autostart so it starts {app.name} through Blocker's sandbox runner, "
+            "keeping its own arguments; a system entry gets a user copy of the same name."
+        )
+    if op == "autostart-remove":
+        return f"Puts back the original Exec of {app.name}'s login autostart (or deletes Blocker's copy of it)."
     return f"Writes sandbox: every-launch to {_home(str(policy_render.user_policy_path(app.app_id)))}."
 
 
@@ -172,6 +208,18 @@ def _launcher_items(apps: list[DesktopApp], bwrap_ok: bool, plan: Plan) -> None:
                         op="refresh",
                     )
                 )
+            else:
+                _autostart_items(app, plan)
+        elif wanted != "every-launch" and any(h.bwrap_wrapped for h in app.background_helpers if h.kind == "autostart"):
+            plan.items.append(
+                PlanItem(
+                    "launcher",
+                    app.app_id,
+                    f"Put back {app.name}'s own login autostart (no sandbox at login)",
+                    f"policy says sandbox: {wanted or 'on-demand'} ({where or 'built-in default'})",
+                    op="autostart-remove",
+                )
+            )
         elif wanted == "every-launch":
             if not bwrap_ok:
                 plan.notes.append(f"{app.name}: policy says sandbox: every-launch ({where}), but bwrap is missing")
@@ -570,6 +618,14 @@ def _apply_launcher(item: PlanItem, apps: dict[str, DesktopApp]) -> None:
         install_desktop_override(app, load_bwrap_profile(app))
     elif item.op == "remove":
         remove_desktop_override(app.desktop_filename, app_id=app.app_id)
+    elif item.op == "autostart":
+        from blocker.backends.autostart_wrap import wrap_autostart
+
+        wrap_autostart(app)
+    elif item.op == "autostart-remove":
+        from blocker.backends.autostart_wrap import unwrap_autostart
+
+        unwrap_autostart(app.app_id)
     elif item.op == "record":
         load_bwrap_profile(app)  # moves a saved JSON sandbox into a policy first
         if policy_render.user_policy_path(app.app_id).exists():

@@ -17,6 +17,7 @@ unprivileged caller (or from the user-writable history database).
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import grp
 import hashlib
 import json
@@ -92,6 +93,7 @@ ALLOWED_UFW_VERBS = {
 ALLOWED_SERVICES = {"ufw", "apparmor"}
 ALLOWED_SERVICE_VERBS = {"start", "stop", "restart", "reload", "enable", "disable"}
 ALLOWED_PACMAN_PACKAGES = {"apparmor.d", "apparmor.d-git"}
+UNFINISHED = ("partial", "pending")  # transaction states a rollback may still have to finish
 NOT_LOADED_MARKERS = ("does not exist", "doesn't exist", "not found", "No such file")
 
 
@@ -807,9 +809,11 @@ def apply_plan(actions: list[dict], uid: str, tx_root: Path | None = None) -> di
 
 def rollback_transaction(txid: str, uid: str, *, force: bool = False, tx_root: Path | None = None) -> dict:
     tx = Transaction.load(txid, tx_root)
-    if tx.manifest.get("status") != "applied":
+    # A transaction whose restore stopped halfway (or that was interrupted) can be tried again
+    if tx.manifest.get("status") not in ("applied", *UNFINISHED):
         return {"ok": False, "results": [], "error": f"Transaction {txid} is {tx.manifest.get('status')}"}
-    drifted = tx.drifted_files()
+    retry = tx.manifest.get("status") in UNFINISHED  # half-restored files differ on purpose
+    drifted = [] if retry else tx.drifted_files()
     if drifted and not force:
         return {
             "ok": False,
@@ -832,7 +836,8 @@ def rollback_transaction(txid: str, uid: str, *, force: bool = False, tx_root: P
     undo.record_post_state()
     undo.manifest["status"] = "applied" if not errors else "partial"
     undo.save()
-    tx.manifest["status"] = "reverted"
+    tx.manifest["status"] = "partial" if errors else "reverted"
+    tx.manifest["restore_errors"] = errors
     tx.manifest["reverted_by"] = undo.txid
     tx.save()
     journal_log(f"Blocker transaction {txid} rolled back as {undo.txid}", MESSAGE_ID_ROLLED_BACK, txid=txid, uid=uid)
@@ -862,6 +867,9 @@ def main() -> int:
         return 1
 
     try:
+        STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+        lock = (STATE_DIR / "lock").open("w")  # held until exit: one transaction at a time
+        fcntl.flock(lock, fcntl.LOCK_EX)
         if len(actions) == 1 and actions[0].get("kind") == "rollback_transaction":
             out = rollback_transaction(str(actions[0].get("txid", "")), uid, force=bool(actions[0].get("force")))
         else:

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.24.0
+Version:        0.25.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -127,6 +127,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.25.0-1
+- Review fixes: start-up files, UFW rules, trusted networks
+
 * Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.24.0-1
 - Trusted networks
 

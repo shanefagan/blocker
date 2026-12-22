@@ -76,6 +76,7 @@ ACCESS: dict[str, tuple[str, ...]] = {
     **{f"files.{x}": ("hidden", "ro", "rw") for x in XDG_KEYS},
     "files.keys": ("hidden", "allow"),
     "files.private": ("hidden", "allow"),
+    "files.startup": ("read-only", "allow"),
     "session-bus.mode": ("block", "filtered", "unfiltered"),
     "isolation.processes": ("hidden", "visible"),
     "isolation.groups": ("drop", "keep"),
@@ -103,7 +104,7 @@ SANDBOX_MODES = ("every-launch", "on-demand", "off")
 ENFORCE_LAYERS = ("launcher", "kernel")
 GROUPS = {
     "display": ("wayland", "x11"),
-    "files": ("home", *XDG_KEYS, "keys", "private", "extra"),
+    "files": ("home", *XDG_KEYS, "keys", "private", "startup", "extra"),
     "session-bus": ("mode", "talk", "own"),
     "isolation": ("processes", "groups", "secrets", "syscalls"),
 }
