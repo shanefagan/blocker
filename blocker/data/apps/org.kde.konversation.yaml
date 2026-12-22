@@ -8,6 +8,6 @@ permissions:
   audio: allow
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.kconfig.notify, org.kde.KGlobalSettings, org.kde.kssld5,
-      org.kde.kssld6]
+      org.a11y.Bus, org.freedesktop.FileManager1, com.canonical.AppMenu.Registrar, org.kde.kconfig.notify, org.kde.KGlobalSettings,
+      org.kde.kssld5, org.kde.kssld6]
     own: [org.kde.konversation.*, org.mpris.MediaPlayer2.konversation.*, org.mpris.MediaPlayer2.org.kde.konversation.*]

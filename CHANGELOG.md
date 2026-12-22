@@ -4,7 +4,17 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.28.0] - 2026-12-22
+
+Sandboxed apps work better together, from using them every day.
+
+### Added
+- **Copy your settings on first run.** When an app is about to get a home of its own, Blocker offers to copy its current settings in. Also `blockerctl copy-settings APP_ID`.
+
+### Fixed
+- **Links and files opened from a sandboxed app now open in your real apps.** A link in Kate started a browser inside Kate's sandbox, and Ark couldn't open a file in another sandboxed app at all. "Show in file manager" opens the desktop's own in recommended sandboxes.
+- GTK 4 apps use the desktop's file chooser in a sandbox, as GTK 3 and KDE apps do.
+- Portals recognise a sandbox when the session bus isn't in the usual folder.
 
 ### Changed
 - Blocker no longer recommends a sandbox for an app whose AppArmor profile would stop it starting there (GIMP with `apparmor.d`). It keeps its AppArmor profile.

@@ -56,6 +56,7 @@ CLI_COMMANDS = frozenset(
         "risk",
         "permissions",
         "recommend",
+        "copy-settings",
         "coverage",
         "probe",
         "lint-bwrap",
@@ -182,6 +183,9 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_rec = _cmd("recommend", "sandboxes learned from Flathub for the apps you have (or one app)")
     sp_rec.add_argument("app_id", nargs="?", default="", metavar="APP_ID", help="application ID (.desktop stem)")
     sp_rec.add_argument("--use", action="store_true", help="base the app's sandbox on it (its launcher stays as it is)")
+
+    sp_seed = _cmd("copy-settings", "copy an app's current settings into its separate sandbox home")
+    sp_seed.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
 
     sp_cov = _cmd("coverage", "list sandboxed apps running outside their sandbox (exit 3 if any)")
     sp_cov.add_argument("--json", action="store_true", help="print output as JSON")
@@ -478,6 +482,8 @@ def _discover() -> tuple[list, dict]:
 
 def _recommend(app_id: str, *, use: bool) -> int:
     from blocker import recommend
+    from blocker.backends import seed_home
+    from blocker.backends.bwrap import load_bwrap_profile
 
     apps, _profiles = _discover()
     if app_id and not any(a.app_id == app_id for a in apps):
@@ -493,9 +499,30 @@ def _recommend(app_id: str, *, use: bool) -> int:
     for app, rec in found:
         if use:
             recommend.use(app, rec)
+            if seed_home.offer(app, load_bwrap_profile(app).home_mode):
+                print(f"It starts with fresh settings. To bring yours: blockerctl copy-settings {app.app_id}")
             print(f"{app.name} now builds on {rec.preset}. Try it with: blocker-bwrap-exec --app-id {app.app_id}")
         else:
             print(f"{app.app_id}: {rec.description}{' (in use)' if rec.in_use else ''}")
+    return 0
+
+
+def _copy_settings(app_id: str) -> int:
+    from blocker.backends import seed_home
+    from blocker.backends.bwrap import load_bwrap_profile
+
+    app = next((a for a in _discover()[0] if a.app_id == app_id), None)
+    if app is None:
+        sys.stderr.write(f"Unknown app {app_id}; app IDs are desktop file names without .desktop\n")
+        return 1
+    if load_bwrap_profile(app).home_mode != "sandbox":
+        print(f"{app.name} doesn't have a home of its own, so it uses your settings already.")
+        return 0
+    done = seed_home.copy_settings(app)
+    for path in done:
+        print(f"Copied ~/{path.relative_to(Path.home())}")
+    if not done:
+        print(f"Nothing to copy: {app.name} has no settings here, or its sandbox has its own already.")
     return 0
 
 
@@ -944,6 +971,8 @@ def run(ns: argparse.Namespace) -> int:
         return _coverage(as_json=ns.json)
     if action == "permissions":
         return _permissions(ns.app_id, as_json=ns.json)
+    if action == "copy-settings":
+        return _copy_settings(ns.app_id)
     if action == "recommend":
         return _recommend(ns.app_id, use=ns.use)
     if action == "cat-policy":

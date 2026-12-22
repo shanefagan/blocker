@@ -128,7 +128,8 @@ are never changed). `tools/flathub_recommend.py` writes them, with these differe
 - The system bus, names that lead out of the sandbox (such as `org.freedesktop.Flatpak`) and
   "all devices" are left out. A few apps get the camera or USB instead.
 - X11 is allowed only for apps without Wayland support.
-- An app that doesn't get your home has its own, so it starts with fresh settings.
+- An app that doesn't get your home has its own, so it starts with fresh settings. Blocker offers to
+  copy its current ones in first, as does `blockerctl copy-settings APP_ID`.
 - Browsers, mail and chat apps built on a browser, Steam, virtual machines and disk tools have no
   recommendation, because they need a sandbox of their own or the whole system.
 
@@ -151,7 +152,12 @@ A sandbox that hides your folders can still open the file you choose:
 - A file you open with the app from the file manager or a terminal is handed over the same way when
   the sandbox can't see it. The app can write to it if you can.
 
-Both appear to the app under `/run/user/<id>/doc/`, where it sees its own files only. It needs
+Things a sandboxed app opens go the other way: a link, a mail address or a file for another
+sandboxed app is opened outside, by your default app, with that app's own limits. Files from the
+sandbox's own `/tmp`, such as one you open in an archive, are read-only copies there. An app without
+a sandbox that isn't a browser or mail app runs inside the sandbox of the one that opened it.
+
+Files you pick or open appear to the app under `/run/user/<id>/doc/`, where it sees its own files only. It needs
 `xdg-desktop-portal` and the filtered session bus; without them the app starts as before and hidden
 files don't open. An app with its own file dialog shows its sandbox's home instead. Grants are kept
 by the portal: `flatpak documents` lists them and `flatpak document-unexport` ends one.

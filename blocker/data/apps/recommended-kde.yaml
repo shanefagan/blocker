@@ -5,4 +5,4 @@ extends: recommended-base
 permissions:
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.kconfig.notify, org.kde.KGlobalSettings]
+      org.a11y.Bus, org.freedesktop.FileManager1, com.canonical.AppMenu.Registrar, org.kde.kconfig.notify, org.kde.KGlobalSettings]

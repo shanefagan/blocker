@@ -19,6 +19,4 @@ permissions:
     - {path: /mnt, mode: ro}
     - {path: /run/media, mode: ro}
   session-bus:
-    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.kconfig.notify, org.kde.KGlobalSettings, org.freedesktop.FileManager1]
     own: [org.kde.haruna.*, org.mpris.MediaPlayer2.haruna, org.mpris.MediaPlayer2.haruna.*, org.mpris.MediaPlayer2.org.kde.haruna.*]

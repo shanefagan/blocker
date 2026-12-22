@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 
+from blocker.backends import open_outside
 from blocker.backends.bwrap import load_bwrap_profile_by_id
 from blocker.backends.history_db import HistoryDB
 from blocker.backends.sandbox_launch import run_sandboxed
@@ -33,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--probe"]:
         return _probe()
+    if args[:1] == ["--open"]:
+        return open_outside.open_outside(args[1:])
     app_id = ""
     extra: list[str] = []
 
@@ -51,6 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     if not app_id:
         sys.stderr.write("blocker-bwrap-exec: missing --app-id\n")
         return 2
+
+    if open_outside.inside_sandbox():  # another sandboxed app opened this one: sandboxes don't nest
+        return open_outside.open_outside(extra)
 
     profile = load_bwrap_profile_by_id(app_id)
     if profile is None:

@@ -21,6 +21,7 @@ permissions:
     - {path: /run/media, mode: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.freedesktop.PowerManagement, org.freedesktop.secrets, org.kde.KGlobalSettings,
-      org.kde.kconfig.notify, org.kde.kwalletd, org.kde.kwalletd5, org.mpris.MediaPlayer2.Player]
+      org.a11y.Bus, org.freedesktop.FileManager1, com.canonical.AppMenu.Registrar, org.freedesktop.PowerManagement,
+      org.freedesktop.secrets, org.kde.KGlobalSettings, org.kde.kconfig.notify, org.kde.kwalletd, org.kde.kwalletd5,
+      org.mpris.MediaPlayer2.Player]
     own: [org.mpris.MediaPlayer2.org.videolan.VLC.*, org.mpris.MediaPlayer2.vlc, org.mpris.MediaPlayer2.vlc.*, org.videolan.VLC.*]

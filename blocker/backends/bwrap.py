@@ -14,8 +14,10 @@ import shutil
 import stat
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
+from blocker.backends import open_outside
 from blocker.backends.desktop_apps import _clean_exec_to_binary, strip_desktop_field_codes
 from blocker.models import BwrapExtraBind, BwrapProfile, DesktopApp
 from blocker.xdg_dirs import user_dir
@@ -596,7 +598,7 @@ MINIMAL_ETC = (
     "/etc/pki",
     "/etc/fonts",
 )
-PORTAL_ENV = (("GTK_USE_PORTAL", "1"), ("PLASMA_INTEGRATION_USE_PORTAL", "1"))
+PORTAL_ENV = (("GTK_USE_PORTAL", "1"), ("GDK_DEBUG", "portals"), ("PLASMA_INTEGRATION_USE_PORTAL", "1"))
 WAYLAND_ONLY_ENV = (
     ("QT_QPA_PLATFORM", "wayland"),
     ("GDK_BACKEND", "wayland"),
@@ -824,6 +826,7 @@ def build_bwrap_argv(
     dbus_proxy_socket: str | None = None,
     seccomp_fd: int | None = None,
     documents_dir: str | None = None,
+    links: Sequence[tuple[str, str]] = (),
 ) -> list[str]:
     """Construct complete bwrap command argv for usrmerge layouts.
 
@@ -838,6 +841,7 @@ def build_bwrap_argv(
     argv += _env_args(profile)
     argv += _display_args(profile, runtime_dir)
     argv += _session_socket_args(profile, runtime_dir, dbus_proxy_socket)
+    argv += ["--setenv", open_outside.MARKER, "1"]
     if documents_dir:
         # Only this app's documents, where the portal says they are; toolkits use the portal's file
         # chooser when the app can't browse your real home itself
@@ -846,6 +850,10 @@ def build_bwrap_argv(
             for name, value in PORTAL_ENV:
                 argv += ["--setenv", name, value]
     argv += _home_args(profile, ensure_dirs)
+    for copy, launcher in links:
+        argv += _bind("--ro-bind", copy, launcher)
+    if links:  # KDE keeps launchers in a cache, which must not be shared with the real one
+        argv += ["--setenv", "KDESYCOCA", str(Path.home() / ".cache" / "ksycoca6_blocker")]
     if seccomp_fd is not None:
         argv += ["--seccomp", str(seccomp_fd)]
     argv += profile.custom_args

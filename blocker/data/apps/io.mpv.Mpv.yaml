@@ -20,5 +20,5 @@ permissions:
     - {path: /run/media, mode: ro}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, org.gnome.SessionManager]
+      org.a11y.Bus, org.freedesktop.FileManager1, org.gnome.SessionManager]
     own: [io.mpv.Mpv.*, org.mpris.MediaPlayer2.io.mpv.Mpv.*, org.mpris.MediaPlayer2.mpv.*]

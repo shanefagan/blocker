@@ -8,6 +8,6 @@ permissions:
   audio: allow
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, com.canonical.AppMenu.Registrar, com.canonical.indicator.application, org.ayatana.indicator.application,
-      org.gnome.Mutter.IdleMonitor, org.sigxcpu.Feedback]
+      org.a11y.Bus, org.freedesktop.FileManager1, com.canonical.AppMenu.Registrar, com.canonical.indicator.application,
+      org.ayatana.indicator.application, org.gnome.Mutter.IdleMonitor, org.sigxcpu.Feedback]
     own: [org.mpris.MediaPlayer2.Telegram.*, org.mpris.MediaPlayer2.org.telegram.desktop.*, org.telegram.desktop.*]

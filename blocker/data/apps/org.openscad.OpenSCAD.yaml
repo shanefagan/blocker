@@ -8,5 +8,5 @@ permissions:
   files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.KGlobalSettings, org.kde.kconfig.notify]
+      org.a11y.Bus, org.freedesktop.FileManager1, com.canonical.AppMenu.Registrar, org.kde.KGlobalSettings, org.kde.kconfig.notify]
     own: [org.mpris.MediaPlayer2.openscad.*, org.mpris.MediaPlayer2.org.openscad.OpenSCAD.*, org.openscad.OpenSCAD.*]

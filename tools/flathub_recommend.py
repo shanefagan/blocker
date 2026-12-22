@@ -27,7 +27,9 @@ DEFAULT_TALK = [
     "org.freedesktop.ScreenSaver",
     "org.a11y.Bus",
 ]
-KDE_TALK = [*DEFAULT_TALK, "com.canonical.AppMenu.Registrar", "org.kde.kconfig.notify", "org.kde.KGlobalSettings"]
+# "Show in file manager" opens the desktop's own instead of one inside the sandbox
+BASE_TALK = [*DEFAULT_TALK, "org.freedesktop.FileManager1"]
+KDE_TALK = [*BASE_TALK, "com.canonical.AppMenu.Registrar", "org.kde.kconfig.notify", "org.kde.KGlobalSettings"]
 
 # Names that lead out of the sandbox, or to things the app has no business with
 DROPPED = {
@@ -119,7 +121,7 @@ def base_presets() -> dict[str, dict]:
                 "private": "hidden",
                 "startup": "read-only",
             },
-            "session-bus": {"mode": "filtered", "talk": DEFAULT_TALK},
+            "session-bus": {"mode": "filtered", "talk": BASE_TALK},
             "isolation": {"processes": "hidden", "groups": "drop", "secrets": "remove", "syscalls": "block"},
         },
         "launcher": {"isolate-ipc": True, "isolate-uts": True, "landlock": True},
@@ -192,7 +194,7 @@ def recommend(app_id: str, text: str) -> dict:
     if files := _files(_list(cp, "filesystems")):
         perms["files"] = files
     bus: dict = {}
-    base = KDE_TALK if kde else DEFAULT_TALK
+    base = KDE_TALK if kde else BASE_TALK
     if more := sorted(set(_names(cp, "talk")) - set(base)):
         bus["talk"] = [*base, *more]
     # Flatpak lets an app own its ID and media controls under it; distribution packages use the

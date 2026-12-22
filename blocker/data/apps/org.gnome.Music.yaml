@@ -9,5 +9,5 @@ permissions:
   files: {music: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, org.freedesktop.Tracker3.Writeback]
+      org.a11y.Bus, org.freedesktop.FileManager1, org.freedesktop.Tracker3.Writeback]
     own: [org.gnome.Music.*, org.mpris.MediaPlayer2.gnome-music.*, org.mpris.MediaPlayer2.org.gnome.Music.*]

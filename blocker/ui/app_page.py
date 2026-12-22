@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker import policy_render, recommend
+from blocker.backends import seed_home
 from blocker.backends.apparmor import (
     AA_INSTALL_FLAGS_FILE,
     APPARMOR_DIR,
@@ -2224,6 +2225,26 @@ class ApplicationsPage(QWidget):
         for eb in self._bwrap_extra_binds:
             self.eb_list.addItem(QListWidgetItem(f"[{eb.mode}]  {eb.host_path}"))
 
+    def _offer_settings_copy(self, prof: BwrapProfile) -> None:
+        """An app about to get a home of its own for the first time: offer to bring its settings."""
+        app = self._current_app
+        if app is None or not (found := seed_home.offer(app, prof.home_mode)):
+            return
+        names = "\n".join(f"~/{p.relative_to(Path.home())}" for p in found)
+        answer = QMessageBox.question(
+            self,
+            tr("Copy Current Settings?"),
+            tr(
+                "{name} will have a home of its own and starts with fresh settings there.\n\n"
+                "Copy its current ones into it?\n{names}"
+            ).format(name=app.name, names=names),
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            try:
+                seed_home.copy_settings(app)
+            except OSError as exc:
+                QMessageBox.warning(self, tr("Copy Current Settings?"), str(exc))
+
     def _save_current_bwrap(self) -> None:
         prof = self._collect_bwrap_from_ui()
         if prof is None or self._current_app is None:
@@ -2231,6 +2252,7 @@ class ApplicationsPage(QWidget):
         if self._pending_recommendation:
             policy_render.extend_user_policy(prof.app_id, self._pending_recommendation)
             self._pending_recommendation = ""
+        self._offer_settings_copy(prof)
         path = save_bwrap_profile(prof)
         self._current_app.has_saved_bwrap = True
         self._current_app.bwrap_shares_net = prof.share_net
@@ -2320,6 +2342,7 @@ class ApplicationsPage(QWidget):
         if prof is None:
             return
         if checked:
+            self._offer_settings_copy(prof)
             dest = install_desktop_override(self._current_app, prof)
             self._current_app.is_bwrap_overridden = True
             self._current_app.has_saved_bwrap = True

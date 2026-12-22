@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.27.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.28.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -80,6 +80,9 @@ List the sandboxes Blocker recommends for the apps installed here, learned from 
 grants the same apps. With
 .B \-\-use
 the app's policy extends its recommendation; the launcher stays as it is.
+.TP
+.BI copy\-settings " APP_ID"
+Copy the app's current settings into its separate sandbox home. Nothing already there is replaced.
 .TP
 .BI permissions " APP_ID"
 List what the app can reach, grouped like Flatseal, and which layer enforces each limit:

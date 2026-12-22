@@ -14,6 +14,6 @@ permissions:
   session-bus:
     mode: filtered
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus]
+      org.a11y.Bus, org.freedesktop.FileManager1]
   isolation: {processes: hidden, groups: drop, secrets: remove, syscalls: block}
 launcher: {isolate-ipc: true, isolate-uts: true, landlock: true}

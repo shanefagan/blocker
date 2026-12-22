@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.27.0
+Version:        0.28.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -127,6 +127,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.28.0-1
+- Links and files open outside the sandbox, settings copied on first run
+
 * Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.27.0-1
 - Outdated Flatpak runtimes and apps installed twice
 

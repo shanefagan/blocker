@@ -19,5 +19,5 @@ permissions:
     - {path: /run/media, mode: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.freedesktop.FileManager1, org.gnome.Shell.Screenshot, org.kde.kwin.Screenshot]
+      org.a11y.Bus, org.freedesktop.FileManager1, com.canonical.AppMenu.Registrar, org.gnome.Shell.Screenshot, org.kde.kwin.Screenshot]
     own: [org.gimp.GIMP.*]

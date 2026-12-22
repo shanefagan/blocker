@@ -15,5 +15,5 @@ permissions:
     - {path: /run/media, mode: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, org.gnome.Nautilus, org.gnome.ScreenSaver, org.gnome.SessionManager]
+      org.a11y.Bus, org.freedesktop.FileManager1, org.gnome.Nautilus, org.gnome.ScreenSaver, org.gnome.SessionManager]
     own: [org.gnome.Totem.*, org.mpris.MediaPlayer2.org.gnome.Totem.*, org.mpris.MediaPlayer2.totem, org.mpris.MediaPlayer2.totem.*]

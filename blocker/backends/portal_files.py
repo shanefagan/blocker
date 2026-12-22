@@ -71,7 +71,7 @@ class PortalIdentity:
         os.write(self.info_fd, flatpak_info(profile, self.instance).encode())
         os.lseek(self.info_fd, 0, os.SEEK_SET)
 
-    def proxy_prefix(self) -> list[str]:
+    def proxy_prefix(self, bus: str | None = None) -> list[str]:
         """bwrap arguments that run xdg-dbus-proxy with the info file in its root folder."""
         argv = [shutil.which("bwrap") or "bwrap", "--ro-bind", "/usr", "/usr"]
         for link in ("/bin", "/sbin", "/lib", "/lib64"):
@@ -82,6 +82,8 @@ class PortalIdentity:
                 argv += ["--ro-bind", link, link]
         run = str(runtime_dir())
         argv += ["--ro-bind-try", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--bind", run, run]
+        if bus and not bus.startswith(f"{run}/"):  # a session bus somewhere else, such as /tmp
+            argv += ["--bind-try", bus, bus]
         return [*argv, "--ro-bind-data", str(self.info_fd), "/.flatpak-info", "--die-with-parent", "--"]
 
     def started(self, pid: int) -> None:

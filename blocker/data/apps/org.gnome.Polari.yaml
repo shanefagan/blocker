@@ -7,7 +7,7 @@ permissions:
   network: allow
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, org.freedesktop.Telepathy.Client.GnomeShell.*, org.freedesktop.secrets]
+      org.a11y.Bus, org.freedesktop.FileManager1, org.freedesktop.Telepathy.Client.GnomeShell.*, org.freedesktop.secrets]
     own: [org.freedesktop.Telepathy.AccountManager, org.freedesktop.Telepathy.ChannelDispatcher, org.freedesktop.Telepathy.Client.Polari,
       org.freedesktop.Telepathy.Client.Polari.*, org.freedesktop.Telepathy.Client.TpGLibRequestAndHandle.*, org.freedesktop.Telepathy.Connection.idle.irc.*,
       org.freedesktop.Telepathy.ConnectionManager.idle, org.freedesktop.Telepathy.MissionControl5, org.gnome.Polari.*]

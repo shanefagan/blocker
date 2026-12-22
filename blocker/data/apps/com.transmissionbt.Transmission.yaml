@@ -19,5 +19,5 @@ permissions:
     - {path: /mnt, mode: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, org.gnome.SessionManager]
+      org.a11y.Bus, org.freedesktop.FileManager1, org.gnome.SessionManager]
     own: [com.transmissionbt.Transmission.*, org.mpris.MediaPlayer2.com.transmissionbt.Transmission.*, org.mpris.MediaPlayer2.transmission-gtk.*]

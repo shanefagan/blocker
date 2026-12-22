@@ -178,7 +178,7 @@ def start_dbus_proxy(profile: BwrapProfile, identity: portal_files.PortalIdentit
     argv = [exe, f"--fd={w_fd}", session_bus_address(), sock_path, *dbus_proxy_args(profile)]
     fds = (w_fd,)
     if identity is not None:
-        argv = [*identity.proxy_prefix(), *argv]
+        argv = [*identity.proxy_prefix(session_bus_path()), *argv]
         fds = (w_fd, identity.info_fd)
     try:
         proc = subprocess.Popen(argv, pass_fds=fds, stdin=subprocess.DEVNULL)
@@ -244,7 +244,8 @@ class PreparedLaunch:
 @contextlib.contextmanager
 def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = None) -> Iterator[PreparedLaunch]:
     """Set up proxy/seccomp/landlock for one launch; everything is released on exit."""
-    from blocker.backends.bwrap import build_bwrap_argv
+    from blocker.backends import open_outside
+    from blocker.backends.bwrap import _resolve_bwrap_exec_command, build_bwrap_argv, desktop_exec_arg
 
     warnings: list[str] = []
     proxy: DbusProxy | None = None
@@ -284,11 +285,17 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
         if proxy is not None and profile.unshare_pid:
             with contextlib.suppress(OSError):
                 slot, slot_fd = _instance_slot(profile)
-        documents = None
+        documents, links = None, []
         if proxy is not None and proxy.identity is not None:
             documents = portal_files.documents_dir(profile.app_id)
             extra_exec_args, notes = portal_files.forward_files(list(extra_exec_args or []), profile)
             warnings += notes
+            with contextlib.suppress(OSError):
+                links = open_outside.link_launchers(
+                    desktop_exec_arg(_resolve_bwrap_exec_command()),
+                    profile.desktop_filename or f"{profile.app_id}.desktop",
+                    profile.home_mode in ("real_ro", "real_rw"),
+                )
         argv = build_bwrap_argv(
             profile,
             extra_exec_args=extra_exec_args,
@@ -296,6 +303,7 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             dbus_proxy_socket=proxy.socket_path if proxy else None,
             seccomp_fd=seccomp_fd,
             documents_dir=str(documents) if documents else None,
+            links=links,
         )
         if slot:
             # Use up `slot` process IDs, then run the app as the next one (without the last `exit`

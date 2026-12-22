@@ -17,6 +17,4 @@ permissions:
     - {path: /mnt, mode: rw}
     - {path: /run/media, mode: rw}
   session-bus:
-    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
-      org.a11y.Bus, org.freedesktop.FileManager1]
     own: [org.gnome.TextEditor.*]
