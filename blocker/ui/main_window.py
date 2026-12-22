@@ -26,8 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import APP_NAME, __version__, policy_render
-from blocker.backends import log_digest, netmon_client
+from blocker import APP_NAME, __version__, policy_render, review, settings
+from blocker.backends import launcher_exec, log_digest, netmon_client, userns
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
     is_apparmor_service_active,
@@ -56,7 +56,7 @@ from blocker.backends.net_intel import (
 )
 from blocker.backends.networks import NetworkView, load_network_view
 from blocker.backends.polkit import ChangeQueue
-from blocker.backends.risk import app_risk
+from blocker.backends.risk import Risk, app_risk, protection_label
 from blocker.backends.system_posture import SystemPostureReport, collect_system_posture
 from blocker.backends.ufw import load_ufw_state
 from blocker.backends.unused_apps import UnusedReport, analyze_unused_apps
@@ -72,6 +72,7 @@ from blocker.ui.ebpf_client import EbpfMonitorClient
 from blocker.ui.history_page import HistoryPage
 from blocker.ui.posture_page import SystemPosturePage
 from blocker.ui.radar_page import NetworkRadarPage
+from blocker.ui.review_page import SEEN_KEY, ReviewPage
 from blocker.ui.ufw_page import UfwPage
 from blocker.ui.unused_page import UnusedAppsPage
 
@@ -86,6 +87,7 @@ class _SystemStateSnapshot:
     ufw_state: UfwState
     apps: list[DesktopApp]
     bwrap_ok: bool
+    bwrap_blocked: bool
     complain_activity: dict[str, ProfileComplaintStats]
     observed_runs: dict[str, float]
     log_suggestions: dict[str, list[AppArmorLogSuggestion]]
@@ -99,6 +101,7 @@ class _SystemStateSnapshot:
     log_info: LogInfo | None = None
     plan: Plan | None = None  # None: the plan could not be worked out
     unused_report: UnusedReport = field(default_factory=UnusedReport)
+    risks: dict[str, Risk] = field(default_factory=dict)
 
 
 def _log_info() -> LogInfo:
@@ -120,6 +123,7 @@ class _StateRefreshWorker(QThread):
     """Collects AppArmor, UFW, journalctl, ELF, xattr, and Polkit state off the GUI thread."""
 
     snapshotReady = Signal(object)
+    cardsReady = Signal(object, object)  # review.Facts, its cards
 
     def __init__(
         self,
@@ -136,6 +140,7 @@ class _StateRefreshWorker(QThread):
             self._collect()
 
     def _collect(self) -> None:
+        launcher_exec.upgrade_entries()  # entries from older versions: let them outlive Blocker too
         worker_db = HistoryDB(self._db_path)
         worker_db.scan_system_for_problematic_changes()
 
@@ -154,6 +159,7 @@ class _StateRefreshWorker(QThread):
         )
         apply_coverage(apps)  # instances of wrapped apps running outside their sandbox
         bwrap_ok = is_bwrap_available()
+        bwrap_blocked = userns.blocked()
         complain_activity = scan_complain_activity(window_days=7) if mac.apparmor else {}
         observed_runs = update_observed_profile_runs(running_map, profiles) if mac.apparmor else {}
         log_suggestions = scan_apparmor_log_suggestions(window_days=7) if mac.apparmor else {}
@@ -168,7 +174,7 @@ class _StateRefreshWorker(QThread):
         view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state, networks=networks)
         profiles_by_file = {p.filename: p for p in profiles}
         try:
-            plan = build_plan(apps, profiles_by_file, bwrap_ok=bwrap_ok, firewall=view)
+            plan = build_plan(apps, profiles_by_file, bwrap_ok=bwrap_ok, bwrap_blocked=bwrap_blocked, firewall=view)
         except Exception:
             logging.getLogger(__name__).exception("Could not work out the plan")
             plan = None
@@ -177,7 +183,7 @@ class _StateRefreshWorker(QThread):
             unused_report = analyze_unused_apps(apps, risks)
         except Exception:
             logging.getLogger(__name__).exception("Could not analyze unused apps")
-            unused_report = UnusedReport()
+            risks, unused_report = {}, UnusedReport()
 
         self.snapshotReady.emit(
             _SystemStateSnapshot(
@@ -189,6 +195,7 @@ class _StateRefreshWorker(QThread):
                 ufw_state=ufw_state,
                 apps=apps,
                 bwrap_ok=bwrap_ok,
+                bwrap_blocked=bwrap_blocked,
                 complain_activity=complain_activity,
                 observed_runs=observed_runs,
                 log_suggestions=log_suggestions,
@@ -202,8 +209,25 @@ class _StateRefreshWorker(QThread):
                 log_info=log_info,
                 plan=plan,
                 unused_report=unused_report,
+                risks=risks,
             )
         )
+        facts = review.Facts(
+            apps=apps,
+            profiles=profiles_by_file,
+            labels={a.app_id: protection_label(a, profiles_by_file, apparmor=mac.apparmor) for a in apps},
+            risks=risks,
+            report=unused_report,
+            plan=plan,
+            activity=complain_activity,
+            observed_runs=observed_runs,
+            bwrap_ok=bwrap_ok,
+            bwrap_blocked=bwrap_blocked,
+        )
+        try:
+            self.cardsReady.emit(facts, review.cards(facts))
+        except Exception:
+            logging.getLogger(__name__).exception("Could not work out what to review")
 
 
 class _NetTickWorker(QThread):
@@ -311,8 +335,10 @@ class MainWindow(QMainWindow):
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
+        self._first_page = 0 if settings.get(SEEN_KEY, False) else 7  # the first start explains itself
 
         nav_items = [
+            ("Review", "view-task", 7),
             ("Applications", "applications-all", 0),
             ("Unused Apps", "user-trash", 6),
             ("Network Radar", "network-workgroup", 1),
@@ -331,11 +357,13 @@ class MainWindow(QMainWindow):
                 btn.setIconSize(QSize(18, 18))
             btn.setCheckable(True)
             btn.setAccessibleName(label)
-            if idx == 0:
+            if idx == self._first_page:
                 btn.setChecked(True)
             btn.clicked.connect(lambda _=False, p=idx: self.switch_to_page(p))
             self.nav_group.addButton(btn, idx)
             rl.addWidget(btn)
+            if idx == 7:
+                self._review_nav_btn = btn
             if idx == 4:
                 self._history_nav_btn = btn
             if idx == 2:
@@ -441,6 +469,7 @@ class MainWindow(QMainWindow):
         self.history_page = HistoryPage(db=self.db, queue=self.queue, parent=self.stack)
         self.posture_page = SystemPosturePage(parent=self.stack)
         self.unused_page = UnusedAppsPage(parent=self.stack)
+        self.review_page = ReviewPage(queue=self.queue, parent=self.stack)
 
         self.app_page.refreshRequested.connect(self.reload_system_state)
         self.app_page.reviewRequested.connect(self._open_review_dialog)
@@ -451,6 +480,8 @@ class MainWindow(QMainWindow):
         self.history_page.stateRestored.connect(self.reload_system_state)
         self.posture_page.refreshRequested.connect(self.reload_system_state)
         self.unused_page.refreshRequested.connect(self.reload_system_state)
+        self.review_page.refreshRequested.connect(self.reload_system_state)
+        self.review_page.countChanged.connect(self._on_review_count)
         self.unused_page.inspectAppRequested.connect(self._jump_to_app_in_workbench)
 
         self.stack.addWidget(self.app_page)
@@ -460,6 +491,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.history_page)
         self.stack.addWidget(self.posture_page)
         self.stack.addWidget(self.unused_page)
+        self.stack.addWidget(self.review_page)
+        self.stack.setCurrentIndex(self._first_page)
         rc_l.addWidget(self.stack, stretch=1)
         self._apply_mac_support(detect_mac_support())  # before the first snapshot, so nothing flashes
 
@@ -649,6 +682,10 @@ class MainWindow(QMainWindow):
         if not mac.apparmor and self.stack.currentWidget() is self.apparmor_page:
             self.switch_to_page(0)
 
+    def _on_review_count(self, n: int) -> None:
+        text = tr("Review")
+        self._review_nav_btn.setText(f"  {text} ({n})" if n else f"  {text}")
+
     def switch_to_page(self, index: int) -> None:
         if index == 2 and not self._mac.apparmor:
             index = 0
@@ -677,6 +714,7 @@ class MainWindow(QMainWindow):
         ebpf_map = dict(self.ebpf.traffic_by_exe) if self.ebpf.is_running else None
         worker = _StateRefreshWorker(self.db.path, ebpf_map, parent=self)
         worker.snapshotReady.connect(self._apply_state_snapshot)
+        worker.cardsReady.connect(self.review_page.set_cards)
         worker.finished.connect(self._on_refresh_worker_finished)
         worker.finished.connect(worker.deleteLater)
         self._refresh_worker = worker
@@ -725,7 +763,11 @@ class MainWindow(QMainWindow):
                     value="Active" if ufw_on else "Off", n_rules=len(ufw_state.rules)
                 )
             )
-        self.rail_bwrap_lbl.setText(tr("● bwrap: {value}").format(value="Ready" if snap.bwrap_ok else "Missing"))
+        self.rail_bwrap_lbl.setText(
+            tr("● bwrap: {value}").format(
+                value=tr("Missing") if not snap.bwrap_ok else tr("Blocked") if snap.bwrap_blocked else tr("Ready")
+            )
+        )
         sb_dot = "●" if snap.posture.secure_boot_variant == "green" else "○"
         self.rail_platform_lbl.setText(
             tr("{sb_dot} SB: {secure_boot_state} · {tpm_state}").format(

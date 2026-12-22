@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.32.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.33.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -34,6 +34,11 @@ for the most recent active change, or
 to revert all problematic changes. Add
 .B \-\-force
 to overwrite files that changed after the transaction.
+.TP
+.B undo\-all \fR[\fB\-\-yes\fR]
+Put back everything Blocker has in effect here: menu and login entries that start in a sandbox,
+AppArmor profiles and rules it made, SELinux limits, the network monitor and access to auditd's log.
+It lists all of it and asks first. AppArmor modes, firewall rules and your permissions stay.
 .TP
 .BI "export " "DIR|FILE.json" "\fR (or " export\-rules ")"
 Export personal Bubblewrap, AppArmor and UFW rules. With a

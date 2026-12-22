@@ -228,7 +228,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/systemd-run ix,
   /usr/bin/blocker-bwrap-exec ux,
   /usr/bin/xdg-dbus-proxy ix,
-  /usr/bin/bwrap ux,
+  # (under its own profile where there is one: Ubuntu lets it work only then)
+  /usr/bin/bwrap pux,
   /usr/bin/pasta ux,
 
   # Site-specific and Blocker local overrides

@@ -56,7 +56,7 @@ def test_a_user_entry_is_wrapped_in_place_and_put_back(autostart):
     app = _app([_helper(path)])
     (change,) = autostart_wrap.wrap_autostart(app, record_history=False)
     text = path.read_text()
-    assert f"Exec={RUNNER} --app-id signalrgb -- --silent" in text
+    assert f"exec {RUNNER} --app-id signalrgb -- --silent; exec /opt/signalrgb/SignalRgb --silent" in text
     assert "X-Blocker-Orig-Exec=/opt/signalrgb/SignalRgb --silent" in text
     assert "X-Blocker-Autostart-Copy" not in text
     assert change.existed and change.before == SIGNALRGB

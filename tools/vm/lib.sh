@@ -1,0 +1,108 @@
+# Shared by the checks in this folder. They run as root in a VM vm.sh starts, next to the packages;
+# the changes themselves are asked for as an ordinary user, "tester".
+failed=0
+url=https://example.com/
+say() { printf '\n== %s\n' "$*"; }
+want() { # want DESCRIPTION EXPECTED-REGEX COMMAND...
+    local what=$1 expect=$2 out
+    shift 2
+    # (through a file: a command that outlives its time limit would hold a pipe open for ever)
+    "$@" >/tmp/want.out 2>&1
+    out=$(tr -d '\0' </tmp/want.out)
+    if grep -Eq -- "$expect" <<<"$out"; then
+        echo "ok    $what"
+    else
+        echo "FAIL  $what: expected /$expect/, got:"
+        sed 's/^/      /' <<<"$out" | head -20
+        failed=1
+    fi
+}
+# As the user, in a login session of its own, with the session bus. A stuck command is stopped and
+# what was running is shown.
+as() {
+    timeout -k 5 "${LIMIT:-120}" systemd-run -q --uid=1000 --pipe --wait -p PAMName=login \
+        -E XDG_RUNTIME_DIR=/run/user/1000 -E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+        -E LC_ALL=C.UTF-8 -E HOME=/home/tester "$@" 2>&1 </dev/null | cat  # SELinux keeps systemd from files here
+    local code=${PIPESTATUS[0]}
+    [ $code -ne 124 ] || { echo "stuck: $*"; ps -ef --forest | tail -25; }
+    return $code
+}
+
+service() { systemd-run -q --pipe --wait "$@" 2>&1 | cat; } # as a system service
+
+set_up_user() { # a user manager that stays, and Polkit saying yes to Blocker without a password
+    loginctl enable-linger tester
+    mkdir -p /etc/polkit-1/rules.d
+    cat > /etc/polkit-1/rules.d/00-test.rules <<'JS'
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("com.performativenonsense.blocker.") == 0 && subject.user == "tester") return polkit.Result.YES;
+});
+JS
+    systemctl try-restart polkit
+    sleep 2
+}
+
+menu_entry() { # menu_entry NAME: a system menu entry org.example.NAME that runs NAME
+    printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s %%U\n' "$1" "$1" \
+        > "/usr/share/applications/org.example.$1.desktop"
+}
+
+policy() { # policy NAME YAML: tester's policy for org.example.NAME
+    sudo -u tester mkdir -p /home/tester/.config/blocker/policy.d
+    printf 'blocker: 1\napp: org.example.%s\n%s\n' "$1" "$2" |
+        sudo -u tester tee "/home/tester/.config/blocker/policy.d/org.example.$1.yaml" >/dev/null
+}
+
+# lab-where says which mount namespace it runs in: the login session's, or a sandbox's own
+set_up_where() {
+    printf '#!/bin/sh\necho "lab-where $(readlink /proc/self/ns/mnt) args:$*"\n' > /usr/bin/lab-where
+    chmod 755 /usr/bin/lab-where
+    menu_entry lab-where
+}
+where() { # where COMMAND: "sandbox args:…" or "outside args:…"
+    as sh -c "echo \"here \$(readlink /proc/self/ns/mnt)\"; $1" |
+        awk '$1 == "here" { here = $2 } $1 == "lab-where" { $1 = ($2 == here ? "outside" : "sandbox"); $2 = ""; print; seen = 1; next }
+             { rest = rest $0 "\n" } END { if (!seen) printf "%s", rest }'
+}
+from_menu() { where "gio launch \$HOME/.local/share/applications/org.example.lab-where.desktop /etc/os-release || true; sleep 6"; }
+at_login() { # start what a desktop session starts at login, through systemd as KDE and GNOME do
+    sudo -u tester mkdir -p /home/tester/.config/systemd/user
+    printf '[Unit]\nWants=xdg-desktop-autostart.target\nBefore=xdg-desktop-autostart.target\n' |
+        sudo -u tester tee /home/tester/.config/systemd/user/lab-session.target >/dev/null
+    since=$(date +%s)
+    as systemctl --user stop lab-session.target xdg-desktop-autostart.target
+    where "systemctl --user set-environment XDG_CURRENT_DESKTOP=KDE; systemctl --user daemon-reload
+        systemctl --user start lab-session.target; sleep 6; journalctl --user -o cat --since=@$since | grep -v '^here'"
+}
+
+sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real launch, at login too, and the way back
+    say "A sandboxed app, from the menu and at login"
+    set_up_where
+    sudo -u tester mkdir -p /home/tester/.config/autostart
+    printf '[Desktop Entry]\nType=Application\nName=Where\nExec=lab-where --tray\n' |
+        sudo -u tester tee /home/tester/.config/autostart/lab-where.desktop >/dev/null
+    want "it starts at login before Blocker" "outside +args:--tray" at_login
+    policy lab-where 'sandbox: every-launch'
+    want "apply" "Applied" as blockerctl apply --yes
+    want "the menu starts it in its sandbox" "sandbox +args:.*os-release" from_menu
+    want "so does login" "sandbox +args:--tray" at_login
+    as blockerctl probe org.example.lab-where | tee /tmp/probe.log >/dev/null
+    want "the escape probe passes" "PASS" cat /tmp/probe.log
+    want "in every check" "^0$" grep -c FAIL /tmp/probe.log
+
+    say "Put everything back"
+    want "undo-all lists it" "lab-where" as blockerctl undo-all
+    want "undo-all" "^Done" as blockerctl undo-all --yes
+    want "nothing is left" "Nothing of Blocker's" as blockerctl undo-all
+    want "the limited app has its internet back" "got 200" "${fetch[@]}"
+    want "it starts at login as before" "outside +args:--tray" at_login
+    want "there is no menu entry of Blocker's" "No such file" ls /home/tester/.local/share/applications/org.example.lab-where.desktop
+
+    say "Remove the package with everything in effect"
+    want "apply again" "Applied" as blockerctl apply --yes
+    want "in the sandbox again" "sandbox +args:.*os-release" from_menu
+    want "removed" "" "$@"
+    want "the runner is gone" "No such file" ls /usr/bin/blocker-bwrap-exec
+    want "the menu entry still starts the app" "outside +args:.*os-release" from_menu
+    want "and so does login" "outside +args:--tray" at_login
+}

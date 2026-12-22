@@ -12,6 +12,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from blocker.backends import userns
 from blocker.i18n import count, tr
 
 EFI_VARS_DIR = Path("/sys/firmware/efi/efivars")
@@ -480,6 +481,19 @@ def _check_unpriv_bpf() -> PostureCheck:
 def _check_userns() -> PostureCheck:
     clone_p = Path("/proc/sys/kernel/unprivileged_userns_clone")
     max_p = Path("/proc/sys/user/max_user_namespaces")
+    if userns.blocked():
+        return PostureCheck(
+            check_id="userns",
+            category="kernel",
+            name="Unprivileged User Namespaces",
+            status_label="Blocked",
+            variant="amber",
+            value="apparmor_restrict_unprivileged_userns = 1",
+            summary="This system allows them only to programs with an AppArmor profile, and Bubblewrap has none, "
+            "so no sandbox starts.",
+            guidance="Accept a sandbox on the Review page, or run `blockerctl apply`: either adds the profile.",
+            source_path=str(userns.RESTRICTED),
+        )
     clone_val = _read_text(clone_p)
     max_val = _read_text(max_p)
     if clone_val == "0" or max_val == "0":

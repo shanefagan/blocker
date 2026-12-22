@@ -22,6 +22,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -314,6 +315,25 @@ def confine(target: str, argv: list[str]) -> tuple[bool, str]:
     return True, f"SELinux {verb} these limits for {Path(target).name}: {', '.join(wanted['limits'])}"
 
 
+def remove_all() -> list[str]:
+    """Take every limit away, for when the package is removed: its programs go back to their own
+    labels, and nothing is left in the policy. Returns what failed."""
+    errors, programs, names = [], set(), []
+    for path in sorted(STORE.glob("*.json")) if STORE.is_dir() else []:
+        programs |= {p["path"] for p in (read_state(path) or {}).get("programs", [])}
+        names.append(path.stem)
+        path.unlink()
+    for name in names:
+        ok, msg = sync(name)
+        if not ok:
+            errors.append(f"SELinux module {name}: {msg}")
+    if programs:
+        ok, msg = relabel(sorted(programs))
+        if not ok:
+            errors.append(f"restorecon: {msg}")
+    return errors
+
+
 def restore(paths: list[Path], before: list[dict]) -> list[str]:
     """After a rollback put state files back: load what they say. `before`: the states it replaced."""
     errors = []
@@ -337,3 +357,13 @@ def explain(msg: str) -> str:
     if "onflicting" in msg or "Multiple different specifications" in msg:
         return f"The distribution's SELinux policy already has its own rules for this program.\n{msg}"
     return msg
+
+
+if __name__ == "__main__":  # python3 -m blocker.helper.selinux_module remove-all: run by the packages
+    if sys.argv[1:] != ["remove-all"] or os.geteuid():
+        sys.exit("usage (as root): python3 -m blocker.helper.selinux_module remove-all")
+    try:
+        failed = remove_all()
+    except OSError as exc:
+        failed = [str(exc)]
+    sys.exit("\n".join(failed))

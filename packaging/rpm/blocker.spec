@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.32.0
+Version:        0.33.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -106,6 +106,10 @@ fi
 
 %preun core
 %systemd_preun blocker-netmon.service
+# Without this, apps with SELinux limits would keep them with no way left to change them
+if [ "$1" -eq 0 ] && [ -d /var/lib/blocker/selinux ]; then
+    %{python3} -I -m blocker.helper.selinux_module remove-all || :
+fi
 
 %postun core
 %systemd_postun_with_restart blocker-netmon.service
@@ -149,6 +153,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.33.0-1
+- Review page, protection level, undo-all, launchers that outlive Blocker, Ubuntu 24.04 sandboxes
+
 * Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.32.0-1
 - SELinux holds network, camera, USB and key limits where it runs
 

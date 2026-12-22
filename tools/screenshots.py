@@ -34,12 +34,14 @@ import socket  # noqa: E402
 
 socket.gethostname = lambda: "workstation"  # the flow map names the host
 
+from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from blocker import review  # noqa: E402
 from blocker.backends import audit_log, log_digest  # noqa: E402
 from blocker.backends.history_db import ChangeRecord  # noqa: E402
 from blocker.backends.mac import MacSupport  # noqa: E402
-from blocker.backends.risk import Reason, Risk  # noqa: E402
+from blocker.backends.risk import Reason, Risk, assess, protection_label  # noqa: E402
 from blocker.backends.system_posture import PostureCheck, SystemPostureReport  # noqa: E402
 from blocker.backends.unused_apps import PackageMeta, UnusedGroup, UnusedReport  # noqa: E402
 from blocker.models import (  # noqa: E402
@@ -592,6 +594,7 @@ def demo_snapshot() -> main_window._SystemStateSnapshot:
         ufw_state=ufw,
         apps=apps,
         bwrap_ok=True,
+        bwrap_blocked=False,
         complain_activity={},
         observed_runs={},
         log_suggestions={},
@@ -606,11 +609,26 @@ def demo_snapshot() -> main_window._SystemStateSnapshot:
     )
 
 
+def demo_facts(snap: main_window._SystemStateSnapshot) -> review.Facts:
+    profiles = {p.filename: p for p in snap.profiles}
+    labels = {a.app_id: protection_label(a, profiles) for a in snap.apps}
+    risks = {a.app_id: assess(a, labels[a.app_id]) for a in snap.apps}
+    return review.Facts(snap.apps, profiles, labels, risks, snap.unused_report)
+
+
 def main() -> int:
-    main_window._StateRefreshWorker.run = lambda self: self.snapshotReady.emit(demo_snapshot())
+    def refresh(worker) -> None:
+        snap = demo_snapshot()
+        worker.snapshotReady.emit(snap)
+        facts = demo_facts(snap)
+        worker.cardsReady.emit(facts, review.cards(facts))
+
+    main_window._StateRefreshWorker.run = refresh
     main_window._NetTickWorker.run = lambda self: self.reportsReady.emit({})
     log_digest.background_enabled = lambda: True
     app = QApplication(sys.argv)
+    QIcon.setThemeSearchPaths(["/usr/share/icons"])  # the offscreen platform has no icon theme of its own
+    QIcon.setThemeName("breeze")
     win = main_window.MainWindow()
     win.resize(1440, 860)
     win.show()
@@ -621,11 +639,18 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
 
     def shot(name: str) -> None:
-        for _ in range(20):
+        for _ in range(25):  # long enough for the level bar to arrive
             app.processEvents()
+            time.sleep(0.02)
         win.grab().save(str(OUT / f"{name}.png"))
         print(OUT / f"{name}.png")
 
+    win.switch_to_page(7)
+    page = win.review_page
+    page.start_btn.click()
+    while page._round[page._at].kind != "sandbox" or page._at < 2:
+        page.accept_btn.click() if page.accept_btn.isEnabled() else page.later_btn.click()
+    shot("review")
     win.switch_to_page(0)
     win.app_page.select_app_by_id("org.kde.ktorrent")
     shot("applications-workbench")

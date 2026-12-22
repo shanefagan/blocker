@@ -9,6 +9,8 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
+from blocker.backends.launcher_exec import app_of
+
 USER_AUTOSTART_DIR = Path.home() / ".config" / "autostart"
 SYS_AUTOSTART_DIR = Path("/etc/xdg/autostart")
 USER_SYSTEMD_DIRS = (
@@ -158,17 +160,6 @@ def _has_word(text: str, word: str, *, at_start: bool = False) -> bool:
     return re.search(rf"{before}{re.escape(word)}(?![a-z0-9])", text) is not None
 
 
-def _wrapped_app_id(exec_line: str) -> str:
-    """The app a blocker-bwrap-exec command starts ("" for any other command)."""
-    try:
-        argv = shlex.split(exec_line)
-    except ValueError:
-        return ""
-    if not argv or Path(argv[0]).name != "blocker-bwrap-exec" or "--app-id" not in argv[:-1]:
-        return ""
-    return argv[argv.index("--app-id") + 1]
-
-
 def match_background_units_for_app(
     app_id: str,
     desktop_filename: str,
@@ -186,7 +177,7 @@ def match_background_units_for_app(
         u_name_low = u.name.lower()
         u_stem = u_name_low.removesuffix(".desktop").removesuffix(".service")
         u_bin, _ = _extract_exec_tokens(u.exec_line)
-        if wrapped_for := _wrapped_app_id(u.exec_line):  # Blocker wrote whose entry it is
+        if wrapped_for := app_of(u.exec_line):  # Blocker wrote whose entry it is
             if wrapped_for.lower() == app_id_low:
                 matched.append(u)
             continue

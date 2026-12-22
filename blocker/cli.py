@@ -21,7 +21,7 @@ from blocker.i18n import count
 SIGNATURE_NAMESPACE = "blocker-rules"
 
 
-GUI_PAGES = ("apps", "radar", "apparmor", "ufw", "history", "unused", "posture")
+GUI_PAGES = ("apps", "radar", "apparmor", "ufw", "history", "unused", "posture", "review")
 
 # Legacy `--flag` invocations kept silently compatible for scripts, timers, and upgraded installs
 _LEGACY_ACTIONS: dict[str, tuple[str, str, str]] = {
@@ -68,6 +68,7 @@ CLI_COMMANDS = frozenset(
         "check-policy",
         "history",
         "revert",
+        "undo-all",
         "export-rules",
         "export",
         "import-rules",
@@ -221,6 +222,9 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_rev.add_argument("revert_target", metavar="ID|last|problematic", help="change ID, 'last', or 'problematic'")
     sp_rev.add_argument("--force", action="store_true", help="overwrite files changed after the transaction")
 
+    sp_all = _cmd("undo-all", "put back everything Blocker changed on this system, for example before removing it")
+    sp_all.add_argument("--yes", action="store_true", help="do it without asking")
+
     sp_exp = _cmd("export-rules", "export personal bwrap, AppArmor & UFW rules", aliases=("export",))
     sp_exp.add_argument("export_target", metavar="DIR_OR_JSON", help="output directory or .json bundle path")
     sp_exp.add_argument("--sign-key", metavar="SSH_KEY", help="for a .json export, write an ssh signature")
@@ -298,6 +302,29 @@ def _revert(target: str, *, force: bool) -> int:
             return 2
     ok, msg = db.revert_change(change_id, force=force)
     (sys.stdout if ok else sys.stderr).write(msg + "\n")
+    return 0 if ok else 1
+
+
+def _undo_all(*, assume_yes: bool) -> int:
+    from blocker import undo_all
+
+    undo = undo_all.find()
+    if not undo:
+        print("Nothing of Blocker's is in effect here.")
+        return 0
+    print("This will:")
+    for line in undo.lines():
+        print(f"  - {line}")
+    print(f"\n{undo_all.what_stays()}\n")
+    if not assume_yes:
+        if not sys.stdin.isatty():
+            sys.stderr.write("Nothing changed: add --yes to do it without a terminal to confirm in.\n")
+            return 2
+        if input("Put it all back? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing changed.")
+            return 1
+    ok, message = undo_all.apply(undo)
+    (sys.stdout if ok else sys.stderr).write(f"{message}\n")
     return 0 if ok else 1
 
 
@@ -730,13 +757,15 @@ def _coverage(*, as_json: bool) -> int:
 
 
 def _current_plan() -> tuple[list, dict, object, bool]:
+    from blocker.backends import userns
     from blocker.backends.bwrap import is_bwrap_available
     from blocker.backends.inbound import load_firewall_view
     from blocker.plan import build_plan
 
     apps, profiles = _discover()
     bwrap_ok = is_bwrap_available()
-    plan = build_plan(apps, profiles, bwrap_ok=bwrap_ok, firewall=load_firewall_view())
+    view = load_firewall_view()
+    plan = build_plan(apps, profiles, bwrap_ok=bwrap_ok, bwrap_blocked=userns.blocked(), firewall=view)
     return apps, profiles, plan, bwrap_ok
 
 
@@ -772,6 +801,7 @@ def _plan(*, as_json: bool, diff: bool, out: str | None) -> int:
 
 
 def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
+    from blocker.backends import userns
     from blocker.backends.inbound import load_firewall_view
     from blocker.plan import apply_plan, build_plan, still_planned
 
@@ -809,14 +839,17 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
     if not result.ok:
         return 1
     apps2, profiles2 = _discover()
-    left = still_planned(result.applied, build_plan(apps2, profiles2, bwrap_ok=bwrap_ok, firewall=load_firewall_view()))
+    after = build_plan(
+        apps2, profiles2, bwrap_ok=bwrap_ok, bwrap_blocked=userns.blocked(), firewall=load_firewall_view()
+    )
+    left = still_planned(result.applied, after)
     for item in left:
         sys.stderr.write(f"verify: still differs after applying: {item.change}\n")
     return 4 if result.verify or left else 0
 
 
 def _status(*, as_json: bool) -> int:
-    from blocker.backends import selinux
+    from blocker.backends import selinux, userns
     from blocker.backends.inbound import load_firewall_view
     from blocker.backends.mac import detect_mac_support
     from blocker.backends.risk import app_risk
@@ -832,6 +865,7 @@ def _status(*, as_json: bool) -> int:
         profiles,
         plan,
         bwrap_ok=bwrap_ok,
+        bwrap_blocked=userns.blocked(),
         apparmor_ok=aa_ok,
         selinux=("enforcing" if selinux.enforcing() else "permissive") if detect_mac_support().selinux else "",
         firewall=view.backend,
@@ -1072,6 +1106,8 @@ def run(ns: argparse.Namespace) -> int:
         return _history()
     if action == "revert":
         return _revert(ns.revert_target, force=ns.force)
+    if action == "undo-all":
+        return _undo_all(assume_yes=ns.yes)
     if action == "export-rules":
         return _export(ns.export_target, ns.sign_key)
     if action == "import-rules":

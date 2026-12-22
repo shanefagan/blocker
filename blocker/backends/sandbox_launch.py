@@ -23,7 +23,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.backends import landlock, portal_files, seccomp_filter, wayland_context
+from blocker.backends import landlock, portal_files, seccomp_filter, userns, wayland_context
+from blocker.i18n import tr
 from blocker.models import BwrapProfile
 
 PROXY_READY_TIMEOUT_S = 5.0
@@ -246,8 +247,11 @@ class PreparedLaunch:
 def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = None) -> Iterator[PreparedLaunch]:
     """Set up proxy/seccomp/landlock for one launch; everything is released on exit."""
     from blocker.backends import open_outside
-    from blocker.backends.bwrap import _resolve_bwrap_exec_command, build_bwrap_argv, desktop_exec_arg
+    from blocker.backends.bwrap import _resolve_bwrap_exec_command, build_bwrap_argv
+    from blocker.backends.launcher_exec import desktop_exec_arg
 
+    if userns.blocked():
+        raise RuntimeError(tr("This system stops sandboxes. Run blockerctl apply once, and Bubblewrap may make them."))
     warnings: list[str] = []
     proxy: DbusProxy | None = None
     context: wayland_context.SecurityContext | None = None
@@ -337,12 +341,15 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             context.close()
 
 
-def _notify(app: str, warnings: list[str]) -> None:
+def notify(title: str, text: str) -> None:
+    """Say it on the desktop, unless a terminal shows it: started from a menu, nobody sees stderr."""
+    if sys.stderr.isatty():
+        return
     exe = shutil.which("notify-send")
     if exe:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             subprocess.run(
-                [exe, "--app-name=Blocker", "--", f"{app}: sandbox started with limits", "\n".join(warnings)],
+                [exe, "--app-name=Blocker", "--", title, text],
                 timeout=3,
                 check=False,
                 stderr=subprocess.DEVNULL,
@@ -354,7 +361,8 @@ def run_sandboxed(profile: BwrapProfile, extra_exec_args: list[str] | None = Non
     with prepare_launch(profile, extra_exec_args) as launch:
         for w in launch.warnings:
             sys.stderr.write(f"blocker-bwrap-exec: warning: {w}\n")
-        if launch.warnings and not sys.stderr.isatty():
-            _notify(profile.app_name or profile.app_id, launch.warnings)  # started from a menu: nobody sees stderr
+        if launch.warnings:
+            app = profile.app_name or profile.app_id
+            notify(tr("{app}: sandbox started with limits").format(app=app), "\n".join(launch.warnings))
         res = subprocess.run(launch.argv, pass_fds=launch.pass_fds, preexec_fn=launch.preexec_fn, check=False)
         return res.returncode

@@ -24,6 +24,7 @@ def status_report(
     plan: Plan,
     *,
     bwrap_ok: bool,
+    bwrap_blocked: bool = False,
     apparmor_ok: bool,
     selinux: str = "",
     firewall: str,
@@ -41,6 +42,7 @@ def status_report(
         "version": blocker_version(),
         "layers": {
             "bubblewrap": bwrap_ok,
+            "bubblewrap_blocked": bwrap_blocked,  # installed, but the system stops it (backends.userns)
             "apparmor": apparmor_ok,
             "selinux": selinux,  # "enforcing", "permissive" or "" where Blocker doesn't use it
             "firewall": firewall,
@@ -134,7 +136,8 @@ def format_status(report: dict[str, Any]) -> str:
     lay, pol, plan, cov, health = (report[k] for k in ("layers", "policy", "plan", "coverage", "health"))
     lines = [f"Blocker {report['version']}"]
 
-    parts = [f"Bubblewrap {'ready' if lay['bubblewrap'] else 'missing'}"]
+    ready = "blocked by this system" if lay.get("bubblewrap_blocked") else "ready"
+    parts = [f"Bubblewrap {ready if lay['bubblewrap'] else 'missing'}"]
     if lay["apparmor"]:
         aa = lay["apparmor_profiles"]
         recorded = f", {aa['modes_recorded']} modes recorded" if aa["modes_recorded"] else ""

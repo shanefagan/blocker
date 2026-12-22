@@ -7,5 +7,13 @@ post_upgrade() {
 
 pre_remove() {
     [ -d /run/systemd/system ] && systemctl disable --now blocker-netmon.service 2>/dev/null
+    # Without this, apps with SELinux limits would keep them with no way left to change them
+    [ -d /var/lib/blocker/selinux ] && /usr/bin/python3 -I -m blocker.helper.selinux_module remove-all
+    return 0
+}
+
+post_remove() {
+    # pacman keeps what programs wrote themselves: say where it is
+    [ -d /var/lib/blocker ] && echo "Blocker's record of the system changes it made is still in /var/lib/blocker"
     return 0
 }

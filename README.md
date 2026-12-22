@@ -11,6 +11,10 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 
 ## Screenshots
 
+**Review:** what is worth doing next, one card at a time. Nothing changes until you apply the list at the end.
+
+![Review](docs/screenshots/review.png)
+
 **Applications:** each app's permissions, privilege level, portal grants, autostart helpers and network use.
 
 ![Applications](docs/screenshots/applications-workbench.png)
@@ -57,6 +61,15 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   checked again on the root side and applied as one transaction. Polkit has an action for each kind of
   change, so changes that only make things stricter can be allowed without a password. See
   [docs/service.md](docs/service.md).
+
+### Review
+- Opens on what is worth doing next, one card at a time, the most useful first: ready-made sandboxes
+  for apps you have, AppArmor profiles that ran quietly long enough to enforce, apps you don't use,
+  leftovers, AI suggestions, and settings that drifted.
+- Accept a card, put it off or never see it again. The list at the end is applied with one password,
+  and can be undone in one go. **Try It Now** starts an app once in the sandbox a card proposes.
+- The protection level is how much of what your apps could do is held back, worked out from what
+  really confines each of them.
 
 ### Policy files
 - Each app's permissions live in a small YAML file that says what the app may reach, not how a tool
@@ -222,6 +235,15 @@ just install core    # blocker-core alone
 just uninstall       # removes them; your policies, sandboxes and history stay in your home folder
 ```
 
+### Removing it
+
+Apps keep working when you remove Blocker: menu and login entries that start in a sandbox start the
+app directly once Blocker is gone, and removing the package takes its SELinux limits away. To undo
+the rest too, run `blockerctl undo-all` first, or use **Put Everything Back** on the Change History
+page. It takes back the AppArmor profiles and rules Blocker made and lists everything before it does.
+What stays is in `~/.config/blocker`, `~/.local/share/blocker` (separate homes of sandboxed apps, with
+their files), `~/.local/state/blocker` and `~/.cache/blocker`.
+
 ## Command line
 
 `blockerctl` does the same without the GUI (it never imports Qt, and blocker-core installs it
@@ -235,6 +257,7 @@ blockerctl apply [FILE] [--yes]             # apply the plan as one transaction,
 blockerctl unused [DAYS|never] [--all] [--json]  # idle distro, Flatpak & AppImage apps (default: 30 days)
 blockerctl permissions APP_ID [--json]      # what an app can reach and which layer enforces each limit
 blockerctl risk [APP_ID] [--json]           # apps rated low/medium/high with reasons; one app with its ports
+blockerctl undo-all [--yes]                 # put back everything Blocker has in effect here
 blockerctl digest                           # read what's new in AppArmor's log into Blocker's summary
 blockerctl networks [--trust CIDR|current] [--untrust CIDR]  # the networks here, and which you trust
 blockerctl coverage [--json]                # sandboxed apps running outside their sandbox (exit 3)

@@ -118,25 +118,35 @@ jobs:
             target/rpm/RPMS/*/*.rpm
             target/rpm/SRPMS/*.rpm
 
-  selinux:
-    # A real Fedora in a VM: containers share this runner's kernel, which has no SELinux
-    needs: rpm
+  vm:
+    # Real distributions in VMs: containers share this runner's kernel, so they have neither
+    # Fedora's SELinux nor Ubuntu's AppArmor rules about user namespaces
+    needs: [deb, rpm]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {distro: fedora, script: fedora.sh, package: rpm}
+          - {distro: debian-13, script: debian.sh, package: deb}
+          - {distro: ubuntu-24.04, script: debian.sh, package: deb}
+          - {distro: ubuntu-26.04, script: debian.sh, package: deb}
+    name: vm (${{ matrix.distro }})
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: blocker-rpm
-          path: rpm
+          name: blocker-${{ matrix.package }}
+          path: packages
       - name: Let this user use KVM, install QEMU
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
-      - name: Limits hold on Fedora with SELinux enforcing
-        run: bash tools/selinux/vm.sh tools/selinux/check.sh $(find rpm -name 'blocker*.noarch.rpm')
+      - name: Install it, use it, remove it
+        run: bash tools/vm/vm.sh ${{ matrix.distro }} tools/vm/${{ matrix.script }} $(find packages -name 'blocker*.noarch.rpm' -o -name '*.deb')
 
   arch:
     runs-on: ubuntu-24.04

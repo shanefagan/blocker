@@ -14,11 +14,12 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from blocker.backends import open_outside
-from blocker.backends.desktop_apps import _clean_exec_to_binary, strip_desktop_field_codes
+from blocker.backends import launcher_exec, open_outside
+from blocker.backends.desktop_apps import _clean_exec_to_binary, system_desktop_file
 from blocker.models import BwrapExtraBind, BwrapProfile, DesktopApp
 from blocker.xdg_dirs import user_dir
 
@@ -866,7 +867,7 @@ def build_bwrap_argv(
         argv += ["--seccomp", str(seccomp_fd)]
     argv += profile.custom_args
 
-    target_argv = strip_desktop_field_codes(profile.exec_cmd) or [profile.app_id]
+    target_argv = launcher_exec.program_argv(profile.exec_cmd) or [profile.app_id]
     return [*argv, "--", *target_argv, *(extra_exec_args or [])]
 
 
@@ -927,19 +928,28 @@ def scope_unit_name(app_id: str) -> str:
     return f"app-blocker-{safe}-{secrets.token_hex(4)}.scope"
 
 
-def launch_in_bwrap(profile: BwrapProfile, extra_args: list[str] | None = None) -> SandboxProcess:
+def launch_in_bwrap(
+    profile: BwrapProfile, extra_args: list[str] | None = None, *, once: bool = False
+) -> SandboxProcess:
     """Start the app through blocker-bwrap-exec in its own systemd user scope.
 
     The runner owns the D-Bus proxy, seccomp filter and Landlock domain for the app's lifetime,
     output goes to a per-app log file (never an undrained pipe), and the app outlives Blocker.
+    once = with exactly this profile, whatever is saved for the app, and without saving it.
     """
     runner = _resolve_bwrap_exec_command()
-    cmd = [runner, "--app-id", profile.app_id, "--", *(extra_args or [])]
+    LOG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    which = ["--app-id", profile.app_id]
+    if once:
+        fd, path = tempfile.mkstemp(prefix="try-", suffix=".json", dir=LOG_DIR)  # the runner deletes it
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(dataclasses.asdict(profile), fh)
+        which = ["--once", path]
+    cmd = [runner, *which, "--", *(extra_args or [])]
     unit = scope_unit_name(profile.app_id)
     systemd_run = shutil.which("systemd-run")
     if systemd_run:
         cmd = [systemd_run, "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", *cmd]
-    LOG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     log_path = LOG_DIR / f"{_sanitize_app_id(profile.app_id)}.log"
     env = dict(os.environ, BLOCKER_SCOPE_UNIT=unit if systemd_run else "")
     with log_path.open("wb") as log_fh:
@@ -970,23 +980,6 @@ def _resolve_bwrap_exec_command() -> str:
     return str(WRAPPER_BIN)
 
 
-_EXEC_SAFE = re.compile(r"[A-Za-z0-9_@+=:,./-]+")
-# Inside Exec's double quotes: a backslash escape for the shell-like parser, doubled for the key file
-_EXEC_ESCAPES = {'"': '\\\\"', "`": "\\\\`", "$": "\\\\$", "\\": "\\\\\\\\"}
-
-
-def desktop_exec_arg(arg: str) -> str:
-    """One argument for a desktop entry's Exec key, quoted the way the Desktop Entry spec says.
-
-    Reserved characters need double quotes, and inside them `"`, `$`, backquote and backslash
-    take a backslash, which the key file itself stores doubled. A literal % is written %%.
-    """
-    arg = arg.replace("%", "%%")
-    if _EXEC_SAFE.fullmatch(arg):
-        return arg
-    return '"' + "".join(_EXEC_ESCAPES.get(c, c) for c in arg) + '"'
-
-
 def install_desktop_override(
     app: DesktopApp,
     profile: BwrapProfile,
@@ -1009,69 +1002,17 @@ def install_desktop_override(
 
     src_path = Path(app.desktop_path)
 
-    field_code = ""
-    for code in ("%U", "%u", "%F", "%f"):
-        if code in app.exec_line:
-            field_code = f" {code}"
-            break
-
-    wrapped_exec = f"{desktop_exec_arg(runner_cmd)} --app-id {desktop_exec_arg(app.app_id)} --{field_code}"
-
-    if src_path.exists():
-        raw_lines = src_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    else:
-        raw_lines = [
-            "[Desktop Entry]",
-            "Type=Application",
-            f"Name={app.name}",
-            f"Icon={app.icon_name}",
-            f"Exec={app.exec_line}",
-        ]
-
-    out_lines: list[str] = []
-    in_main_entry = False
-    replaced_main_exec = False
-    existing_actions = ""
-
-    for line in raw_lines:
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if in_main_entry:
-                out_lines.extend(_build_entry_footer(app.exec_line, existing_actions))
-            in_main_entry = stripped == "[Desktop Entry]"
-            out_lines.append(line)
-            continue
-
-        if in_main_entry:
-            if stripped.startswith(("X-Blocker-Bwrap=", "X-Blocker-Orig-Exec=")):
-                continue
-            if stripped.startswith("Actions="):
-                existing_actions = stripped.split("=", 1)[1].strip()
-                continue
-            if stripped.startswith("Exec=") and not replaced_main_exec:
-                out_lines.append(f"Exec={wrapped_exec}")
-                replaced_main_exec = True
-                continue
-            if stripped.startswith("DBusActivatable="):
-                out_lines.append("DBusActivatable=false")
-                continue
-
-        out_lines.append(line)
-
-    if in_main_entry:
-        out_lines.extend(_build_entry_footer(app.exec_line, existing_actions))
-
-    if "[Desktop Action BlockerUnsandboxed]" not in "\n".join(out_lines):
-        out_lines.extend(
-            [
-                "",
-                "[Desktop Action BlockerUnsandboxed]",
-                "Name=Launch Without Blocker Sandbox",
-                f"Exec={app.exec_line}",
-            ]
-        )
-
-    after_desk = "\n".join(out_lines) + "\n"
+    # The user's own entry (perhaps the app's only one) is wrapped in place and put back when the app
+    # is unwrapped; otherwise Blocker makes a copy of the system's, and deletes it then
+    system_entry = system_desktop_file(target_path.name) is not None
+    copy = not desk_existed or launcher_exec.made_by_blocker(before_desk, system_entry=system_entry)
+    source = f"[Desktop Entry]\nType=Application\nName={app.name}\nIcon={app.icon_name}\nExec={app.exec_line}\n"
+    if not copy:
+        source = before_desk
+    elif src_path.exists():
+        source = src_path.read_text(encoding="utf-8", errors="replace")
+    source = launcher_exec.unwrapped(source)
+    after_desk = launcher_exec.wrap_entry(source, runner_cmd, app.app_id, app.exec_line, copy=copy)
     target_path.write_text(after_desk, encoding="utf-8")
     _refresh_desktop_db()
     _set_policy_sandbox(profile.app_id, "every-launch")
@@ -1100,16 +1041,6 @@ def install_desktop_override(
     return target_path
 
 
-def _build_entry_footer(orig_exec: str, existing_actions: str) -> list[str]:
-    acts = [a for a in existing_actions.split(";") if a and a != "BlockerUnsandboxed"]
-    acts.append("BlockerUnsandboxed")
-    return [
-        "X-Blocker-Bwrap=true",
-        f"X-Blocker-Orig-Exec={orig_exec}",
-        f"Actions={';'.join(acts)};",
-    ]
-
-
 def _set_policy_sandbox(app_id: str, mode: str) -> None:
     from blocker import policy, policy_render
 
@@ -1123,17 +1054,27 @@ def remove_desktop_override(
     *,
     app_id: str = "",
     record_history: bool = True,
+    keep_policy: bool = False,
     db=None,
 ) -> bool:
+    """Make an app's menu entry start it outside the sandbox again, as before. keep_policy = its
+    policy still asks for the sandbox, for `blockerctl apply` to put back."""
     target = USER_APPS_DIR / desktop_filename
     if not target.exists():
         return False
     with contextlib.suppress(OSError):
         txt = target.read_text(encoding="utf-8", errors="replace")
         if "X-Blocker-Bwrap=true" in txt:
-            target.unlink()
+            system_entry = system_desktop_file(target.name) is not None
+            copy = launcher_exec.made_by_blocker(txt, system_entry=system_entry)
+            after = "" if copy else launcher_exec.unwrapped(txt)
+            if after:
+                launcher_exec.write(target, after)
+            else:
+                target.unlink()
             _refresh_desktop_db()
-            _set_policy_sandbox(app_id or desktop_filename.removesuffix(".desktop"), "on-demand")
+            if not keep_policy:
+                _set_policy_sandbox(app_id or desktop_filename.removesuffix(".desktop"), "on-demand")
             from blocker.backends.autostart_wrap import unwrap_autostart
 
             unwrap_autostart(app_id or desktop_filename.removesuffix(".desktop"), record_history=record_history, db=db)
@@ -1155,7 +1096,7 @@ def remove_desktop_override(
                     desktop_file=target,
                     desktop_existed_before=True,
                     before_desktop_text=txt,
-                    after_desktop_text="",
+                    after_desktop_text=after,
                 )
             return True
     return False

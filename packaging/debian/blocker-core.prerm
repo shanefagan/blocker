@@ -5,4 +5,9 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
     deb-systemd-invoke stop blocker-netmon.service || true
 fi
 
+# Without this, apps with SELinux limits would keep them with no way left to change them
+if [ "$1" = remove ] && [ -d /var/lib/blocker/selinux ]; then
+    python3 -I -m blocker.helper.selinux_module remove-all || true
+fi
+
 #DEBHELPER#

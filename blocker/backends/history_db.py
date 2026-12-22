@@ -315,6 +315,11 @@ def build_inverse_privileged_actions(actions: list[PrivilegedAction]) -> list[tu
             )
             inv_actions.append(dataclasses.asdict(inv))
 
+        elif act.kind == "network_monitor":
+            before_txt, after_txt = ("off", "on") if act.enabled else ("on", "off")
+            inv = dataclasses.replace(act, description=f"Undo: {act.description}", enabled=not act.enabled)
+            inv_actions.append(dataclasses.asdict(inv))
+
         elif act.kind == "pacman_install":
             after_txt = " ".join(shlex.quote(x) for x in act.argv)
 
@@ -482,6 +487,9 @@ class HistoryDB:
             elif act.kind in ("audit_log_group", "audit_retention"):
                 layers.add("auditd")
                 subjects.append("auditd")
+            elif act.kind == "network_monitor":
+                layers.add("monitor")
+                subjects.append("monitor")
             elif act.kind == "selinux_confine":
                 layers.add("selinux")
                 subjects.append(Path(act.target_path).name)

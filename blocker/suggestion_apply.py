@@ -30,7 +30,14 @@ from blocker.backends.apparmor import (
     validate_profile_text,
 )
 from blocker.backends.bwrap import format_bwrap_command_preview
-from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, DesktopApp, PrivilegedAction
+from blocker.models import (
+    AppArmorManagedOverrides,
+    AppArmorMode,
+    AppArmorProfile,
+    BwrapProfile,
+    DesktopApp,
+    PrivilegedAction,
+)
 from blocker.suggestions import Suggestion
 
 
@@ -90,7 +97,6 @@ def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list
     """Privileged actions for the AppArmor part, mirroring what the editor would stage."""
     if not sug.apparmor:
         return []
-    actions: list[PrivilegedAction] = []
     ov = dataclasses.replace(profile.managed_overrides, xdg_access=dict(profile.managed_overrides.xdg_access))
     for key, val in sug.apparmor.items():
         if key == "xdg_access":
@@ -98,22 +104,28 @@ def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list
         elif key != "mode":
             setattr(ov, key, val)
 
+    mode = AppArmorMode(sug.apparmor["mode"]) if "mode" in sug.apparmor else profile.mode
+    return profile_actions(profile, ov, mode, f"(AI suggestion {sug.id})")
+
+
+def profile_actions(
+    profile: AppArmorProfile, ov: AppArmorManagedOverrides, mode: AppArmorMode, tag: str
+) -> list[PrivilegedAction]:
+    """The changes that give a profile these deny switches and this mode, however its package and
+    distribution want modes changed. ValueError when the result doesn't compile."""
+    actions: list[PrivilegedAction] = []
     local_rel = profile.local_include or f"local/{profile.filename}"
     local_abs = Path(profile.local_file_path or str(APPARMOR_DIR / local_rel))
     old_local = local_abs.read_text(encoding="utf-8", errors="replace") if local_abs.exists() else ""
     new_local = serialize_local_override(profile.local_unmanaged_content, ov)
 
-    mode = AppArmorMode(sug.apparmor["mode"]) if "mode" in sug.apparmor else profile.mode
-    tag = f"(AI suggestion {sug.id})"
     reverting = bool(profile.copy_of) and mode != profile.mode and mode == original_file_mode(profile)
     if reverting or (mode != profile.mode and needs_copy(profile, mode)):
         # A package-owned profile changes mode through Blocker's copy, never by editing its file
         if not reverting:
             ok, err = validate_profile_text(build_profile_copy(profile, mode), staged_rel_files={local_rel: new_local})
             if not ok:
-                raise ValueError(
-                    f"The suggested AppArmor policy does not compile: {err.splitlines()[0] if err else ''}"
-                )
+                raise ValueError(f"The AppArmor policy does not compile: {err.splitlines()[0] if err else ''}")
         if new_local != old_local:
             actions.append(
                 PrivilegedAction(
@@ -133,7 +145,7 @@ def proposed_apparmor_actions(sug: Suggestion, profile: AppArmorProfile) -> list
 
     ok, err = validate_profile_text(new_base, staged_rel_files={local_rel: new_local})
     if not ok:
-        raise ValueError(f"The suggested AppArmor policy does not compile: {err.splitlines()[0] if err else ''}")
+        raise ValueError(f"The AppArmor policy does not compile: {err.splitlines()[0] if err else ''}")
 
     if link is not None:
         actions.append(

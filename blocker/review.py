@@ -1,0 +1,593 @@
+"""What is worth doing next, as cards to decide on one at a time.
+
+Blocker finds things in many places: sandboxes other people already tuned for your apps, AppArmor
+profiles that are ready to enforce, apps nobody opens, suggestions from an AI assistant, changes
+that drifted. A card is one decision about one of them. Nothing happens while you decide; `apply`
+does everything you accepted, the system's part as one transaction.
+
+The protection level is worked out from what really holds each app back, never from what was
+clicked: it is what `level` returns before and after. Nothing here imports Qt.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import re
+import time
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from blocker import plan as planning
+from blocker import recommend, settings, suggestion_apply, suggestions
+from blocker.backends import risk as risk_rating
+from blocker.backends import userns
+from blocker.backends.apparmor import AA_INSTALL_FLAGS_FILE, update_blocker_flags_conf_text
+from blocker.backends.enforce_advisor import assess_promotion
+from blocker.i18n import N_, tr, trn
+from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, DesktopApp, PrivilegedAction
+from blocker.permissions import LAUNCH_WRAPPED, permission_rows
+
+if TYPE_CHECKING:
+    from blocker.backends.enforce_advisor import ComplaintActivity
+    from blocker.backends.history_db import HistoryDB
+    from blocker.backends.polkit import ChangeQueue
+    from blocker.backends.unused_apps import UnusedGroup, UnusedReport
+
+ROUND = 10  # cards in one sitting
+IDLE_DAYS = 90
+WATCHED_DAYS = 30  # before "never opened" means something
+LATER_DAYS = 7
+NEVER_KEY, LATER_KEY = "review_never", "review_later"
+# How much of what an app could do each protection label holds back
+HELD = {
+    "Logging": 0.2,
+    "On demand": 0.2,
+    "Kernel limits": 0.5,
+    "Sandboxed": 0.8,
+    "Kernel": 0.8,
+    "Sandbox + kernel": 1.0,
+}
+RANKS = ((80, N_("Fortress")), (60, N_("Strong")), (40, N_("Solid")), (20, N_("Guarded")), (0, N_("Open")))
+
+
+@dataclass
+class Facts:
+    """What one refresh of the system found."""
+
+    apps: list[DesktopApp]
+    profiles: dict[str, AppArmorProfile]
+    labels: dict[str, str]  # app ID -> protection label (permissions.protection)
+    risks: dict[str, risk_rating.Risk]
+    report: UnusedReport
+    plan: planning.Plan | None = None
+    activity: ComplaintActivity | dict = field(default_factory=dict)
+    observed_runs: dict[str, float] = field(default_factory=dict)
+    bwrap_ok: bool = True
+    bwrap_blocked: bool = False  # the system keeps Bubblewrap from making sandboxes (backends.userns)
+
+
+@dataclass
+class Item:
+    """One of several things on a card, with its own tick box."""
+
+    title: str
+    detail: str
+    on: bool
+    data: Any
+
+
+@dataclass
+class Card:
+    kind: str  # plan | ai | sandbox | enforce | remove | cleanup
+    key: str  # the same thing has the same key next time
+    title: str
+    lead: str  # one sentence: what accepting does
+    why: list[str] = field(default_factory=list)
+    changes: list[tuple[str, str]] = field(default_factory=list)  # (keeps | limits | loosens, text)
+    diff: str = ""
+    icon: str = ""
+    items: list[Item] = field(default_factory=list)
+    app_id: str = ""
+    confines: dict[str, str] = field(default_factory=dict)  # app ID -> its protection label afterwards
+    unblock: bool = False  # Bubblewrap has to be allowed on this system first
+    data: Any = None
+
+    @property
+    def chosen(self) -> list[Item]:
+        return [i for i in self.items if i.on]
+
+    @property
+    def summary(self) -> str:
+        """The card in the list at the end: its title, or what was ticked on it."""
+        names = ", ".join(i.title for i in self.chosen)
+        if self.kind == "remove":
+            return tr("Get the command to remove {names}").format(names=names)
+        if self.kind == "cleanup":
+            return tr("Get the command to clean up {names}").format(names=names)
+        if self.kind == "enforce":
+            return tr("Enforce the AppArmor profiles of {names}").format(names=names)
+        return names if self.kind == "plan" else self.title
+
+    @property
+    def needs_password(self) -> bool:
+        if self.unblock:
+            return True
+        if self.kind == "plan":
+            return any(i.data.needs_root for i in self.chosen)
+        return (
+            bool(self.chosen) if self.kind == "enforce" else self.kind == "ai" and bool(self.data[1].apparmor_actions)
+        )
+
+
+# ---------------------------------------------------------------------------
+# The level
+# ---------------------------------------------------------------------------
+def level(facts: Facts, accepted: Iterable[Card] = ()) -> int:
+    """0 to 100: how much of what your apps could do is held back. Riskier apps count more, and those
+    you don't use count less."""
+    labels, gone = dict(facts.labels), set()
+    for card in accepted:
+        for app_id, label in card.confines.items():
+            if not card.items or any(app_id in _apps_of(i) for i in card.chosen):
+                labels[app_id] = label
+        if card.kind == "remove":
+            gone |= {app_id for i in card.chosen for app_id in _apps_of(i)}
+    used, now = _last_used(facts), time.time()
+    total = held = 0.0
+    for app in facts.apps:
+        if app.app_id in gone:
+            continue
+        weight = 1.0 + _exposure(facts.risks.get(app.app_id), facts.labels.get(app.app_id, ""))
+        if not _in_use(app, used, now):
+            weight /= 4
+        total += weight
+        held += weight * HELD.get(labels.get(app.app_id, ""), 0.0)
+    return round(100 * held / total) if total else 0
+
+
+def _exposure(risk: risk_rating.Risk | None, label: str) -> int:
+    """What the app could do, without what its protection adds or takes away in the rating."""
+    if risk is None:
+        return 0
+    return max(0, sum(r.points for r in risk.parts) - risk_rating.PROTECTION_POINTS.get(label, 2))
+
+
+def rank(points: int) -> str:
+    return tr(next(name for floor, name in RANKS if points >= floor))
+
+
+def _apps_of(item: Item) -> set[str]:
+    if isinstance(item.data, tuple):  # (profile, the apps it confines)
+        return set(item.data[1])
+    return {a.app_id for a in getattr(item.data, "apps", [])}
+
+
+# ---------------------------------------------------------------------------
+# Cards
+# ---------------------------------------------------------------------------
+def _last_used(facts: Facts) -> dict[str, float]:
+    return {a.app_id: g.last_seen for g in facts.report.groups for a in g.apps}
+
+
+def _in_use(app: DesktopApp, used: dict[str, float], now: float) -> bool:
+    return bool(app.running_pids or app.background_helpers) or now - used.get(app.app_id, 0.0) < IDLE_DAYS * 86400
+
+
+def _ago(days: float) -> str:
+    if days >= 700:
+        return tr("{n} years").format(n=round(days / 365))
+    if days >= 60:
+        return tr("{n} months").format(n=round(days / 30.4))
+    return trn("{n} day", "{n} days", round(days)).format(n=round(days))
+
+
+def _plan_card(facts: Facts) -> Card | None:
+    items = facts.plan.items if facts.plan is not None else []
+    if not items:
+        return None
+    return Card(
+        "plan",
+        "plan",
+        trn("{n} thing isn't the way you set it", "{n} things aren't the way you set them", len(items)).format(
+            n=len(items)
+        ),
+        tr("Puts back what you chose in Blocker before."),
+        why=[tr("An update or a change outside Blocker did this.")],
+        items=[Item(i.change, i.reason, True, i) for i in items],
+        icon="view-refresh",
+    )
+
+
+def _ai_cards(facts: Facts) -> list[Card]:
+    from blocker.backends.bwrap import load_bwrap_profile
+
+    if not suggestions.mcp_enabled():
+        return []
+    by_id = {a.app_id: a for a in facts.apps}
+    cards: dict[str, Card] = {}  # one for each app at a time: two could change the same file
+    for sug in suggestions.list_suggestions():
+        app = by_id.get(sug.app_id)
+        if app is None or sug.status != "pending" or app.app_id in cards:
+            continue
+        if not facts.profiles:
+            sug = dataclasses.replace(sug, apparmor={})
+        current = load_bwrap_profile(app)
+        try:
+            todo = suggestion_apply.build_plan(sug, current, _profile_of(app, facts))
+        except ValueError:
+            continue  # its rules don't compile: the app's page says why
+        if todo.empty:
+            continue
+        lines = suggestions.describe_changes(sug, dataclasses.asdict(current))
+        confines = {}
+        if sug.apparmor.get("mode") == AppArmorMode.ENFORCE.value and todo.apparmor_actions:
+            confines[app.app_id] = "Sandbox + kernel" if app.is_bwrap_overridden else "Kernel"
+        cards[app.app_id] = Card(
+            "ai",
+            f"ai:{sug.id}",
+            tr("An AI assistant suggests changes to {name}").format(name=app.name),
+            tr("Applies only this suggestion."),
+            why=[tr("{who} wrote: {text}").format(who=sug.client or sug.source, text=sug.rationale)],
+            changes=[("loosens" if loosens else "limits", text) for text, loosens in lines],
+            diff=suggestion_apply.plan_diff(todo),
+            icon=app.icon_name,
+            app_id=app.app_id,
+            confines=confines,
+            data=(sug, todo),
+        )
+    return list(cards.values())
+
+
+def _profile_of(app: DesktopApp, facts: Facts) -> AppArmorProfile | None:
+    return suggestion_apply.target_profile(
+        [facts.profiles[f] for f in app.matched_apparmor if f in facts.profiles], app
+    )
+
+
+# What a sandbox card says about each permission row; the rest is behind "Show exactly"
+_TELLING = ("network", "home", "keys", "private", "camera", "audio", "usb", "screen", "x11", "session_bus")
+
+
+def _access_lines(profile: BwrapProfile, app: DesktopApp) -> list[tuple[str, str]]:
+    keeps, limits = [], []
+    folders: dict[str, list[str]] = {}
+    for row in permission_rows(profile, LAUNCH_WRAPPED, None, app):
+        if row.key.startswith("xdg:"):
+            folders.setdefault(row.access, []).append(tr(row.label))
+        elif row.key in _TELLING:
+            plain = row.access in ("Allowed", "Blocked", "Hidden")  # the column's title says it
+            text = tr(row.label) if plain else f"{tr(row.label)}: {tr(row.access)}"
+            (limits if row.restricted else keeps).append(text)
+    if profile.home_mode != "real_rw":
+        for access, names in folders.items():
+            text = ", ".join(names) + ("" if access in ("Allowed", "Hidden") else f": {tr(access)}")
+            (keeps if access == "Allowed" else limits).append(text)
+    return [("keeps", x) for x in keeps] + [("limits", x) for x in limits]
+
+
+def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
+    from blocker.backends.bwrap import apply_bwrap_preset, format_bwrap_command_preview, load_bwrap_profile
+
+    if not facts.bwrap_ok:
+        return []
+    used = _last_used(facts)
+    cards = []
+    for app in facts.apps:
+        if app.is_bwrap_overridden:
+            continue
+        last = used.get(app.app_id, 0.0)
+        if last and now - last > IDLE_DAYS * 86400:
+            continue  # better removed than sandboxed
+        rec = recommend.for_app(app)
+        if rec is None and not app.has_saved_bwrap:
+            continue
+        profile = load_bwrap_profile(app)
+        if rec is not None and not rec.in_use:
+            profile = apply_bwrap_preset(profile, rec.preset)
+        aa = _profile_of(app, facts)
+        kernel = aa is not None and aa.mode == AppArmorMode.ENFORCE
+        reasons = [r.text(tr) for r in facts.risks[app.app_id].parts] if app.app_id in facts.risks else []
+        why = [tr("Now: {reasons}.").format(reasons=", ".join(reasons))] if reasons else []
+        if last:
+            days = (now - last) / 86400
+            why.append(
+                tr("You used it today.") if days < 1 else tr("You last used it {time} ago.").format(time=_ago(days))
+            )
+        why.append(
+            tr("Based on the permissions the same app has on Flathub, where many people use it.")
+            if rec is not None
+            else tr("You set this sandbox up before, but only starts from Blocker use it.")
+        )
+        if facts.bwrap_blocked:
+            why.append(tr("This system stops sandboxes until an AppArmor profile allows them, so this adds it too."))
+        cards.append(
+            Card(
+                "sandbox",
+                f"sandbox:{app.app_id}",
+                tr("Give {name} a sandbox").format(name=app.name),
+                tr("Every start from the menu then runs in it, at login too."),
+                why=why,
+                changes=_access_lines(profile, app),
+                diff=format_bwrap_command_preview(profile) + "\n",
+                icon=app.icon_name,
+                app_id=app.app_id,
+                confines={app.app_id: "Sandbox + kernel" if kernel else "Sandboxed"},
+                data=(app, rec, profile),
+                unblock=facts.bwrap_blocked,
+            )
+        )
+    return cards
+
+
+def _enforce_card(facts: Facts, busy: set[str]) -> Card | None:
+    items, confines, diffs = [], {}, []
+    for prof in facts.profiles.values():
+        if prof.mode != AppArmorMode.COMPLAIN or prof.filename in busy:
+            continue
+        ready = assess_promotion(prof, facts.activity, observed_runs=facts.observed_runs)
+        if not ready.ready:
+            continue
+        try:
+            actions = _enforce_actions(prof)
+        except ValueError:
+            continue
+        apps = [a for a in facts.apps if _profile_of(a, facts) is prof]
+        items.append(
+            Item(
+                prof.profile_name,
+                tr("{time} of use without a complaint").format(time=_ago(ready.age_days)),
+                True,
+                (prof, [a.app_id for a in apps]),
+            )
+        )
+        confines |= {a.app_id: "Sandbox + kernel" if a.is_bwrap_overridden else "Kernel" for a in apps}
+        diffs += actions
+    if not items:
+        return None
+    from blocker.backends.polkit import format_actions_diff
+
+    return Card(
+        "enforce",
+        "enforce:" + ",".join(sorted(i.title for i in items)),
+        trn(
+            "{n} AppArmor profile is ready to enforce", "{n} AppArmor profiles are ready to enforce", len(items)
+        ).format(n=len(items)),
+        tr("The kernel then blocks what they don't allow, instead of only logging it."),
+        why=[tr("They only log for now, and logged nothing in at least a week of real use.")],
+        items=items,
+        diff=format_actions_diff(diffs),
+        icon="security-high",
+        confines=confines,
+    )
+
+
+def _enforce_actions(prof: AppArmorProfile) -> list[PrivilegedAction]:
+    return suggestion_apply.profile_actions(prof, prof.managed_overrides, AppArmorMode.ENFORCE, "(review)")
+
+
+def _remove_card(facts: Facts, now: float) -> Card | None:
+    watched = facts.report.watched_since is not None and now - facts.report.watched_since > WATCHED_DAYS * 86400
+    groups = [
+        g
+        for g in facts.report.unused(IDLE_DAYS, now)
+        if g.removable and g.uninstall_cmd and not g.is_distro_default and (g.last_seen or watched)
+    ][:12]
+    if not groups:
+        return None
+    from blocker.backends.unused_apps import format_size
+
+    items = []
+    for g in groups:
+        idle = g.idle_days(now)
+        when = tr("not opened since Blocker watches") if idle is None else tr("not opened for {t}").format(t=_ago(idle))
+        items.append(Item(g.title, f"{when} · {format_size(g.size_bytes)}", False, g))
+    return Card(
+        "remove",
+        "remove",
+        trn("You don't seem to use {n} app", "You don't seem to use {n} apps", len(items)).format(n=len(items)),
+        tr("Tick what can go. You get the command for it at the end; Blocker removes nothing by itself."),
+        why=[tr("An app that isn't there can't be attacked, and needs no updates.")],
+        items=items,
+        icon="user-trash",
+    )
+
+
+def _cleanup_card(facts: Facts) -> Card | None:
+    from blocker.backends.unused_apps import format_size
+
+    groups = [g for g in facts.report.cleanup() if g.uninstall_cmd][:12]
+    if not groups:
+        return None
+    return Card(
+        "cleanup",
+        "cleanup",
+        trn("{n} leftover to clean up", "{n} leftovers to clean up", len(groups)).format(n=len(groups)),
+        tr("Old runtimes, apps installed twice and old versions. You get the command for what you tick."),
+        why=[tr("Those past their end of life no longer get security fixes.")],
+        items=[
+            Item(g.title, " · ".join(filter(None, [g.note, format_size(g.size_bytes)])), g.kind == "end-of-life", g)
+            for g in groups
+        ],
+        icon="edit-clear-all",
+    )
+
+
+def cards(facts: Facts, now: float | None = None) -> list[Card]:
+    """Everything there is to decide on, the most useful first, without what you put away."""
+    now = time.time() if now is None else now
+    ai = _ai_cards(facts)
+    busy = {p.filename for c in ai if (p := _profile_of(next(a for a in facts.apps if a.app_id == c.app_id), facts))}
+    if facts.plan is not None:
+        busy |= {i.subject for i in facts.plan.items if i.layer in ("copy", "mode")}
+    first = [c for c in (_plan_card(facts), *ai) if c is not None]
+    before = level(facts)
+    rest = [*_sandbox_cards(facts, now), _enforce_card(facts, busy)]
+    confining = sorted(
+        (c for c in rest if c is not None),
+        # Those other people run every day come before a sandbox you made and haven't switched on
+        key=lambda c: (c.kind == "sandbox" and c.data[1] is None, before - level(facts, [c]), c.title.lower()),
+    )
+    grouped = [c for c in (_remove_card(facts, now), _cleanup_card(facts)) if c is not None]
+    # Something different after every few sandboxes, and the clean-up within the first round
+    out = [*first, *confining[:4], *grouped, *confining[4:]]
+    never, later = set(settings.get(NEVER_KEY, [])), _later()
+    return [c for c in out if c.key not in never and later.get(c.key, 0) < now - LATER_DAYS * 86400]
+
+
+# ---------------------------------------------------------------------------
+# Putting a card away
+# ---------------------------------------------------------------------------
+def _later() -> dict[str, float]:
+    raw = settings.get(LATER_KEY, {})
+    return {str(k): float(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+
+
+def skip(card: Card, now: float | None = None) -> None:
+    """Not now: ask again in a week."""
+    now = time.time() if now is None else now
+    kept = {k: t for k, t in _later().items() if t > now - LATER_DAYS * 86400}
+    settings.put(LATER_KEY, {**kept, card.key: now})
+
+
+def never(card: Card) -> None:
+    """Don't ask again. What has its own list of ignored things goes there, where it can be undone."""
+    if card.kind == "ai":
+        suggestions.set_status(card.data[0].id, "dismissed")
+    elif card.kind in ("remove", "cleanup"):
+        from blocker.backends.unused_apps import set_group_ignored
+
+        for item in card.items:
+            set_group_ignored(item.data.key, True)
+    else:
+        settings.put(NEVER_KEY, sorted({*settings.get(NEVER_KEY, []), card.key}))
+
+
+def bring_back() -> None:
+    """Forget what was put away, for the cards kept here."""
+    settings.put(NEVER_KEY, [])
+    settings.put(LATER_KEY, {})
+
+
+# ---------------------------------------------------------------------------
+# Doing it
+# ---------------------------------------------------------------------------
+@dataclass
+class Outcome:
+    ok: bool
+    done: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    commands: list[str] = field(default_factory=list)  # to remove apps, for a terminal
+    changes: list[int] = field(default_factory=list)  # history IDs, newest first, to undo all of it
+
+
+def root_actions(accepted: list[Card]) -> list[PrivilegedAction]:
+    """Every system change of the accepted cards, for one transaction."""
+    actions = userns.fix_actions() if any(c.unblock for c in accepted) else []
+    modes: list[tuple[str, AppArmorMode]] = []
+    for card in accepted:
+        if card.kind == "plan":
+            actions += [a for i in card.chosen for a in i.data.actions if a not in actions]
+        elif card.kind == "ai":
+            sug, todo = card.data
+            actions += todo.apparmor_actions
+            if "mode" in sug.apparmor:
+                name = next(
+                    (Path(a.target_path).name for a in todo.apparmor_actions if a.kind == "reload_apparmor"), ""
+                )
+                modes.append((name, AppArmorMode(sug.apparmor["mode"])))
+        elif card.kind == "enforce":
+            for item in card.chosen:
+                actions += _enforce_actions(item.data[0])
+                modes.append((item.data[0].filename, AppArmorMode.ENFORCE))
+    return _one_flags_file(actions, modes)
+
+
+def _one_flags_file(actions: list[PrivilegedAction], modes: list[tuple[str, AppArmorMode]]) -> list[PrivilegedAction]:
+    """Each mode change writes Blocker's list of modes from the file as it is now, so together they
+    would undo each other: write it once, with all of them."""
+    writes = [a for a in actions if a.target_path == str(AA_INSTALL_FLAGS_FILE) and a.kind == "write_file"]
+    if len(writes) < 2:
+        return actions
+    text = writes[0].old_content
+    for name, mode in modes:
+        if name:
+            text = update_blocker_flags_conf_text(text, name, mode)
+    one = dataclasses.replace(writes[0], description="Keep these modes when AppArmor is updated", new_content=text)
+    return [a for a in actions if a not in writes] + [one]
+
+
+def commands(accepted: list[Card]) -> list[str]:
+    """What removes the ticked apps, one command for each package manager."""
+    groups: list[UnusedGroup] = [i.data for c in accepted if c.kind in ("remove", "cleanup") for i in c.chosen]
+    joined: dict[str, list[str]] = {}
+    for g in groups:
+        name = g.package.name if g.package is not None else ""
+        cmd = g.uninstall_cmd
+        if name and cmd.endswith(f" {name}") and re.match(r"(sudo )?(pacman|apt|apt-get|dnf|zypper|flatpak) ", cmd):
+            joined.setdefault(cmd.removesuffix(f" {name}"), []).append(name)
+        else:
+            joined.setdefault(cmd, [])
+    return [" ".join([prefix, *names]) for prefix, names in joined.items()]
+
+
+def _do(card: Card, facts: Facts, db: HistoryDB | None) -> None:
+    """The part of a card that needs no administrator."""
+    from blocker.backends.bwrap import install_desktop_override, load_bwrap_profile, save_bwrap_profile
+
+    if card.kind == "sandbox":
+        app, rec, _profile = card.data
+        if rec is not None and not rec.in_use:
+            recommend.use(app, rec, db=db)
+        install_desktop_override(app, load_bwrap_profile(app), db=db)
+    elif card.kind == "ai":
+        sug, todo = card.data
+        if todo.bwrap_after is not None:
+            save_bwrap_profile(todo.bwrap_after, title=f"Accepted AI suggestion for {sug.app_id}", db=db)
+        suggestions.set_status(sug.id, "applied")
+    elif card.kind == "plan":
+        by_id = {a.app_id: a for a in facts.apps}
+        for item in card.chosen:
+            if not item.data.needs_root:
+                planning._apply_launcher(item.data, by_id)
+
+
+def apply(accepted: list[Card], facts: Facts, queue: ChangeQueue) -> Outcome:
+    """Do everything you accepted: the system's part first, all of it or nothing, then your own files."""
+    out = Outcome(True, commands=commands(accepted))
+    known = {r.id for r in queue.db.list_changes(limit=500)}
+    actions = root_actions(accepted)
+    stopped = ""
+    if actions:
+        ok, message, _results, paired = queue.execute_pkexec_actions(actions)
+        if ok:
+            queue.db.record_privileged_batch(paired)
+            out.notes += planning.verify_loaded(queue.last_result)
+        else:
+            stopped = message
+    for card in accepted:
+        if card.kind in ("remove", "cleanup"):
+            continue
+        if stopped and card.needs_password:  # never half a card
+            out.failed.append(f"{card.summary}: {stopped}")
+            continue
+        try:
+            _do(card, facts, queue.db)
+        except (OSError, ValueError) as exc:
+            out.failed.append(f"{card.summary}: {exc}")
+        else:
+            out.done.append(card.summary)
+    running = [
+        c.data[0].name for c in accepted if c.kind == "sandbox" and c.data[0].running_pids and c.title in out.done
+    ]
+    if running:
+        out.notes.append(
+            tr("Close and start again, so they run in their new sandbox: {names}").format(names=", ".join(running))
+        )
+    out.ok = not out.failed
+    with contextlib.suppress(OSError):
+        out.changes = [r.id for r in queue.db.list_changes(limit=500) if r.id not in known]
+    return out

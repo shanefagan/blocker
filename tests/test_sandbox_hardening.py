@@ -239,7 +239,8 @@ def test_escape_probe_grades_promises(monkeypatch) -> None:
     try:
         results = {r.check: r for r in run_probe(strict)}
     except RuntimeError as exc:
-        if "namespace" in str(exc) or "Operation not permitted" in str(exc) or "setting up uid map" in str(exc):
+        reasons = ("namespace", "Operation not permitted", "setting up uid map", "stops sandboxes")
+        if any(r in str(exc) for r in reasons):
             pytest.skip("unprivileged user namespaces unavailable")
         raise
     assert all(r.status in ("ok", "warn") for r in results.values()), results
@@ -322,7 +323,7 @@ def _posix_word(v: str) -> str:
 
 @pytest.mark.parametrize("arg", ["org.kde.ark", "Baldur's Gate 3", 'a"b$c`d\\e', "/home/me/my bin/x", "50%"])
 def test_wrapped_launcher_quotes_exec_arguments_per_the_desktop_spec(arg):
-    from blocker.backends.bwrap import desktop_exec_arg
+    from blocker.backends.launcher_exec import desktop_exec_arg
 
     quoted = desktop_exec_arg(arg)
     assert _posix_word(_keyfile_unescape(quoted)).replace("%%", "%") == arg

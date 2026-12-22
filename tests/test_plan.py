@@ -335,3 +335,27 @@ def test_status_tells_a_root_only_profile_from_a_broken_one():
     assert report["health"]["broken_profiles"] == ["btop"]
     text = status.format_status(report)
     assert "only root can read" in text and "ai.example.app" in text
+
+
+def test_a_system_that_stops_bubblewrap_is_fixed_first(monkeypatch, tmp_path):
+    from blocker.backends import userns
+
+    boxed = _app(is_bwrap_overridden=True, policy_sandbox="every-launch")
+    assert not [i for i in plan.build_plan([boxed], {}).items if i.subject == "bwrap"]
+    item = plan.build_plan([boxed], {}, bwrap_blocked=True).items[0]
+    assert item.subject == "bwrap" and [a.kind for a in item.actions] == ["write_file", "reload_apparmor"]
+    assert item.actions[0].target_path.endswith("/bwrap-userns-restrict")
+    plain = _app(policy_sandbox="off")
+    assert plan.build_plan([plain], {}, bwrap_blocked=True).items == []  # nothing here needs a sandbox
+
+    sysctl = tmp_path / "restrict"
+    monkeypatch.setattr(userns, "RESTRICTED", sysctl)
+    assert not userns.blocked()  # not such a kernel
+    monkeypatch.setattr(userns.shutil, "which", lambda name: "/bin/false")
+    sysctl.write_text("1\n")
+    assert userns.blocked()
+    monkeypatch.setattr(userns.shutil, "which", lambda name: "/bin/true")
+    assert not userns.blocked()  # it has a profile
+    sysctl.write_text("0\n")
+    monkeypatch.setattr(userns.shutil, "which", lambda name: "/bin/false")
+    assert not userns.blocked()

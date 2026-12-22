@@ -71,6 +71,10 @@ def _firewalld_lines(argv: list[str]) -> list[str]:
     return [perm, runtime]
 
 
+def _monitor_line(act: PrivilegedAction) -> str:
+    return f"systemctl {'enable' if act.enabled else 'disable'} --now blocker-netmon.service"
+
+
 def format_actions_diff(actions: list[PrivilegedAction]) -> str:
     """Unified diffs and the equivalent commands for privileged actions."""
     if not actions:
@@ -128,6 +132,8 @@ def format_actions_diff(actions: list[PrivilegedAction]) -> str:
             from blocker.backends.audit_log import audit_shell_lines
 
             blocks.append(f"{header}\n" + "\n".join(audit_shell_lines(act.argv[0])))
+        elif act.kind == "network_monitor":
+            blocks.append(f"{header}\n{_monitor_line(act)}")
         elif act.kind == "selinux_confine":
             from blocker.backends.selinux import shell_lines
 
@@ -249,6 +255,8 @@ class ChangeQueue:
                 from blocker.backends.audit_log import audit_shell_lines
 
                 lines.extend(audit_shell_lines(act.argv[0]))
+            elif act.kind == "network_monitor":
+                lines.append(_monitor_line(act))
             elif act.kind == "selinux_confine":
                 from blocker.backends.selinux import shell_lines
 

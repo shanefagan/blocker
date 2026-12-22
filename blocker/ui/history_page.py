@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from blocker import undo_all
 from blocker.backends.history_db import (
     ChangeRecord,
     HistoryDB,
@@ -31,7 +32,14 @@ from blocker.backends.history_db import (
 from blocker.backends.polkit import ChangeQueue
 from blocker.i18n import tr, trn
 from blocker.ui.diff_dialog import DiffHighlighter
-from blocker.ui.widgets import MetricTile, PanelBox, StatusBadge, make_filter_tabs, qcolor_for_variant
+from blocker.ui.widgets import (
+    MetricTile,
+    PanelBox,
+    StatusBadge,
+    make_filter_tabs,
+    qcolor_for_variant,
+    run_off_gui_thread,
+)
 
 
 class _RevertWorker(QThread):
@@ -110,6 +118,10 @@ class HistoryPage(QWidget):
         self.revert_prob_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.revert_prob_btn.clicked.connect(self._revert_all_problematic)
         bar.addWidget(self.revert_prob_btn)
+        self.undo_all_btn = QPushButton(tr("Put Everything Back…"))
+        self.undo_all_btn.setToolTip(tr("Undo all that Blocker has in effect here, for example before removing it"))
+        self.undo_all_btn.clicked.connect(self._undo_all)
+        bar.addWidget(self.undo_all_btn)
         root.addLayout(bar)
 
         self.filter_tabs = make_filter_tabs(
@@ -428,6 +440,32 @@ class HistoryPage(QWidget):
                 self._start_revert_worker(change_ids, is_bulk=False, force=True)
         else:
             QMessageBox.warning(self, tr("Rollback Failed"), msg)
+
+    def _undo_all(self) -> None:
+        self.undo_all_btn.setEnabled(False)
+        try:
+            undo = run_off_gui_thread(undo_all.find)
+            if not undo:
+                QMessageBox.information(
+                    self, tr("Put Everything Back"), tr("Nothing of Blocker's is in effect on this system.")
+                )
+                return
+            steps = "\n".join(f"• {line}" for line in undo.lines())
+            ans = QMessageBox.question(
+                self,
+                tr("Put Everything Back"),
+                tr("This will:\n\n{steps}\n\n{stays}\n\nPut it all back?").format(
+                    steps=steps, stays=undo_all.what_stays()
+                ),
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            ok, message = run_off_gui_thread(undo_all.apply, undo, self.db)
+            (QMessageBox.information if ok else QMessageBox.warning)(self, tr("Put Everything Back"), message)
+        finally:
+            self.undo_all_btn.setEnabled(True)
+        self.reload_history()
+        self.stateRestored.emit()
 
     def _revert_selected_now(self) -> None:
         rec = self._selected_record()

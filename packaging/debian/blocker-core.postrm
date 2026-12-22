@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+# The root helper's copies of what it changed, and the network monitor's daily totals
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/blocker /var/lib/blocker-netmon
+fi
+
+#DEBHELPER#

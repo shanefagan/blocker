@@ -21,11 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from blocker.backends import autostart_intel
-from blocker.backends.desktop_apps import strip_desktop_field_codes
+from blocker.backends.launcher_exec import ORIG_KEY, WRAP_KEY, app_of, main_keys, own_program_args, wrapped
 from blocker.models import BackgroundHelperEntry, DesktopApp
 
-ORIG_KEY = "X-Blocker-Orig-Exec"
-WRAP_KEY = "X-Blocker-Bwrap"
 COPY_KEY = "X-Blocker-Autostart-Copy"
 
 
@@ -35,19 +33,6 @@ class AutostartChange:
     existed: bool
     before: str
     after: str  # "" when the file was deleted
-
-
-def own_program_args(app_exec: str, autostart_exec: str) -> list[str] | None:
-    """The arguments to hand the sandbox runner when an autostart Exec runs the app's own program
-    (its own arguments after the app's), or None when it runs something else."""
-    app_argv = strip_desktop_field_codes(app_exec)
-    auto_argv = strip_desktop_field_codes(autostart_exec)
-    if not app_argv or not auto_argv or "=" in auto_argv[0] or Path(auto_argv[0]).name == "env":
-        return None  # nothing to run, or an environment the runner couldn't carry
-    if Path(app_argv[0]).name != Path(auto_argv[0]).name:
-        return None
-    rest, fixed = auto_argv[1:], app_argv[1:]
-    return rest[len(fixed) :] if rest[: len(fixed)] == fixed else rest
 
 
 def wrappable(app: DesktopApp) -> list[BackgroundHelperEntry]:
@@ -90,8 +75,6 @@ def _entry_lines(text: str, exec_line: str, extra: dict[str, str], drop: tuple[s
 
 def wrap(app: DesktopApp, entry: BackgroundHelperEntry, runner: str) -> AutostartChange | None:
     """Write the wrapped entry; None when it doesn't run the app's own program."""
-    from blocker.backends.bwrap import desktop_exec_arg
-
     args = own_program_args(app.exec_line, entry.exec_line)
     if args is None:
         return None
@@ -100,7 +83,7 @@ def wrap(app: DesktopApp, entry: BackgroundHelperEntry, runner: str) -> Autostar
     existed = dest.is_file()
     before = dest.read_text(encoding="utf-8", errors="replace") if existed else ""
     base = before if existed else src.read_text(encoding="utf-8", errors="replace")
-    new_exec = " ".join(desktop_exec_arg(a) for a in [runner, "--app-id", app.app_id, "--", *args])
+    new_exec = wrapped(runner, app.app_id, entry.exec_line, args, files=False)
     extra = {WRAP_KEY: "true", ORIG_KEY: entry.exec_line}
     if not existed:
         extra[COPY_KEY] = "true"  # a user copy of a system entry: unwrapping deletes it
@@ -118,11 +101,7 @@ def unwrap_file(path: Path) -> AutostartChange | None:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    keys = {}
-    for line in text.splitlines():
-        k, sep, v = line.partition("=")
-        if sep:
-            keys.setdefault(k.strip(), v.strip())
+    keys = main_keys(text)
     if keys.get(WRAP_KEY, "").lower() != "true":
         return None
     if keys.get(COPY_KEY, "").lower() == "true":
@@ -146,7 +125,7 @@ def wrapped_files(app_id: str) -> list[Path]:
         for p in sorted(folder.glob("*.desktop")):
             with contextlib.suppress(OSError):
                 text = p.read_text(encoding="utf-8", errors="replace")
-                if f"{WRAP_KEY}=true" in text and f"--app-id {app_id} " in text.replace("\n", " ") + " ":
+                if f"{WRAP_KEY}=true" in text and app_of(main_keys(text).get("Exec", "")) == app_id:
                     out.append(p)
     return out
 

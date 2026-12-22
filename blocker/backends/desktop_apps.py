@@ -59,8 +59,6 @@ USER_APPS_DIR = Path.home() / ".local" / "share" / "applications"
 BWRAP_CONFIG_DIR = Path.home() / ".config" / "blocker" / "bwrap"
 KMENUEDIT_MENU_FILE = Path.home() / ".config" / "menus" / "applications-kmenuedit.menu"
 
-_EXEC_FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"}
-
 
 def _is_valid_executable(cmd_or_path: str) -> bool:
     """Return True if a .desktop Exec/TryExec target actually exists on disk or in PATH."""
@@ -114,15 +112,6 @@ def _clean_exec_to_binary(exec_line: str) -> tuple[str, str]:
     p_cmd = Path(cmd)
     resolved = cmd if p_cmd.is_absolute() else (shutil.which(cmd) or cmd)
     return resolved, p_cmd.name
-
-
-def strip_desktop_field_codes(exec_line: str) -> list[str]:
-    """Parse Exec= line into clean argv without freedesktop %u/%F placeholders."""
-    try:
-        tokens = shlex.split(exec_line)
-    except ValueError:
-        tokens = exec_line.split()
-    return [tok for tok in tokens if tok not in _EXEC_FIELD_CODES]
 
 
 def _profile_matches_app(profile: AppArmorProfile, app: DesktopApp) -> bool:
@@ -228,6 +217,11 @@ def _policy_view(app_id: str, binary: str, shares_net: bool, unshares_user: bool
         shares_net if net is None else net != "block",
         unshares_user if groups is None else groups == "drop",
     )
+
+
+def system_desktop_file(filename: str) -> Path | None:
+    """The distribution's menu entry of this name, whatever the user has on top of it."""
+    return next((d / filename for d in SYSTEM_APPS_DIRS if (d / filename).is_file()), None)
 
 
 def find_desktop_entry(app_id: str) -> DesktopApp | None:

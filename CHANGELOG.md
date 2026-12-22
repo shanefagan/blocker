@@ -4,6 +4,24 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2026-12-22
+
+### Added
+- **Review**: what is worth doing next, one card at a time. A card says what it is, why, and what an app keeps and loses: sandboxes other people already tuned for apps you have, AppArmor profiles ready to enforce, apps you don't use, leftovers, AI suggestions and settings that drifted. Accept it, put it off for a week or never see it again. Nothing happens until the list at the end, which is applied with one password and can be undone in one go. AI suggestions still come one by one with their diff.
+- The **protection level** says how much of what your apps could do is held back. It comes from what really confines each app, so only that raises it.
+- **Try It Now** on a card starts the app once in the proposed sandbox and saves nothing.
+- Blocker opens on Review the first time and says what it found.
+- `blockerctl undo-all`, and **Put Everything Back** on the history page: take back all that Blocker has in effect, for example before removing it. It lists everything and asks first.
+- Sandboxes work on Ubuntu 24.04, which stops Bubblewrap until an AppArmor profile allows it. Blocker says so, and adds the profile when you accept a sandbox or run `blockerctl apply`.
+- CI installs, uses and removes Blocker on real Fedora, Debian 13, Ubuntu 24.04 and Ubuntu 26.04 machines.
+
+### Fixed
+- **Removing Blocker no longer breaks apps.** Menu and login entries that start in a sandbox start the app directly once Blocker is gone. Entries from older versions are updated the first time you open Blocker or start one of the apps. Removing the package also takes its SELinux limits away.
+- **An app's extra menu actions, such as New Window, started it outside its sandbox.** They go through it now.
+- Sandboxing an app that has only a menu entry of your own deleted that entry when you took the sandbox away. It is put back now, and your changes to an entry are kept.
+- The background summary of AppArmor's log stopped until the next login when auditd rotated its log several times in a few seconds.
+- A sandbox that can't start says why on the desktop, also when it is started from the menu.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

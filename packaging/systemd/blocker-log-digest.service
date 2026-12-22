@@ -1,6 +1,8 @@
 [Unit]
 Description=Blocker: summarise AppArmor's log
 Documentation=man:blockerctl(1)
+# auditd can rotate several times in a few seconds; without this systemd gives up on the .path unit
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

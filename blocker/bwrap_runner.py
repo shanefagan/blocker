@@ -7,11 +7,13 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-from blocker.backends import open_outside
+from blocker.backends import launcher_exec, open_outside
 from blocker.backends.bwrap import load_bwrap_profile_by_id
 from blocker.backends.history_db import HistoryDB
-from blocker.backends.sandbox_launch import run_sandboxed
+from blocker.backends.sandbox_launch import notify, run_sandboxed
+from blocker.i18n import tr
 
 
 def _probe() -> int:
@@ -30,12 +32,28 @@ def _probe() -> int:
     return 0
 
 
+def _once(path: Path, extra: list[str]) -> int:
+    """Run an app once with the profile in this file, to try it out. Nothing is saved or recorded."""
+    from blocker.backends.bwrap import bwrap_profile_from_dict
+    from blocker.models import BwrapProfile
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+        return run_sandboxed(bwrap_profile_from_dict(data, BwrapProfile(app_id=str(data["app_id"]))), extra)
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        sys.stderr.write(f"blocker-bwrap-exec: could not start sandbox: {exc}\n")
+        return 127
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--probe"]:
         return _probe()
     if args[:1] == ["--open"]:
         return open_outside.open_outside(args[1:])
+    if args[:1] == ["--once"] and len(args) > 2 and args[2] == "--":
+        return _once(Path(args[1]), args[3:])
     app_id = ""
     extra: list[str] = []
 
@@ -63,11 +81,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"blocker-bwrap-exec: no saved bwrap profile for '{app_id}'\n")
         return 1
 
+    launcher_exec.upgrade_entries()  # entries from older versions: let them outlive Blocker too
     t0 = time.monotonic()
     try:
         returncode = run_sandboxed(profile, extra)
     except (OSError, RuntimeError, ValueError) as exc:
         sys.stderr.write(f"blocker-bwrap-exec: could not start sandbox: {exc}\n")
+        notify(tr("{app} didn't start").format(app=profile.app_name or app_id), str(exc))
         returncode = 127
     elapsed = time.monotonic() - t0
 

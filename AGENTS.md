@@ -19,6 +19,8 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 - `blocker/policy.py` — Policy file loader, layers, presets, `when:` conditions, locks, minimal-diff user writes. `blocker/policy_render.py` — renders a resolved policy for Bubblewrap and AppArmor and maps Permissions-tab rows to policy keys.
 - `blocker/permissions.py` / `blocker/permission_edit.py` — The per-app permission list, protection labels, and turning row choices into sandbox and AppArmor changes.
 - `blocker/plan.py` — Desired state: builds the plan, applies it (root changes first, one transaction), verifies loaded modes. `blocker/status.py` — `status` summary.
+- `blocker/review.py` — The Review flow's cards, protection level and applying of accepted cards; `ui/review_page.py` shows it. A card only proposes: every change goes through the same functions as elsewhere, and the level is worked out from protection labels, never from clicks.
+- `blocker/undo_all.py` — `blockerctl undo-all`: everything Blocker has in effect, and putting it back. A new kind of lasting change must be added here.
 - `blocker/cli.py` — Qt-free argparse CLI (`blockerctl`, and `blocker <command>`).
 - `blocker/scan_cache.py` — Answers from slow checks, kept in `~/.cache/blocker` with a stamp of what they depend on (Blocker's version, the package database, included files). Use it for a slow question whose answer rarely changes, never for live state such as running programs or loaded profiles.
 - `blocker/settings.py` — Blocker's own preferences (`~/.config/blocker/settings.json`).
@@ -27,6 +29,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 - `blocker/backends/` — System backends, no Qt widgets:
   - `apparmor.py` — Profile parser, header preservation, `local/` override serializer, profile copies, `aa-install` flags writer, unprivileged `apparmor_parser` validation.
   - `bwrap.py` — Pure `bwrap` argv builder, presets, profile loader and linter, launcher wrapping, systemd-scope launch. `sandbox_launch.py` — live launch plumbing (`xdg-dbus-proxy`, seccomp memfd, Landlock, `pasta`). `seccomp_filter.py`, `landlock.py` — the filters themselves. `sandbox_probe.py` — the in-sandbox escape probe.
+  - `launcher_exec.py` — Everything about wrapped menu and autostart entries: writing, reading and undoing them. They must start the app when Blocker is gone, and must never skip the sandbox when a program misreads the line, so the runner's path is written out in it. `userns.py` — whether the system stops Bubblewrap (Ubuntu), and the AppArmor profile that allows it.
   - `coverage.py` — Running instances of sandboxed apps outside their sandbox.
   - `desktop_apps.py` — `.desktop` scanner joining every other signal into `DesktopApp`.
   - `selinux.py` — SELinux limits as a kernel layer: `SelinuxConfinement` reads like an `AppArmorProfile` where permissions, plan and protection need one, and its limits come from the kernel's answers (`/sys/fs/selinux/access`), never from what was configured.
@@ -48,6 +51,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 - `blocker/selfcheck.py` — `--check-install`: every core module imports, and with the app installed its window builds offscreen.
 - `blocker/data/presets/` — Built-in policy presets.
 - `packaging/` — Two packages from one build, the same split in every format: **blocker-core** (all of `blocker/` but `app.py`, `ui/` and `icons/`, plus `blockerctl`, `blocker-bwrap-exec`, `blocker-mcp`, the root helpers, the Polkit policy, the systemd user units and their man pages) and **blocker** (the Qt app: those three, `/usr/bin/blocker`, the `.desktop` file, icon, `blocker.1` and Blocker's AppArmor profile, which confines `/usr/bin/blocker`). Arch `PKGBUILD` (split package, + `blocker.install`), Debian `debian/`, Fedora `blocker.spec` (`blocker-core` subpackage), Blocker's AppArmor profile, Polkit policy, `.desktop` file, man pages, `bump-version.sh`, `i18n.py`.
+- `tools/vm/` — `vm.sh DISTRO SCRIPT PACKAGES` installs, uses and removes Blocker in a real Fedora, Debian or Ubuntu VM (needs KVM; CI runs it). Put checks both families share in `lib.sh`.
 - `tests/` — `pytest` suite, one file per area (`test_policy.py`, `test_plan.py`, `test_apparmor_modes.py`, `test_permissions.py`, `test_versions.py`, …). `conftest.py` gives every test private policy layers.
 
 ## Critical Invariants (Do Not Break)

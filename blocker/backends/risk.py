@@ -146,20 +146,25 @@ def _ports(ports: list[InboundPort]) -> str:
     return ", ".join(names[:3]) + ("…" if len(names) > 3 else "")
 
 
+def protection_label(app: DesktopApp, profiles: dict[str, AppArmorProfile], *, apparmor: bool = True) -> str:
+    """The app's protection label (blocker.permissions.protection), from what discovery found."""
+    from blocker.permissions import launch_mode, protection
+    from blocker.suggestion_apply import target_profile
+
+    aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))] if apparmor else [], app)
+    return protection(
+        launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
+        aa_mode=aa.mode if aa is not None else None,
+        outside=bool(app.outside_sandbox),
+        selinux=app.selinux is not None,
+    ).label
+
+
 def app_risk(
     app: DesktopApp, profiles: dict[str, AppArmorProfile], view: FirewallView, *, apparmor: bool = True
 ) -> tuple[Risk, InboundReport]:
     """The app's risk and its incoming-port report, from what discovery found."""
     from blocker.backends.inbound import inbound_report
-    from blocker.permissions import launch_mode, protection
-    from blocker.suggestion_apply import target_profile
 
-    aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))] if apparmor else [], app)
-    prot = protection(
-        launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
-        aa_mode=aa.mode if aa is not None else None,
-        outside=bool(app.outside_sandbox),
-        selinux=app.selinux is not None,
-    )
     inbound = inbound_report(app, view)
-    return assess(app, prot.label, inbound), inbound
+    return assess(app, protection_label(app, profiles, apparmor=apparmor), inbound), inbound

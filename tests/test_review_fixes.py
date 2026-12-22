@@ -168,7 +168,7 @@ def test_blockers_profile_allows_every_tool_the_app_runs():
     profile = ROOT / "packaging" / "apparmor" / "blocker"
     if not profile.is_file():
         pytest.skip("packaging/ isn't in this source tree")
-    allowed = set(re.findall(r"^  /usr/bin/([\w.-]+)\*? (?:ix|ux),", profile.read_text(), re.M))
+    allowed = set(re.findall(r"^  /usr/bin/([\w.-]+)\*? (?:ix|p?ux),", profile.read_text(), re.M))
     elsewhere = {
         "aa-exec", "aa-install", "firewall-cmd", "ufw", "semodule",  # only looked for, or run by the root helper
         "notify-send", "busctl",

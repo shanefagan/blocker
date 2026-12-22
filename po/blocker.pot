@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-22 19:09+0000\n"
+"POT-Creation-Date: 2026-12-22 22:29+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -84,7 +84,7 @@ msgid "a camera"
 msgstr ""
 
 #: blocker/backends/media_intel.py:30
-#: blocker/backends/system_posture.py:789
+#: blocker/backends/system_posture.py:803
 msgid "the screen"
 msgstr ""
 
@@ -173,6 +173,15 @@ msgstr ""
 msgid "listens for local network discovery ({services})"
 msgstr ""
 
+#: blocker/backends/sandbox_launch.py:254
+msgid "This system stops sandboxes. Run blockerctl apply once, and Bubblewrap may make them."
+msgstr ""
+
+#: blocker/backends/sandbox_launch.py:366
+#, python-brace-format
+msgid "{app}: sandbox started with limits"
+msgstr ""
+
 #: blocker/backends/screen_grants.py:74
 msgid "the whole screen"
 msgstr ""
@@ -186,54 +195,54 @@ msgstr ""
 msgid "the window “{title}”"
 msgstr ""
 
-#: blocker/backends/system_posture.py:762
+#: blocker/backends/system_posture.py:776
 msgid "every X11 app"
 msgstr ""
 
-#: blocker/backends/system_posture.py:786
+#: blocker/backends/system_posture.py:800
 #, python-brace-format
 msgid "Allowed to share the screen again without asking: {apps}."
 msgstr ""
 
-#: blocker/backends/system_posture.py:790
+#: blocker/backends/system_posture.py:804
 #, python-brace-format
 msgid "A program your desktop couldn't name may capture {what}. To take that back, run: {command}"
 msgstr ""
 
-#: blocker/backends/system_posture.py:793
+#: blocker/backends/system_posture.py:807
 #, python-brace-format
 msgid "May control mouse and keyboard without asking: {apps}."
 msgstr ""
 
-#: blocker/backends/system_posture.py:795
+#: blocker/backends/system_posture.py:809
 msgid "Screen Capture & Fake Input"
 msgstr ""
 
-#: blocker/backends/system_posture.py:803
+#: blocker/backends/system_posture.py:817
 msgid "On X11 every app can see all windows and read or fake all input."
 msgstr ""
 
-#: blocker/backends/system_posture.py:804
+#: blocker/backends/system_posture.py:818
 msgid "A Wayland session keeps apps apart."
 msgstr ""
 
-#: blocker/backends/system_posture.py:808
+#: blocker/backends/system_posture.py:822
 msgid "Your desktop offers screen capture and fake input to every app that isn't in a sandbox, without asking."
 msgstr ""
 
-#: blocker/backends/system_posture.py:812
+#: blocker/backends/system_posture.py:826
 msgid "Flatpaks and apps in a Blocker sandbox have to ask."
 msgstr ""
 
-#: blocker/backends/system_posture.py:818
+#: blocker/backends/system_posture.py:832
 msgid "Apps outside a sandbox don't have to ask"
 msgstr ""
 
-#: blocker/backends/system_posture.py:828
+#: blocker/backends/system_posture.py:842
 msgid "Apps have to ask"
 msgstr ""
 
-#: blocker/backends/system_posture.py:830
+#: blocker/backends/system_posture.py:844
 msgid "Your desktop asks you before an app may capture the screen or control input."
 msgstr ""
 
@@ -247,6 +256,19 @@ msgstr ""
 
 #: blocker/backends/unused_apps.py:1305
 msgid "uses X11 (window input isolation weaker)"
+msgstr ""
+
+#: blocker/backends/userns.py:22
+msgid "Let Bubblewrap make sandboxes, with an AppArmor profile for it"
+msgstr ""
+
+#: blocker/backends/userns.py:23
+msgid "this system takes user namespaces away from programs without an AppArmor profile, so no sandbox starts; programs inside a sandbox stay restricted"
+msgstr ""
+
+#: blocker/bwrap_runner.py:90
+#, python-brace-format
+msgid "{app} didn't start"
 msgstr ""
 
 #: blocker/permissions.py:26
@@ -305,6 +327,7 @@ msgstr ""
 
 #: blocker/permissions.py:52
 #: blocker/permissions.py:353
+#: blocker/ui/review_page.py:41
 msgid "Kernel"
 msgstr ""
 
@@ -355,6 +378,7 @@ msgstr ""
 #: blocker/permissions.py:234
 #: blocker/permissions.py:240
 #: blocker/permissions.py:253
+#: blocker/ui/main_window.py:768
 #: blocker/ui/radar_page.py:131
 msgid "Blocked"
 msgstr ""
@@ -645,8 +669,188 @@ msgid "Kernel rules"
 msgstr ""
 
 #: blocker/plan.py:36
-#: blocker/ui/history_page.py:122
+#: blocker/ui/history_page.py:134
 msgid "Firewall"
+msgstr ""
+
+#: blocker/review.py:53
+msgid "Fortress"
+msgstr ""
+
+#: blocker/review.py:53
+msgid "Strong"
+msgstr ""
+
+#: blocker/review.py:53
+msgid "Solid"
+msgstr ""
+
+#: blocker/review.py:53
+msgid "Guarded"
+msgstr ""
+
+#: blocker/review.py:53
+msgid "Open"
+msgstr ""
+
+#: blocker/review.py:107
+#, python-brace-format
+msgid "Get the command to remove {names}"
+msgstr ""
+
+#: blocker/review.py:109
+#, python-brace-format
+msgid "Get the command to clean up {names}"
+msgstr ""
+
+#: blocker/review.py:111
+#, python-brace-format
+msgid "Enforce the AppArmor profiles of {names}"
+msgstr ""
+
+#: blocker/review.py:181
+#, python-brace-format
+msgid "{n} years"
+msgstr ""
+
+#: blocker/review.py:183
+#, python-brace-format
+msgid "{n} months"
+msgstr ""
+
+#: blocker/review.py:184
+#, python-brace-format
+msgid "{n} day"
+msgid_plural "{n} days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/review.py:194
+#, python-brace-format
+msgid "{n} thing isn't the way you set it"
+msgid_plural "{n} things aren't the way you set them"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/review.py:197
+msgid "Puts back what you chose in Blocker before."
+msgstr ""
+
+#: blocker/review.py:198
+msgid "An update or a change outside Blocker did this."
+msgstr ""
+
+#: blocker/review.py:231
+#, python-brace-format
+msgid "An AI assistant suggests changes to {name}"
+msgstr ""
+
+#: blocker/review.py:232
+msgid "Applies only this suggestion."
+msgstr ""
+
+#: blocker/review.py:233
+#, python-brace-format
+msgid "{who} wrote: {text}"
+msgstr ""
+
+#: blocker/review.py:293
+#, python-brace-format
+msgid "Now: {reasons}."
+msgstr ""
+
+#: blocker/review.py:297
+msgid "You used it today."
+msgstr ""
+
+#: blocker/review.py:297
+#, python-brace-format
+msgid "You last used it {time} ago."
+msgstr ""
+
+#: blocker/review.py:300
+msgid "Based on the permissions the same app has on Flathub, where many people use it."
+msgstr ""
+
+#: blocker/review.py:302
+msgid "You set this sandbox up before, but only starts from Blocker use it."
+msgstr ""
+
+#: blocker/review.py:305
+msgid "This system stops sandboxes until an AppArmor profile allows them, so this adds it too."
+msgstr ""
+
+#: blocker/review.py:310
+#, python-brace-format
+msgid "Give {name} a sandbox"
+msgstr ""
+
+#: blocker/review.py:311
+msgid "Every start from the menu then runs in it, at login too."
+msgstr ""
+
+#: blocker/review.py:341
+#, python-brace-format
+msgid "{time} of use without a complaint"
+msgstr ""
+
+#: blocker/review.py:355
+#, python-brace-format
+msgid "{n} AppArmor profile is ready to enforce"
+msgid_plural "{n} AppArmor profiles are ready to enforce"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/review.py:358
+msgid "The kernel then blocks what they don't allow, instead of only logging it."
+msgstr ""
+
+#: blocker/review.py:359
+msgid "They only log for now, and logged nothing in at least a week of real use."
+msgstr ""
+
+#: blocker/review.py:385
+msgid "not opened since Blocker watches"
+msgstr ""
+
+#: blocker/review.py:385
+#, python-brace-format
+msgid "not opened for {t}"
+msgstr ""
+
+#: blocker/review.py:390
+#, python-brace-format
+msgid "You don't seem to use {n} app"
+msgid_plural "You don't seem to use {n} apps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/review.py:391
+msgid "Tick what can go. You get the command for it at the end; Blocker removes nothing by itself."
+msgstr ""
+
+#: blocker/review.py:392
+msgid "An app that isn't there can't be attacked, and needs no updates."
+msgstr ""
+
+#: blocker/review.py:407
+#, python-brace-format
+msgid "{n} leftover to clean up"
+msgid_plural "{n} leftovers to clean up"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/review.py:408
+msgid "Old runtimes, apps installed twice and old versions. You get the command for what you tick."
+msgstr ""
+
+#: blocker/review.py:409
+msgid "Those past their end of life no longer get security fixes."
+msgstr ""
+
+#: blocker/review.py:588
+#, python-brace-format
+msgid "Close and start again, so they run in their new sandbox: {names}"
 msgstr ""
 
 #: blocker/ui/app_page.py:101
@@ -1226,7 +1430,7 @@ msgid "Runs a small probe inside this sandbox and checks each promise: session b
 msgstr ""
 
 #: blocker/ui/app_page.py:972
-#: blocker/ui/history_page.py:120
+#: blocker/ui/history_page.py:132
 msgid "Bubblewrap"
 msgstr ""
 
@@ -1267,7 +1471,7 @@ msgid "Validate && Stage in Complain Mode…"
 msgstr ""
 
 #: blocker/ui/app_page.py:1063
-#: blocker/ui/history_page.py:121
+#: blocker/ui/history_page.py:133
 msgid "AppArmor"
 msgstr ""
 
@@ -1398,6 +1602,7 @@ msgid "No matching applications"
 msgstr ""
 
 #: blocker/ui/app_page.py:1378
+#: blocker/ui/review_page.py:39
 msgid "✦ AI suggestion"
 msgstr ""
 
@@ -1636,13 +1841,13 @@ msgid "<b>⚠ Problematic change #{id}:</b> {title}<br><i>{reason}</i>"
 msgstr ""
 
 #: blocker/ui/app_page.py:2012
-#: blocker/ui/history_page.py:123
-#: blocker/ui/history_page.py:418
+#: blocker/ui/history_page.py:135
+#: blocker/ui/history_page.py:430
 msgid "Reverted"
 msgstr ""
 
 #: blocker/ui/app_page.py:2014
-#: blocker/ui/history_page.py:430
+#: blocker/ui/history_page.py:442
 msgid "Rollback Failed"
 msgstr ""
 
@@ -1753,6 +1958,8 @@ msgid "Sandbox Verification — {title}"
 msgstr ""
 
 #: blocker/ui/app_page.py:2430
+#: blocker/ui/review_page.py:637
+#: blocker/ui/review_page.py:764
 msgid "Launch Failed"
 msgstr ""
 
@@ -2898,205 +3105,213 @@ msgstr ""
 msgid "⊡ Fit View"
 msgstr ""
 
-#: blocker/ui/history_page.py:62
+#: blocker/ui/history_page.py:70
 #, python-brace-format
 msgid "Rolled back {n} change."
 msgid_plural "Rolled back {n} changes."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/history_page.py:87
+#: blocker/ui/history_page.py:95
 msgid "Recorded Changes"
 msgstr ""
 
-#: blocker/ui/history_page.py:88
+#: blocker/ui/history_page.py:96
 msgid "Active Changes"
 msgstr ""
 
-#: blocker/ui/history_page.py:88
+#: blocker/ui/history_page.py:96
 msgid "Can be rolled back anytime"
 msgstr ""
 
-#: blocker/ui/history_page.py:89
+#: blocker/ui/history_page.py:97
 msgid "Problematic"
 msgstr ""
 
-#: blocker/ui/history_page.py:89
+#: blocker/ui/history_page.py:97
 msgid "Crash / AppArmor DENIED / flagged"
 msgstr ""
 
-#: blocker/ui/history_page.py:90
+#: blocker/ui/history_page.py:98
 msgid "Rolled Back"
 msgstr ""
 
-#: blocker/ui/history_page.py:90
+#: blocker/ui/history_page.py:98
 msgid "Previously reverted changes"
 msgstr ""
 
-#: blocker/ui/history_page.py:99
+#: blocker/ui/history_page.py:107
 msgid "Filter history by app, profile, or rule…"
 msgstr ""
 
-#: blocker/ui/history_page.py:104
+#: blocker/ui/history_page.py:112
 msgid "Scan Journal for Issues"
 msgstr ""
 
-#: blocker/ui/history_page.py:105
+#: blocker/ui/history_page.py:113
 msgid "Correlate journalctl AppArmor DENIED logs and profile checks with recent changes"
 msgstr ""
 
-#: blocker/ui/history_page.py:109
+#: blocker/ui/history_page.py:117
 msgid "↺ Revert All Problematic"
 msgstr ""
 
-#: blocker/ui/history_page.py:117
+#: blocker/ui/history_page.py:121
+msgid "Put Everything Back…"
+msgstr ""
+
+#: blocker/ui/history_page.py:122
+msgid "Undo all that Blocker has in effect here, for example before removing it"
+msgstr ""
+
+#: blocker/ui/history_page.py:129
 msgid "All History"
 msgstr ""
 
-#: blocker/ui/history_page.py:118
+#: blocker/ui/history_page.py:130
 msgid "⚠ Problematic"
 msgstr ""
 
-#: blocker/ui/history_page.py:119
-#: blocker/ui/main_window.py:564
+#: blocker/ui/history_page.py:131
+#: blocker/ui/main_window.py:597
 msgid "Active"
 msgstr ""
 
-#: blocker/ui/history_page.py:136
+#: blocker/ui/history_page.py:148
 msgid "ID"
 msgstr ""
 
-#: blocker/ui/history_page.py:136
+#: blocker/ui/history_page.py:148
 msgid "Timestamp"
 msgstr ""
 
-#: blocker/ui/history_page.py:136
+#: blocker/ui/history_page.py:148
 #: blocker/ui/plan_dialog.py:65
 msgid "Layer"
 msgstr ""
 
-#: blocker/ui/history_page.py:136
+#: blocker/ui/history_page.py:148
 msgid "Subject"
 msgstr ""
 
-#: blocker/ui/history_page.py:136
+#: blocker/ui/history_page.py:148
 msgid "Change Summary"
 msgstr ""
 
-#: blocker/ui/history_page.py:136
+#: blocker/ui/history_page.py:148
 #: blocker/ui/posture_page.py:77
 msgid "Status"
 msgstr ""
 
-#: blocker/ui/history_page.py:153
+#: blocker/ui/history_page.py:165
 msgid "Snapshot & Rollback Inspector"
 msgstr ""
 
-#: blocker/ui/history_page.py:156
+#: blocker/ui/history_page.py:168
 msgid "Select a recorded change above"
 msgstr ""
 
-#: blocker/ui/history_page.py:165
+#: blocker/ui/history_page.py:177
 msgid "Flag as Problematic…"
 msgstr ""
 
-#: blocker/ui/history_page.py:169
+#: blocker/ui/history_page.py:181
 msgid "Stage Rollback to Queue"
 msgstr ""
 
-#: blocker/ui/history_page.py:173
-#: blocker/ui/history_page.py:407
+#: blocker/ui/history_page.py:185
+#: blocker/ui/history_page.py:419
 msgid "↺ Revert This Change Now"
 msgstr ""
 
-#: blocker/ui/history_page.py:190
+#: blocker/ui/history_page.py:202
 msgid "Recorded Snapshot Diff && Incidents"
 msgstr ""
 
-#: blocker/ui/history_page.py:195
+#: blocker/ui/history_page.py:207
 msgid "Recent [UFW BLOCK] Kernel Log"
 msgstr ""
 
-#: blocker/ui/history_page.py:214
+#: blocker/ui/history_page.py:226
 #, python-brace-format
 msgid "Recorded in {name}"
 msgstr ""
 
-#: blocker/ui/history_page.py:215
+#: blocker/ui/history_page.py:227
 msgid "Changes that can be rolled back"
 msgstr ""
 
-#: blocker/ui/history_page.py:218
+#: blocker/ui/history_page.py:230
 msgid "Followed by a crash, denials or a compile error"
 msgstr ""
 
-#: blocker/ui/history_page.py:221
+#: blocker/ui/history_page.py:233
 msgid "Changes rolled back"
 msgstr ""
 
-#: blocker/ui/history_page.py:312
+#: blocker/ui/history_page.py:324
 msgid "No recorded changes match the current filter"
 msgstr ""
 
-#: blocker/ui/history_page.py:341
+#: blocker/ui/history_page.py:353
 msgid "Problematic Changes Detected"
 msgstr ""
 
-#: blocker/ui/history_page.py:342
+#: blocker/ui/history_page.py:354
 msgid ""
 "Blocker correlated the following errors/denials with recent changes:\n"
 "\n"
 msgstr ""
 
-#: blocker/ui/history_page.py:348
+#: blocker/ui/history_page.py:360
 msgid "No New Issues Found"
 msgstr ""
 
-#: blocker/ui/history_page.py:349
+#: blocker/ui/history_page.py:361
 msgid "Scanned AppArmor profiles and journalctl logs — no new denials or syntax errors found."
 msgstr ""
 
-#: blocker/ui/history_page.py:374
+#: blocker/ui/history_page.py:386
 msgid "Nothing to Stage"
 msgstr ""
 
-#: blocker/ui/history_page.py:374
+#: blocker/ui/history_page.py:386
 msgid "No reversible operations found for this entry."
 msgstr ""
 
-#: blocker/ui/history_page.py:380
+#: blocker/ui/history_page.py:392
 msgid "Rollback Staged"
 msgstr ""
 
-#: blocker/ui/history_page.py:381
+#: blocker/ui/history_page.py:393
 #, python-brace-format
 msgid "Staged {n} step to roll back change #{id}."
 msgid_plural "Staged {n} steps to roll back change #{id}."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/history_page.py:393
+#: blocker/ui/history_page.py:405
 msgid "Rolling back…"
 msgstr ""
 
-#: blocker/ui/history_page.py:413
+#: blocker/ui/history_page.py:425
 msgid "Partial Rollback"
 msgstr ""
 
-#: blocker/ui/history_page.py:413
+#: blocker/ui/history_page.py:425
 msgid ""
 "Some changes could not be reverted:\n"
 msgstr ""
 
-#: blocker/ui/history_page.py:416
+#: blocker/ui/history_page.py:428
 msgid "All Problematic Changes Reverted"
 msgstr ""
 
-#: blocker/ui/history_page.py:422
+#: blocker/ui/history_page.py:434
 msgid "Files Changed Since"
 msgstr ""
 
-#: blocker/ui/history_page.py:423
+#: blocker/ui/history_page.py:435
 #, python-brace-format
 msgid ""
 "{msg}\n"
@@ -3104,11 +3319,33 @@ msgid ""
 "Revert anyway and overwrite those later changes?"
 msgstr ""
 
-#: blocker/ui/history_page.py:438
+#: blocker/ui/history_page.py:450
+msgid "Nothing of Blocker's is in effect on this system."
+msgstr ""
+
+#: blocker/ui/history_page.py:456
+#: blocker/ui/history_page.py:464
+#: blocker/ui/history_page.py:450
+msgid "Put Everything Back"
+msgstr ""
+
+#: blocker/ui/history_page.py:457
+#, python-brace-format
+msgid ""
+"This will:\n"
+"\n"
+"{steps}\n"
+"\n"
+"{stays}\n"
+"\n"
+"Put it all back?"
+msgstr ""
+
+#: blocker/ui/history_page.py:476
 msgid "Confirm Rollback"
 msgstr ""
 
-#: blocker/ui/history_page.py:439
+#: blocker/ui/history_page.py:477
 #, python-brace-format
 msgid ""
 "Revert change #{id} now?\n"
@@ -3116,276 +3353,288 @@ msgid ""
 "{title}"
 msgstr ""
 
-#: blocker/ui/history_page.py:451
+#: blocker/ui/history_page.py:489
 msgid "Revert All Problematic Changes"
 msgstr ""
 
-#: blocker/ui/history_page.py:452
+#: blocker/ui/history_page.py:490
 #, python-brace-format
 msgid "Roll back the {n} flagged change?"
 msgid_plural "Roll back the {n} flagged changes, newest first?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:244
+#: blocker/ui/main_window.py:268
 #, python-brace-format
 msgid "{app_name} — App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:305
+#: blocker/ui/main_window.py:329
 #, python-brace-format
 msgid "v{version} · App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:353
+#: blocker/ui/main_window.py:381
 msgid "AppArmor: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:354
+#: blocker/ui/main_window.py:382
 msgid "UFW: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:355
+#: blocker/ui/main_window.py:383
 msgid "bwrap: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:356
+#: blocker/ui/main_window.py:384
 msgid "Platform: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:357
-#: blocker/ui/main_window.py:554
+#: blocker/ui/main_window.py:385
+#: blocker/ui/main_window.py:587
 msgid "○ Live Monitor: Idle"
 msgstr ""
 
-#: blocker/ui/main_window.py:358
+#: blocker/ui/main_window.py:386
 msgid "Policy: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:377
-#: blocker/ui/main_window.py:555
+#: blocker/ui/main_window.py:405
+#: blocker/ui/main_window.py:588
 #: blocker/ui/radar_page.py:85
 #: blocker/ui/radar_page.py:236
 msgid "▶ Start eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:378
+#: blocker/ui/main_window.py:406
 msgid "Start or stop the live eBPF network monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:379
+#: blocker/ui/main_window.py:407
 msgid "Counts traffic per program, always or only while Blocker is open"
 msgstr ""
 
-#: blocker/ui/main_window.py:385
+#: blocker/ui/main_window.py:413
 msgid "Enable MCP"
 msgstr ""
 
-#: blocker/ui/main_window.py:386
+#: blocker/ui/main_window.py:414
 msgid "Enable the blocker-mcp server for AI suggestions"
 msgstr ""
 
-#: blocker/ui/main_window.py:388
+#: blocker/ui/main_window.py:416
 msgid ""
 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
 "Its suggestions show up as \"✦ AI suggestion\" in the Applications list. You review each\n"
 "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
 msgstr ""
 
-#: blocker/ui/main_window.py:398
-#: blocker/ui/main_window.py:688
+#: blocker/ui/main_window.py:426
+#: blocker/ui/main_window.py:726
 msgid "↻ Refresh State (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:399
+#: blocker/ui/main_window.py:427
 msgid "Refresh system state"
 msgstr ""
 
-#: blocker/ui/main_window.py:420
+#: blocker/ui/main_window.py:448
 msgid "0 privileged changes staged"
 msgstr ""
 
-#: blocker/ui/main_window.py:423
+#: blocker/ui/main_window.py:451
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:427
+#: blocker/ui/main_window.py:455
 msgid "Review && Apply…"
 msgstr ""
 
-#: blocker/ui/main_window.py:469
+#: blocker/ui/main_window.py:502
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:499
+#: blocker/ui/main_window.py:532
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:501
+#: blocker/ui/main_window.py:534
 msgid "MCP suggestions enabled, but optional 'mcp' package isn't installed (install python-mcp or blocker[mcp])"
 msgstr ""
 
-#: blocker/ui/main_window.py:506
+#: blocker/ui/main_window.py:539
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:515
+#: blocker/ui/main_window.py:548
 msgid "Turn Off the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:516
+#: blocker/ui/main_window.py:549
 msgid "It stops counting traffic per app, now and after a restart. The daily totals so far are kept."
 msgstr ""
 
-#: blocker/ui/main_window.py:517
+#: blocker/ui/main_window.py:550
 msgid "Turn Off"
 msgstr ""
 
-#: blocker/ui/main_window.py:526
+#: blocker/ui/main_window.py:559
 msgid "Start the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:527
+#: blocker/ui/main_window.py:560
 msgid ""
 "It counts how much each program sends and receives, never what or to whom.\n"
 "\n"
 "Kept on, it runs as a small system service, remembers daily totals for 90 days, and Blocker knows which apps use the network even when it is closed."
 msgstr ""
 
-#: blocker/ui/main_window.py:532
+#: blocker/ui/main_window.py:565
 msgid "Keep It On"
 msgstr ""
 
-#: blocker/ui/main_window.py:532
+#: blocker/ui/main_window.py:565
 msgid "Only While Blocker Is Open"
 msgstr ""
 
-#: blocker/ui/main_window.py:551
+#: blocker/ui/main_window.py:584
 msgid "● Live Monitor: Active"
 msgstr ""
 
-#: blocker/ui/main_window.py:552
+#: blocker/ui/main_window.py:585
 #: blocker/ui/radar_page.py:229
 msgid "■ Stop eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:562
+#: blocker/ui/main_window.py:595
 #, python-brace-format
 msgid "● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s"
 msgstr ""
 
-#: blocker/ui/main_window.py:564
+#: blocker/ui/main_window.py:597
 msgid "Always on"
 msgstr ""
 
-#: blocker/ui/main_window.py:674
+#: blocker/ui/main_window.py:686
+msgid "Review"
+msgstr ""
+
+#: blocker/ui/main_window.py:711
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:675
+#: blocker/ui/main_window.py:712
 msgid "Refreshing AppArmor, UFW, privileges, and history…"
 msgstr ""
 
-#: blocker/ui/main_window.py:710
+#: blocker/ui/main_window.py:748
 #, python-brace-format
 msgid "● AppArmor: {value} ({repo_n} repo)"
 msgstr ""
 
-#: blocker/ui/main_window.py:713
+#: blocker/ui/main_window.py:751
 #, python-brace-format
 msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
 msgstr ""
 
-#: blocker/ui/main_window.py:721
+#: blocker/ui/main_window.py:759
 #, python-brace-format
 msgid "● firewalld: {default_zone}"
 msgstr ""
 
-#: blocker/ui/main_window.py:724
+#: blocker/ui/main_window.py:762
 #, python-brace-format
 msgid "● UFW: {value} ({n_rules} rules)"
 msgstr ""
 
-#: blocker/ui/main_window.py:728
+#: blocker/ui/main_window.py:767
 #, python-brace-format
 msgid "● bwrap: {value}"
 msgstr ""
 
-#: blocker/ui/main_window.py:731
+#: blocker/ui/main_window.py:768
+msgid "Missing"
+msgstr ""
+
+#: blocker/ui/main_window.py:768
+msgid "Ready"
+msgstr ""
+
+#: blocker/ui/main_window.py:773
 #, python-brace-format
 msgid "{sb_dot} SB: {secure_boot_state} · {tpm_state}"
 msgstr ""
 
-#: blocker/ui/main_window.py:736
+#: blocker/ui/main_window.py:778
 #, python-brace-format
 msgid "Lockdown: {lockdown_state} · Boot: {boot_mode}"
 msgstr ""
 
-#: blocker/ui/main_window.py:745
+#: blocker/ui/main_window.py:787
 #, python-brace-format
 msgid "  History && Rollback ({prob_n}⚠)"
 msgstr ""
 
-#: blocker/ui/main_window.py:747
+#: blocker/ui/main_window.py:789
 msgid "  History && Rollback"
 msgstr ""
 
-#: blocker/ui/main_window.py:780
+#: blocker/ui/main_window.py:822
 #, python-brace-format
 msgid "{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · "
 msgstr ""
 
-#: blocker/ui/main_window.py:783
+#: blocker/ui/main_window.py:825
 #, python-brace-format
 msgid "{n_profiles} AppArmor profiles · "
 msgstr ""
 
-#: blocker/ui/main_window.py:785
+#: blocker/ui/main_window.py:827
 #, python-brace-format
 msgid "firewalld zone {default_zone} · "
 msgstr ""
 
-#: blocker/ui/main_window.py:787
+#: blocker/ui/main_window.py:829
 #, python-brace-format
 msgid "{n_rules} UFW rules · "
 msgstr ""
 
-#: blocker/ui/main_window.py:789
+#: blocker/ui/main_window.py:831
 #, python-brace-format
 msgid "{n_changes} DB history entries"
 msgstr ""
 
-#: blocker/ui/main_window.py:797
+#: blocker/ui/main_window.py:839
 #, python-brace-format
 msgid "⚡ {count} change to system files is staged. Review it and apply with your password."
 msgid_plural "⚡ {count} changes to system files are staged. Review them and apply with your password."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:806
+#: blocker/ui/main_window.py:848
 msgid "○ Policy: could not check"
 msgstr ""
 
-#: blocker/ui/main_window.py:807
+#: blocker/ui/main_window.py:849
 msgid "Working out the plan failed; see the log."
 msgstr ""
 
-#: blocker/ui/main_window.py:809
+#: blocker/ui/main_window.py:851
 msgid "● Policy: in sync"
 msgstr ""
 
-#: blocker/ui/main_window.py:810
+#: blocker/ui/main_window.py:852
 msgid "The system matches its policy files and Blocker's records."
 msgstr ""
 
-#: blocker/ui/main_window.py:813
+#: blocker/ui/main_window.py:855
 #, python-brace-format
 msgid "▲ Policy: {n} change · <a href=\"plan\">Review</a>"
 msgid_plural "▲ Policy: {n} changes · <a href=\"plan\">Review</a>"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:821
+#: blocker/ui/main_window.py:863
 #, python-brace-format
 msgid "Changes that bring the system in line with policy: {layers}"
 msgstr ""
@@ -3411,6 +3660,7 @@ msgid "<b>Not covered by this plan:</b><br>"
 msgstr ""
 
 #: blocker/ui/plan_dialog.py:109
+#: blocker/ui/review_page.py:734
 msgid "Close"
 msgstr ""
 
@@ -3755,6 +4005,268 @@ msgstr ""
 msgid ""
 "Saved Bubblewrap offline profile (--unshare-net) for {name}.\n"
 "Launch it via Blocker or enable its Desktop Launcher override in the Workbench."
+msgstr ""
+
+#: blocker/ui/review_page.py:38
+msgid "Put back"
+msgstr ""
+
+#: blocker/ui/review_page.py:40
+msgid "Sandbox"
+msgstr ""
+
+#: blocker/ui/review_page.py:42
+msgid "Unused"
+msgstr ""
+
+#: blocker/ui/review_page.py:43
+msgid "Clean up"
+msgstr ""
+
+#: blocker/ui/review_page.py:91
+#, python-brace-format
+msgid "Protection level {now} of 100"
+msgstr ""
+
+#: blocker/ui/review_page.py:93
+#, python-brace-format
+msgid "{goal} with what you accepted so far"
+msgstr ""
+
+#: blocker/ui/review_page.py:130
+#, python-brace-format
+msgid "Protection level {now}"
+msgstr ""
+
+#: blocker/ui/review_page.py:152
+#: blocker/ui/review_page.py:591
+#, python-brace-format
+msgid "Card {n} of {total}"
+msgstr ""
+
+#: blocker/ui/review_page.py:220
+msgid "Show Exactly What Changes"
+msgstr ""
+
+#: blocker/ui/review_page.py:224
+#: blocker/ui/review_page.py:642
+msgid "Try It Now"
+msgstr ""
+
+#: blocker/ui/review_page.py:225
+msgid "Starts the app once in this sandbox. Nothing is saved."
+msgstr ""
+
+#: blocker/ui/review_page.py:281
+#, python-brace-format
+msgid "+{n} level"
+msgstr ""
+
+#: blocker/ui/review_page.py:289
+msgid "Can still use"
+msgstr ""
+
+#: blocker/ui/review_page.py:289
+msgid "Kept from it"
+msgstr ""
+
+#: blocker/ui/review_page.py:385
+msgid "Start"
+msgstr ""
+
+#: blocker/ui/review_page.py:390
+msgid "Bring Back What I Put Away"
+msgstr ""
+
+#: blocker/ui/review_page.py:418
+#: blocker/ui/review_page.py:460
+msgid "← Back"
+msgstr ""
+
+#: blocker/ui/review_page.py:422
+msgid "Never (N)"
+msgstr ""
+
+#: blocker/ui/review_page.py:423
+msgid "Don't show this again"
+msgstr ""
+
+#: blocker/ui/review_page.py:426
+msgid "Not Now (S)"
+msgstr ""
+
+#: blocker/ui/review_page.py:427
+msgid "Ask again in a week"
+msgstr ""
+
+#: blocker/ui/review_page.py:483
+msgid "Undo All of This"
+msgstr ""
+
+#: blocker/ui/review_page.py:532
+msgid "Looking at your apps…"
+msgstr ""
+
+#: blocker/ui/review_page.py:541
+#, python-brace-format
+msgid "Of the {apps} apps here, {boxed} start in a sandbox and {kernel} are limited by the kernel."
+msgstr ""
+
+#: blocker/ui/review_page.py:546
+msgid "Welcome to Blocker"
+msgstr ""
+
+#: blocker/ui/review_page.py:546
+msgid "A few things to decide"
+msgstr ""
+
+#: blocker/ui/review_page.py:550
+#, python-brace-format
+msgid "There is {n} thing worth a look, the most useful first."
+msgid_plural "There are {n} things worth a look, the most useful first."
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/review_page.py:557
+msgid "You see one at a time and decide. Nothing changes until you have seen the list at the end and applied it, and all of it can be undone."
+msgstr ""
+
+#: blocker/ui/review_page.py:564
+msgid "Nothing left to decide"
+msgstr ""
+
+#: blocker/ui/review_page.py:566
+msgid "Blocker shows new things here when it finds them."
+msgstr ""
+
+#: blocker/ui/review_page.py:604
+msgid "Accept This (A)"
+msgstr ""
+
+#: blocker/ui/review_page.py:605
+msgid "Sandbox It (A)"
+msgstr ""
+
+#: blocker/ui/review_page.py:606
+#, python-brace-format
+msgid "Put {n} Back (A)"
+msgid_plural "Put {n} Back (A)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/review_page.py:607
+#, python-brace-format
+msgid "Enforce {n} (A)"
+msgid_plural "Enforce {n} (A)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/review_page.py:608
+#, python-brace-format
+msgid "Remove {n} (A)"
+msgid_plural "Remove {n} (A)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/review_page.py:609
+#, python-brace-format
+msgid "Clean Up {n} (A)"
+msgid_plural "Clean Up {n} (A)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/review_page.py:612
+msgid "Tick What You Want"
+msgstr ""
+
+#: blocker/ui/review_page.py:639
+msgid "Started: Is It All Right?"
+msgstr ""
+
+#: blocker/ui/review_page.py:646
+msgid "It Stopped Right Away"
+msgstr ""
+
+#: blocker/ui/review_page.py:647
+#, python-brace-format
+msgid ""
+"The app doesn't start in this sandbox, so leave it as it is.\n"
+"\n"
+"{log}"
+msgstr ""
+
+#: blocker/ui/review_page.py:659
+msgid "Ready to apply"
+msgstr ""
+
+#: blocker/ui/review_page.py:659
+msgid "Nothing accepted this time"
+msgstr ""
+
+#: blocker/ui/review_page.py:664
+msgid "This is everything that changes. Untick what you don't want after all."
+msgstr ""
+
+#: blocker/ui/review_page.py:665
+msgid "You are asked for your password once."
+msgstr ""
+
+#: blocker/ui/review_page.py:685
+msgid "Finish"
+msgstr ""
+
+#: blocker/ui/review_page.py:685
+#, python-brace-format
+msgid "Apply {n} Change"
+msgid_plural "Apply {n} Changes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/review_page.py:710
+#, python-brace-format
+msgid "Protection level {before} → {now}"
+msgstr ""
+
+#: blocker/ui/review_page.py:712
+msgid "Done"
+msgstr ""
+
+#: blocker/ui/review_page.py:712
+msgid "Not everything worked"
+msgstr ""
+
+#: blocker/ui/review_page.py:724
+msgid "If an app misses something, right-click its icon and choose Launch Without Blocker Sandbox, or change what it may use on the Applications page."
+msgstr ""
+
+#: blocker/ui/review_page.py:734
+#, python-brace-format
+msgid "Next Round ({n})"
+msgstr ""
+
+#: blocker/ui/review_page.py:742
+msgid "To remove what you ticked:"
+msgstr ""
+
+#: blocker/ui/review_page.py:748
+#: blocker/ui/unused_page.py:201
+msgid "Copy"
+msgstr ""
+
+#: blocker/ui/review_page.py:752
+msgid "Open in a Terminal"
+msgstr ""
+
+#: blocker/ui/review_page.py:753
+msgid "Your package manager then lists what goes and asks before it removes anything"
+msgstr ""
+
+#: blocker/ui/review_page.py:780
+msgid "Everything is as it was before."
+msgstr ""
+
+#: blocker/ui/review_page.py:800
+msgid "Press Enter to close."
 msgstr ""
 
 #: blocker/ui/ufw_page.py:40
@@ -4110,10 +4622,6 @@ msgstr ""
 msgid "No automatic uninstall command for this entry"
 msgstr ""
 
-#: blocker/ui/unused_page.py:201
-msgid "Copy"
-msgstr ""
-
 #: blocker/ui/unused_page.py:265
 #, python-brace-format
 msgid "{r} removable · {p} meta/dep · {i} ignored"
@@ -4266,4 +4774,54 @@ msgstr ""
 
 #: blocker/ui/unused_page.py:544
 msgid "Flatpaks and unintegrated AppImages are not managed in Blocker's Applications tab"
+msgstr ""
+
+#: blocker/undo_all.py:38
+#, python-brace-format
+msgid "Start outside a sandbox again: {names}"
+msgstr ""
+
+#: blocker/undo_all.py:39
+#, python-brace-format
+msgid "Start outside a sandbox at login again: {names}"
+msgstr ""
+
+#: blocker/undo_all.py:40
+#, python-brace-format
+msgid "Remove the AppArmor profiles Blocker made: {names}"
+msgstr ""
+
+#: blocker/undo_all.py:41
+#, python-brace-format
+msgid "Remove Blocker's rules from these AppArmor profiles: {names}"
+msgstr ""
+
+#: blocker/undo_all.py:42
+#, python-brace-format
+msgid "Remove SELinux's limits on: {names}"
+msgstr ""
+
+#: blocker/undo_all.py:47
+msgid "Turn the network monitor off"
+msgstr ""
+
+#: blocker/undo_all.py:49
+msgid "Make auditd's log readable by root only again"
+msgstr ""
+
+#: blocker/undo_all.py:135
+msgid "AppArmor modes and firewall rules stay as you set them: they work without Blocker. So do your permissions in ~/.config/blocker, so sandboxes can be put back from them later."
+msgstr ""
+
+#: blocker/undo_all.py:156
+msgid " Your menu and login entries are back."
+msgstr ""
+
+#: blocker/undo_all.py:157
+#, python-brace-format
+msgid "The system's part was not changed: {why}"
+msgstr ""
+
+#: blocker/undo_all.py:158
+msgid "Done. Apps that are open keep their sandbox until you close them."
 msgstr ""

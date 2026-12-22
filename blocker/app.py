@@ -12,7 +12,7 @@ from blocker import APP_ID, APP_NAME
 from blocker.cli import GUI_PAGES, build_parser, is_cli_argv, normalize_argv, run
 
 HERE = Path(__file__).resolve().parent
-PAGE_INDEX = {"apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4, "posture": 5, "unused": 6}
+PAGE_INDEX = {"apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4, "posture": 5, "unused": 6, "review": 7}
 
 
 def _install_qt_translations(app) -> None:

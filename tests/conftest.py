@@ -31,15 +31,26 @@ def _isolated_policy_layers(tmp_path, monkeypatch):
 def _private_home_paths(tmp_path, monkeypatch):
     """Nothing a test does may write to the real home folder (sandboxes, launchers, ledgers, history)."""
     from blocker import scan_cache, suggestions
-    from blocker.backends import bwrap, enforce_advisor, media_intel, net_intel, sync_bundle, unused_apps
+    from blocker.backends import (
+        autostart_intel,
+        bwrap,
+        enforce_advisor,
+        media_intel,
+        net_intel,
+        sync_bundle,
+        unused_apps,
+        userns,
+    )
 
     home = tmp_path / "home"
     monkeypatch.setattr(bwrap, "CONFIG_DIR", home / ".config/blocker/bwrap")
     monkeypatch.setattr(bwrap, "SANDBOX_HOMES_DIR", home / ".local/share/blocker/homes")
     monkeypatch.setattr(bwrap, "USER_APPS_DIR", home / ".local/share/applications")
+    monkeypatch.setattr(autostart_intel, "USER_AUTOSTART_DIR", home / ".config/autostart")
     monkeypatch.setattr(bwrap, "WRAPPER_BIN", home / ".local/bin/blocker-bwrap-exec")
     monkeypatch.setattr(bwrap, "LOG_DIR", home / ".local/state/blocker/logs")
     monkeypatch.setattr(scan_cache, "CACHE_DIR", home / ".cache/blocker")
+    monkeypatch.setattr(userns, "RESTRICTED", home / "proc-restrict-userns")  # whatever Ubuntu runs CI
     monkeypatch.setattr(enforce_advisor, "PROFILE_SEEN_PATH", home / ".local/share/blocker/profile_seen.json")
     monkeypatch.setattr(net_intel, "OBSERVED_CACHE_PATH", home / ".local/share/blocker/network_observed.json")
     monkeypatch.setattr(unused_apps, "APP_SEEN_PATH", home / ".local/share/blocker/app_seen.json")

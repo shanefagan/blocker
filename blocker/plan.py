@@ -595,13 +595,20 @@ def build_plan(
     profiles: dict[str, AppArmorProfile],
     *,
     bwrap_ok: bool = True,
+    bwrap_blocked: bool = False,
     firewall: Any = None,
 ) -> Plan:
     """Changes that make the system match policy files and Blocker's records. Empty = in sync.
 
+    `bwrap_blocked`: this system keeps Bubblewrap from making sandboxes (backends.userns.blocked).
+
     `firewall` is a backends.inbound.FirewallView; without one, incoming ports are not planned.
     """
     plan = Plan()
+    if bwrap_blocked and any(a.is_bwrap_overridden or a.policy_sandbox == "every-launch" for a in apps):
+        from blocker.backends import userns
+
+        plan.items.append(PlanItem("kernel", "bwrap", userns.CHANGE, userns.REASON, actions=userns.fix_actions()))
     if profiles:  # only where AppArmor is available and working
         _copy_items(profiles, plan)
         _mode_items(profiles, plan)
