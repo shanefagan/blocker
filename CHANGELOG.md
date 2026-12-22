@@ -15,6 +15,7 @@ A review of the code, design and docs. The first four let through more than Bloc
 ### Fixed
 - **Ratings and port lists stopped at UFW's first matching rule.** A rule for your LAN hid a later one for everyone, IPv6 rules were skipped, and a rule for one interface (such as Waydroid's bridge) counted for all. Every way in is now considered, and the list names the rule that lets in the most.
 - **Trusted Networks found no networks in the app**, because Blocker's own AppArmor profile refused `ip`. It worked only in `blockerctl`.
+- **Blocker's own AppArmor profile didn't load on Debian 13 or Ubuntu 24.04**: it needed an include that only AppArmor 5 has, so the app ran unconfined there.
 - A second network card with nothing to say lost the network its trust.
 - A rollback that failed halfway was marked done and couldn't be tried again. The root helper also runs one transaction at a time now.
 - The Enforce check counted days of use only while the app was open; the background summary counts them too.
