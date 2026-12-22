@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.33.0
+Version:        0.34.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -153,6 +153,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.34.0-1
+- Relaxed and Strict sandboxes, other drives, safer Flatpak clean-up
+
 * Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.33.0-1
 - Review page, protection level, undo-all, launchers that outlive Blocker, Ubuntu 24.04 sandboxes
 

@@ -1,13 +1,13 @@
 # Based on https://flathub.org/apps/org.audacityteam.Audacity. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.audacityteam.Audacity, audacity]
-description: Network, your files except private ones
+description: Network, your files, not other apps' hidden folders
 extends: recommended-base
 permissions:
   network: allow
   display: {x11: allow}
   audio: allow
-  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw}
+  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw, drives: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
       org.a11y.Bus, org.freedesktop.FileManager1, com.canonical.AppMenu.Registrar, org.kde.KGlobalSettings, org.kde.kconfig.notify]

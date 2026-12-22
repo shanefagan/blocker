@@ -633,7 +633,7 @@ def main() -> int:
     win.resize(1440, 860)
     win.show()
     deadline = time.monotonic() + 10
-    while not win._cached_apps and time.monotonic() < deadline:
+    while not (win._cached_apps and win.review_page._facts) and time.monotonic() < deadline:
         app.processEvents()
         time.sleep(0.05)
     OUT.mkdir(parents=True, exist_ok=True)

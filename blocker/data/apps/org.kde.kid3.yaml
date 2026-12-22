@@ -6,6 +6,6 @@ extends: recommended-kde
 permissions:
   network: allow
   audio: allow
-  files: {downloads: rw, music: rw}
+  files: {downloads: rw, music: rw, drives: rw}
   session-bus:
     own: [org.kde.kid3.*, org.mpris.MediaPlayer2.kid3, org.mpris.MediaPlayer2.kid3.*, org.mpris.MediaPlayer2.org.kde.kid3.*]

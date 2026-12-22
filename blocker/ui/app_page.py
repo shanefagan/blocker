@@ -528,7 +528,7 @@ class ApplicationsPage(QWidget):
 
     def _refresh_policy_info(self, app: DesktopApp, ov, aa) -> dict[str, str]:
         """Show which policy files shape this app and any kernel rules they still need; return locks."""
-        from blocker import policy, policy_render
+        from blocker import policy
         from blocker.permission_edit import kernel_wanted
 
         self.perm_kernel_banner.setVisible(False)
@@ -661,7 +661,6 @@ class ApplicationsPage(QWidget):
 
     def _warn_overridden_choices(self, app: DesktopApp, wanted: BwrapProfile) -> None:
         """Say so when a policy file keeps a picked value from taking effect on this machine."""
-        from blocker import policy_render
 
         if not policy_render.policy_enabled():
             return
@@ -679,7 +678,7 @@ class ApplicationsPage(QWidget):
 
     def _record_kernel_picks(self, app: DesktopApp, new_bw: BwrapProfile) -> None:
         """Write the kernel side of each picked choice into the app's policy (enforce: [launcher, kernel])."""
-        from blocker import policy, policy_render
+        from blocker import policy
 
         if not policy_render.policy_enabled() or self._perm_aa is None:
             return
@@ -2023,6 +2022,11 @@ class ApplicationsPage(QWidget):
         if (rec := recommend.for_app(app)) is not None:
             self.bw_preset_cb.addItem(tr("★ Recommended for {name}").format(name=app.name), f"recommended:{rec.preset}")
             self.bw_preset_cb.setItemData(0, rec.description, Qt.ItemDataRole.ToolTipRole)
+            if rec.has_strict:
+                label = tr("★ Recommended for {name}, strict").format(name=app.name)
+                self.bw_preset_cb.addItem(label, f"recommended-strict:{rec.preset}")
+                tip = tr("Only the usual folders. What you open from elsewhere is handed over one file at a time.")
+                self.bw_preset_cb.setItemData(1, tip, Qt.ItemDataRole.ToolTipRole)
         for pid, plabel, pdesc in bwrap_presets():
             self.bw_preset_cb.addItem(plabel, pid)
             self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)
@@ -2040,7 +2044,7 @@ class ApplicationsPage(QWidget):
     def _update_preset_hint(self) -> None:
         idx = self.bw_preset_cb.currentIndex()
         pid = str(self.bw_preset_cb.currentData() or "")
-        if pid.startswith(("clone_app:", "recommended:")):
+        if pid.startswith(("clone_app:", "recommended")):
             tip = str(self.bw_preset_cb.itemData(idx, Qt.ItemDataRole.ToolTipRole) or "")
             self.bw_preset_hint.setText(tip)
             return
@@ -2059,9 +2063,11 @@ class ApplicationsPage(QWidget):
             if donor_bw is None:
                 return
             self._current_bwrap = clone_bwrap_profile_for_app(donor_bw, self._current_app)
-        elif pid.startswith("recommended:"):
-            self._pending_recommendation = pid.removeprefix("recommended:")
-            self._current_bwrap = apply_bwrap_preset(self._current_bwrap, self._pending_recommendation)
+        elif pid.startswith("recommended"):
+            self._pending_recommendation = pid
+            kind, _, preset = pid.partition(":")
+            strict = kind == "recommended-strict"
+            self._current_bwrap = recommend.with_recommendation(self._current_bwrap, preset, strict=strict)
         else:
             self._current_bwrap = apply_bwrap_preset(self._current_bwrap, pid)
         self._apply_bwrap_model_to_widgets(self._current_bwrap)
@@ -2275,7 +2281,8 @@ class ApplicationsPage(QWidget):
         if prof is None or self._current_app is None:
             return
         if self._pending_recommendation:
-            policy_render.extend_user_policy(prof.app_id, self._pending_recommendation)
+            kind, _, preset = self._pending_recommendation.partition(":")
+            recommend.extend(prof.app_id, preset, strict=kind == "recommended-strict")
             self._pending_recommendation = ""
         self._offer_settings_copy(prof)
         path = save_bwrap_profile(prof)

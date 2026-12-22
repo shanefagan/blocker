@@ -77,6 +77,32 @@ def test_each_thing_gets_the_card_that_helps_most(tmp_path):
     assert not cards["remove"].chosen  # nothing is ever ticked for removal in advance
 
 
+def test_relaxed_or_strict(tmp_path, menu, helper, monkeypatch):
+    from blocker.backends import drives, seed_home
+
+    monkeypatch.setattr(drives, "find", lambda: [Path("/media"), Path("/mnt")])
+    mpv, kcalc = _app("mpv", tmp_path), _app("org.kde.kcalc", tmp_path)
+    facts = _facts([mpv, kcalc], [_group(mpv, 1), _group(kcalc, 1)])
+    cards = {c.app_id: c for c in review.cards(facts, NOW)}
+    assert [lvl.name for lvl in cards["org.kde.kcalc"].levels] == ["Relaxed"]  # it opens no files: no choice
+    card = cards["mpv"]
+    keeps = [text for tone, text in card.changes if tone == "keeps"]
+    limits = [text for tone, text in card.changes if tone == "limits"]
+    # Reading is access: it stands with what the app can use, drives included
+    assert "All your files, but only to read them" in keeps and "Other drives, only to read (/media, /mnt)" in keeps
+    assert any("hidden folders" in x for x in limits) and not any("home" in x.lower() for x in limits)
+
+    card.pick(1)
+    assert ("limits", "Other drives (/media, /mnt)") in card.changes
+    assert ("limits", "Everything else in your home folder") in card.changes and card.summary.endswith("(Strict)")
+    settings_dir = Path.home() / ".config/mpv"
+    settings_dir.mkdir(parents=True, exist_ok=True)
+    (settings_dir / "mpv.conf").write_text("volume=50\n")
+    assert review.apply([card], facts, ChangeQueue(HistoryDB())).ok
+    assert "strict-files" in (policy.user_policy_dir() / "mpv.yaml").read_text()
+    assert (seed_home.sandbox_home("mpv") / ".config/mpv/mpv.conf").read_text() == "volume=50\n"
+
+
 def test_never_opened_means_nothing_until_blocker_watched_a_while(tmp_path):
     app = _app("org.example.new", tmp_path)
     facts = _facts([app], [_group(app, None)])
@@ -301,6 +327,22 @@ def test_a_round_from_start_to_undo(page, menu):
 
     page.undo_btn.click()
     assert not entry.exists() and not page.undo_btn.isVisibleTo(page)
+
+
+def test_picking_a_level_changes_the_card(page, tmp_path):
+    from PySide6.QtWidgets import QApplication, QRadioButton
+
+    page.start_btn.click()
+    card = page.view.card
+    relaxed, strict = page.view.findChildren(QRadioButton)
+    assert relaxed.isChecked() and not card.levels[card.level].strict
+    strict.click()
+    QApplication.processEvents()
+    assert card.level == 1 and page.view.card.changes == card.levels[1].changes
+    page.accept_btn.click()
+    page.later_btn.click()
+    page.apply_btn.click()
+    assert "strict-files" in (policy.user_policy_dir() / "org.kde.kate.yaml").read_text()
 
 
 def test_a_refresh_never_pulls_the_card_away(page):

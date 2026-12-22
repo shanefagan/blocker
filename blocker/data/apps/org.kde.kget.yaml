@@ -5,6 +5,6 @@ description: Network, its own home, so it starts with fresh settings
 extends: recommended-kde
 permissions:
   network: allow
-  files: {downloads: rw}
+  files: {downloads: rw, drives: rw}
   session-bus:
     own: [org.kde.kget.*]

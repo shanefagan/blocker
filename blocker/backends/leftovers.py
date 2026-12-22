@@ -223,21 +223,37 @@ def end_of_life(inv: Inventory) -> list[ua.UnusedGroup]:
 
 
 def copies(inv: Inventory) -> list[ua.UnusedGroup]:
-    """The same runtime or SDK installed for the system and again for the user."""
-    system = {f.ref for f in inv.flatpaks if f.installation == "system"}
+    """The same runtime, SDK or app installed for the system and again for the user, where one can go.
+
+    Flatpak keeps a runtime that an app of the same installation needs, even when the other
+    installation has it too (tried with 1.14 and 1.18). So only a copy without such an app is offered.
+    """
+    have = {(f.installation, f.ref) for f in inv.flatpaks}
+    users: dict[tuple[str, str], list[str]] = {}
+    for f in inv.flatpaks:
+        if f.runtime:
+            users.setdefault((f.installation, f.runtime), []).append(f.name)
     rows = []
     for f in inv.flatpaks:
-        if f.installation != "user" or f.ref not in system or f.end_of_life:
+        if f.installation != "user" or ("system", f.ref) not in have or f.end_of_life:
             continue
         if f.extension and f.ref not in inv.pinned.get("user", set()):
             continue  # comes and goes with the runtime it belongs to
-        if f.is_runtime:
-            note = tr(
-                "Installed for the system and again for you. Your own Flatpaks can run on the system's copy. "
-                "If Flatpak says an app needs this one, keep it."
-            )
-        else:
+        mine, systems = users.get(("user", f.ref), []), users.get(("system", f.ref), [])
+        where = "user"
+        if not f.is_runtime:
             note = tr("Installed for the system and again for you. They are updated separately.")
+        elif not mine:
+            note = tr("Installed for the system and again for you. None of your own Flatpaks needs your copy.")
+        elif not systems:
+            where = "system"
+            note = tr(
+                "Installed for the system and again for you. Only your own Flatpaks use it, and they need your "
+                "copy ({apps}), so the system's can go."
+            ).format(apps=", ".join(sorted(mine)))
+        else:
+            continue  # both are needed
+        size = next(x.size_bytes for x in inv.flatpaks if (x.installation, x.ref) == (where, f.ref))
         rows.append(
             _row(
                 "duplicate",
@@ -245,8 +261,8 @@ def copies(inv: Inventory) -> list[ua.UnusedGroup]:
                 f"{f.name} {f.ref.rsplit('/', 1)[1]}" if f.is_runtime else f.name,
                 f.ref,
                 "flatpak",
-                size=f.size_bytes,
-                command=f"flatpak uninstall --user {f.ref}",
+                size=size,
+                command=f"flatpak uninstall --{where} {f.ref}",
                 note=note,
             )
         )

@@ -1,22 +1,12 @@
 # Based on https://flathub.org/apps/org.gnome.Evince. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.gnome.Evince, evince]
-description: No network, your files except private ones
+description: No network, your files, not other apps' hidden folders
 extends: recommended-base
 permissions:
   audio: allow
   gpu: block
-  files:
-    home: read-only
-    downloads: ro
-    documents: ro
-    pictures: ro
-    music: ro
-    videos: ro
-    desktop: ro
-    extra:
-    - {path: /media, mode: ro}
-    - {path: /run/media, mode: ro}
+  files: {home: read-only, downloads: ro, documents: ro, pictures: ro, music: ro, videos: ro, desktop: ro, drives: ro}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
       org.a11y.Bus, org.freedesktop.FileManager1, org.gnome.SessionManager]

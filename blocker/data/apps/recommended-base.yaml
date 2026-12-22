@@ -10,7 +10,7 @@ permissions:
   usb: block
   system-bus: block
   files: {home: sandbox, downloads: hidden, documents: hidden, pictures: hidden, music: hidden, videos: hidden,
-    desktop: hidden, keys: hidden, private: hidden, startup: read-only}
+    desktop: hidden, keys: hidden, private: own, drives: hidden, startup: read-only}
   session-bus:
     mode: filtered
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,

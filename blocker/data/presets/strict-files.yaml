@@ -1,0 +1,5 @@
+# Built-in Blocker preset. Copy it to ~/.config/blocker/presets/ to change it.
+blocker: 1
+description: Separate home and the usual folders only (Downloads, Documents and so on); other files as you open them
+permissions:
+  files: {home: sandbox, drives: hidden}

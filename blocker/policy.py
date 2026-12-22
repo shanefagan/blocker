@@ -31,6 +31,7 @@ import re
 import shutil
 import socket
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -76,7 +77,8 @@ ACCESS: dict[str, tuple[str, ...]] = {
     "files.home": ("empty", "sandbox", "read-only", "allow"),
     **{f"files.{x}": ("hidden", "ro", "rw") for x in XDG_KEYS},
     "files.keys": ("hidden", "allow"),
-    "files.private": ("hidden", "allow"),
+    "files.private": ("own", "hidden", "allow"),
+    "files.drives": ("hidden", "ro", "rw"),
     "files.startup": ("read-only", "allow"),
     "session-bus.mode": ("block", "filtered", "unfiltered"),
     "isolation.processes": ("hidden", "visible"),
@@ -105,7 +107,7 @@ SANDBOX_MODES = ("every-launch", "on-demand", "off")
 ENFORCE_LAYERS = ("launcher", "kernel")
 GROUPS = {
     "display": ("wayland", "x11", "control"),
-    "files": ("home", *XDG_KEYS, "keys", "private", "startup", "extra"),
+    "files": ("home", *XDG_KEYS, "drives", "keys", "private", "startup", "extra"),
     "session-bus": ("mode", "talk", "own"),
     "isolation": ("processes", "groups", "secrets", "syscalls"),
 }
@@ -762,7 +764,8 @@ def write_user_policy(
     *,
     enforce: dict[str, Any] | None = None,
     sandbox: str | None = None,
-    extends: str | None = None,
+    extends: Sequence[str] = (),
+    not_extends: Sequence[str] = (),
     directory: Path | None = None,
 ) -> Path:
     """Write the user's policy for an app: every key in `flat`, keeping their other top-level keys."""
@@ -795,8 +798,9 @@ def write_user_policy(
     for k in ("description", "extends", "match"):
         if k in keep:
             doc[k] = keep[k]
-    if extends:
-        doc["extends"] = [*(e for e in _as_list(keep.get("extends", [])) if e != extends), extends]
+    if extends or not_extends:
+        others = (e for e in _as_list(keep.get("extends", [])) if e not in (*extends, *not_extends))
+        doc["extends"] = [*others, *extends]
     if sandbox:
         doc["sandbox"] = sandbox
     if "enforce" in keep:

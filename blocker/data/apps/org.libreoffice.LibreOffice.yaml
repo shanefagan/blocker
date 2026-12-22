@@ -2,23 +2,12 @@
 blocker: 1
 for: [org.libreoffice.LibreOffice, libreoffice-startcenter, libreoffice-writer, libreoffice-calc, libreoffice-impress,
   libreoffice-draw, libreoffice-base, libreoffice-math, soffice, libreoffice]
-description: Network, your files except private ones
+description: Network, your files, not other apps' hidden folders
 extends: recommended-base
 permissions:
   network: allow
   audio: allow
-  files:
-    home: allow
-    downloads: rw
-    documents: rw
-    pictures: rw
-    music: rw
-    videos: rw
-    desktop: rw
-    extra:
-    - {path: /media, mode: rw}
-    - {path: /mnt, mode: rw}
-    - {path: /run/media, mode: rw}
+  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw, drives: rw}
   session-bus:
     own: [org.libreoffice.LibreOffice.*, org.libreoffice.LibreOfficeIpc0, org.mpris.MediaPlayer2.libreoffice.*,
       org.mpris.MediaPlayer2.org.libreoffice.LibreOffice.*]

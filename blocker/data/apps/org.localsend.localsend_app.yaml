@@ -5,6 +5,6 @@ description: Network, its own home, so it starts with fresh settings
 extends: recommended-base
 permissions:
   network: allow
-  files: {downloads: rw}
+  files: {downloads: rw, drives: rw}
   session-bus:
     own: [org.localsend.localsend_app.*]

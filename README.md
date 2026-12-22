@@ -92,10 +92,13 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 ### Bubblewrap sandboxes
 - Run an app sandboxed once (**Run in bwrap**), or wrap its launcher so every launch is sandboxed.
   The wrapped entry in `~/.local/share/applications` keeps a **Launch Without Blocker Sandbox**
-  action. Four presets to start from: Offline App, Network App, Media Viewer, Strict Ephemeral.
+  action. Five presets to start from: Offline App, Network App, Media Viewer, Strict Ephemeral,
+  Strict Files.
 - **Recommended sandboxes** for 65 common GNOME, KDE and other apps, learned from what Flathub grants
-  the same apps and tighter where Blocker can be. Pick **★ Recommended** in the preset list, or see
-  `blockerctl recommend`. Nothing changes until you do, and Flatpaks themselves are left alone.
+  the same apps and tighter where Blocker can be. **Relaxed** opens your files on every drive, but
+  shows an app none of the hidden folders where other apps keep settings, sign-ins and games.
+  **Strict** has only the usual folders. Nothing changes until you pick one, and Flatpaks
+  themselves are left alone.
 - **Files you pick reach the app, one at a time.** A sandboxed app uses the desktop's file chooser,
   and a file you double-click is handed over the same way (the document portal, as Flatpak does),
   so an app can open your documents without seeing the folder they're in.

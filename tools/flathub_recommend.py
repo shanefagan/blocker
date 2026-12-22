@@ -100,6 +100,7 @@ FOLDERS = {
     "xdg-desktop": "desktop",
 }
 MOUNTS = ("/media", "/run/media", "/mnt")
+LIBRARIES = ("xdg-music", "xdg-download")  # folders that people keep on another drive as well
 
 
 def base_presets() -> dict[str, dict]:
@@ -118,7 +119,8 @@ def base_presets() -> dict[str, dict]:
                 "home": "sandbox",
                 **dict.fromkeys(FOLDERS.values(), "hidden"),
                 "keys": "hidden",
-                "private": "hidden",
+                "private": "own",
+                "drives": "hidden",
                 "startup": "read-only",
             },
             "session-bus": {"mode": "filtered", "talk": BASE_TALK},
@@ -149,10 +151,14 @@ def _list(cp: configparser.ConfigParser, key: str) -> list[str]:
 
 
 def _files(entries: list[str]) -> dict:
+    """The relaxed level: what Flathub grants, and the other drives for apps that work with files.
+
+    A library or a project on a second disk is the usual reason a sandboxed app "doesn't work", and
+    `private: own` keeps the hidden folders on it, and game libraries, out of reach."""
     split = [(p, "ro" if mode == "ro" else "rw") for p, _, mode in (e.partition(":") for e in entries)]
     out: dict = {}
     whole = [mode for path, mode in split if path in ("host", "home")]
-    extra = {}
+    elsewhere = []
     if whole:
         best = "rw" if "rw" in whole else "ro"
         out["home"] = "allow" if best == "rw" else "read-only"
@@ -160,12 +166,12 @@ def _files(entries: list[str]) -> dict:
     for path, mode in split:
         if path in FOLDERS:
             out[FOLDERS[path]] = mode
-        elif path in MOUNTS:
-            extra[path] = mode
-        elif path == "host":
-            extra |= {m: mode for m in MOUNTS if extra.get(m) != "rw"}
-    if extra:
-        out["extra"] = [{"path": p, "mode": m} for p, m in sorted(extra.items())]
+        elif path in MOUNTS or path in ("host", "home"):
+            elsewhere.append(mode)
+        if path in LIBRARIES:
+            elsewhere.append(mode)
+    if elsewhere:
+        out["drives"] = "rw" if "rw" in elsewhere else "ro"
     return out
 
 
@@ -205,7 +211,7 @@ def recommend(app_id: str, text: str) -> dict:
     bus["own"] = sorted(own)
     perms["session-bus"] = bus
     fresh = files.get("home") is None
-    where = "its own home, so it starts with fresh settings" if fresh else "your files except private ones"
+    where = "its own home, so it starts with fresh settings" if fresh else "your files, not other apps' hidden folders"
     net = "Network" if "network" in shared else "No network"
     doc = {
         "blocker": 1,

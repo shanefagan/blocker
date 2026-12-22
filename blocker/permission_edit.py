@@ -101,8 +101,18 @@ def choices_for(key: str, kernel: bool) -> list[Choice]:
         return out
     if key == "keys":
         return _toggle("hide_ssh_gpg", "Allowed", "Hidden", "deny_ssh_gpg", kernel, block_when=True)
+    if key == "drives":
+        return [Choice(x, (("drives", v),)) for x, v in (("Hidden", "none"), ("Read-only", "ro"), ("Allowed", "rw"))]
     if key == "private":
-        return _toggle("hide_private", "Allowed", "Hidden", "deny_private_files", kernel, block_when=True)
+        k_off = (("deny_private_files", False),) if kernel else ()
+        out = [
+            Choice("Allowed", (("hide_private", False), ("hide_others", False)), k_off),
+            Choice("Hidden", (("hide_private", True), ("hide_others", False)), k_off),
+            Choice("Only its own", (("hide_private", True), ("hide_others", True)), k_off),
+        ]
+        if kernel:
+            out += [Choice(c.label + KERNEL_SUFFIX, c.bwrap, (("deny_private_files", True),)) for c in list(out[1:])]
+        return out
     if key == "startup":
         return _toggle("protect_startup", "Allowed", "Read-only", None, False, block_when=True)
     if key == "screen":

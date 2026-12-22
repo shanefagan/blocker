@@ -305,6 +305,8 @@ class BwrapProfile:
     hide_ssh_gpg: bool = True
     protect_startup: bool = True  # shell start-up, autostart, launchers and PATH folders stay read-only (real home)
     hide_private: bool = False  # browser profiles, mail, chats, wallets, tokens, shell history (real home)
+    hide_others: bool = False  # and every other hidden folder that isn't the app's own (backends/hidden_home.py)
+    drives: BwrapFolderAccess = "none"  # other drives and network folders (backends/drives.py)
     clear_env: bool = False
     scrub_secrets: bool = True  # --unsetenv tokens, agent sockets and cloud credentials
     seccomp: bool = True  # Flatpak-style syscall blocklist (TIOCSTI, nested userns, keyctl, bpf...)

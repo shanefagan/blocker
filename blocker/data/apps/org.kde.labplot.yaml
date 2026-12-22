@@ -1,10 +1,10 @@
 # Based on https://flathub.org/apps/org.kde.labplot. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.kde.labplot, labplot]
-description: Network, your files except private ones
+description: Network, your files, not other apps' hidden folders
 extends: recommended-kde
 permissions:
   network: allow
-  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw}
+  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw, drives: rw}
   session-bus:
     own: [org.kde.labplot.*]

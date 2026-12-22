@@ -51,7 +51,7 @@ def test_shipped_recommendations_keep_the_sandbox_closed():
         assert not ESCAPES & set(res.value("session-bus.talk", [])), name
         assert res.value("session-bus.mode") == "filtered", name
         assert res.value("system-bus") == "block", name
-        assert res.value("files.keys") == "hidden" and res.value("files.private") == "hidden", name
+        assert res.value("files.keys") == "hidden" and res.value("files.private") == "own", name
         assert res.value("files.startup") == "read-only", name
         assert res.value("isolation.syscalls") == "block" and res.value("isolation.processes") == "hidden", name
 
@@ -98,12 +98,30 @@ def test_using_one_extends_it_and_later_changes_win():
     assert doc["extends"] == ["org.kde.kate"]
     assert "network" not in doc.get("permissions", {})  # comes from the preset, so updates reach it
     prof = bwrap.load_bwrap_profile(app)
-    assert prof.home_mode == "real_rw" and prof.hide_private and prof.xdg_folders["Documents"] == "rw"
+    assert prof.home_mode == "real_rw" and prof.hide_others and prof.xdg_folders["Documents"] == "rw"
+    assert prof.drives == "rw"
     prof.share_net = False
     bwrap.save_bwrap_profile(prof)
     doc = policy.parse_file(policy_render.user_policy_path(app.app_id)).doc
     assert doc["extends"] == ["org.kde.kate"] and doc["permissions"] == {"network": "block"}
     assert bwrap.load_bwrap_profile(app).share_net is False
+
+
+def test_strict_keeps_the_usual_folders_and_can_be_relaxed_again():
+    app = _app()
+    rec = recommend.for_app(app)
+    assert rec.has_strict and not recommend.for_app(_app("org.kde.kcalc", "kcalc")).has_strict
+    recommend.use(app, rec, strict=True)
+    prof = bwrap.load_bwrap_profile(app)
+    assert (prof.home_mode, prof.drives, prof.xdg_folders["Documents"]) == ("sandbox", "none", "rw")
+    doc = policy.parse_file(policy_render.user_policy_path(app.app_id)).doc
+    assert doc["extends"] == ["org.kde.kate", "strict-files"] and not doc.get("permissions")
+    assert recommend.for_app(app).strict
+
+    recommend.use(app, recommend.for_app(app))
+    prof = bwrap.load_bwrap_profile(app)
+    assert (prof.home_mode, prof.drives) == ("real_rw", "rw") and not recommend.for_app(app).strict
+    assert policy.parse_file(policy_render.user_policy_path(app.app_id)).doc["extends"] == ["org.kde.kate"]
 
 
 def test_recommend_cli(monkeypatch, capsys):
@@ -130,7 +148,7 @@ def test_generator_maps_and_drops(tool):
     perms = doc["permissions"]
     assert perms["network"] == "allow" and perms["audio"] == "allow" and perms["files"]["home"] == "allow"
     assert not {"display", "usb", "camera", "system-bus"} & set(perms)
-    assert "keys" not in perms["files"] and perms["files"]["extra"] == [{"path": "/media", "mode": "ro"}]
+    assert "keys" not in perms["files"] and perms["files"]["drives"] == "rw"
     assert "org.freedesktop.secrets" in perms["session-bus"]["talk"]
     assert "org.freedesktop.Flatpak" not in perms["session-bus"]["talk"]
     assert "org.example.Extra" in perms["session-bus"]["own"] and "example" in doc["for"]

@@ -48,7 +48,8 @@ permissions:
     documents: ro               # hidden | ro | rw   (downloads, documents, pictures,
     downloads: rw               #                     music, videos, desktop)
     keys: hidden                # ~/.ssh, ~/.gnupg and similar: hidden | allow
-    private: hidden             # other apps' private data in a real home: hidden | allow (see below)
+    drives: ro                  # other drives and network folders: hidden | ro | rw
+    private: own                # other apps' hidden folders in a real home: own | hidden | allow (see below)
     startup: read-only          # shell start-up, autostart, launchers in a real home: read-only | allow
     extra:
       - {path: "${XDG_DOCUMENTS_DIR}/Papers", mode: rw}
@@ -102,8 +103,8 @@ is removed only when you pick a launcher-only choice in the app.
 
 ## Presets
 
-A preset is a policy without `app:`. Blocker ships four, which also appear as Quick-Harden presets
-in the app: `offline-app`, `network-app`, `media-viewer` and `strict-ephemeral`. Admins can add
+A preset is a policy without `app:`. Blocker ships five, which also appear as Quick-Harden presets
+in the app: `offline-app`, `network-app`, `media-viewer`, `strict-ephemeral` and `strict-files`. Admins can add
 their own in `/etc/blocker/presets/`, and a preset with the same name in a stronger layer
 replaces a weaker one. Presets can extend other presets.
 
@@ -117,7 +118,17 @@ recommendation is offered only for its app, and does nothing until you use it: p
 ```bash
 blockerctl recommend                      # what there is for the apps installed here
 blockerctl recommend org.kde.kate --use   # your policy for Kate now extends it
+blockerctl recommend org.kde.kate --use --strict
 ```
+
+A recommendation comes in two levels, which the Review page lets you compare:
+
+- **Relaxed**, the default. An app that works with files sees all of yours, wherever you keep them,
+  other drives included. It doesn't see the hidden folders of other apps, your keys or game
+  libraries, which it never needed. An app that only reads files on Flathub only reads them here.
+- **Strict** has the usual folders (Downloads, Documents and so on) and a home of its own. A file
+  from anywhere else reaches it when you open it, one at a time. In your policy this is one more
+  preset: `extends: [org.kde.kate, strict-files]`.
 
 Your policy then holds `extends: [org.kde.kate]` and only what you change yourself. A later Blocker
 that improves the recommendation improves your app too, and your changes still win. The launcher
@@ -126,8 +137,9 @@ stays as it was, so you can try the sandbox before you wrap it.
 They come from the permissions on Flathub, for the packages your distribution installs (Flatpaks
 are never changed). `tools/flathub_recommend.py` writes them, with these differences:
 
-- An app that gets all your files on Flathub gets your home here, without
-  [private files](#private-files), keys or [start-up files](#start-up-files).
+- An app that gets all your files on Flathub gets your home and other drives here, without
+  [other apps' hidden folders](#private-files), keys or [start-up files](#start-up-files). Music
+  players and download managers get other drives too.
 - The system bus, names that lead out of the sandbox (such as `org.freedesktop.Flatpak`) and
   "all devices" are left out. A few apps get the camera or USB instead.
 - X11 is allowed only for apps without Wayland support.
@@ -217,18 +229,40 @@ names the file that locks them.
 
 ## Private files
 
-With `files.home: allow` or `read-only`, the app sees your real home. `files.private: hidden` then
-hides other apps' private data from it: browser profiles (Firefox, Brave, Chrome, Chromium,
-Vivaldi, Edge, Opera, LibreWolf), mail (Thunderbird, Evolution, KMail), chats (Signal, Discord,
-Telegram, Element), wallets and keyrings (KDE Wallet, GNOME Keyring, KDE Connect's pairing keys),
-tokens (`.netrc`, `.git-credentials`, Docker, `gh`, npm, PyPI, Cargo, rclone, Claude) and shell
-and tool history (bash, zsh, fish, Python, psql, MySQL, SQLite, less, vim). Folders become an
-empty tmpfs and files read as empty. An app keeps its own data: Brave still sees `BraveSoftware`.
-With a separate sandbox home none of these exist in the first place.
+With `files.home: allow` or `read-only`, the app sees your real home. Its hidden folders hold every
+other app's settings, sessions, tokens and games. `files.private` says how much of that it sees:
 
-With `enforce: [launcher, kernel]` AppArmor holds it too, through its `private-files-strict`
-abstraction. `blockerctl probe APP_ID` checks from inside the sandbox that nothing on the list is
-readable.
+- `own` shows only the app's own hidden folders and what every app needs: the desktop's look, fonts,
+  the trash, recent files, plug-ins and the graphics driver's caches. Everything else in `~`,
+  `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` and `~/.var/app` looks empty. On other
+  drives it hides hidden folders and Steam libraries.
+- `hidden` hides a list of what is most worth stealing: browser profiles (Firefox, Brave, Chrome,
+  Chromium, Vivaldi, Edge, Opera, LibreWolf), mail (Thunderbird, Evolution, KMail), chats (Signal,
+  Discord, Telegram, Element), wallets and keyrings (KDE Wallet, GNOME Keyring, KDE Connect's pairing
+  keys), tokens (`.netrc`, `.git-credentials`, Docker, `gh`, npm, PyPI, Cargo, rclone, Claude) and
+  shell and tool history (bash, zsh, fish, Python, psql, MySQL, SQLite, less, vim).
+- `allow` hides nothing.
+
+Hidden folders become an empty tmpfs and files read as empty, so what an app writes there is gone
+when it closes. An app keeps its own: Brave still sees `BraveSoftware`. What is its own is told by
+name, the way apps name their folders. Kate and other editors also keep shells, Git and toolchains
+for their terminal. If an app makes a folder under a name that says nothing about it, Blocker
+remembers it after the first run (`~/.local/share/blocker/own_folders.json`). To show an app
+something else, add it to `files.extra`.
+
+With `own` and a read-only home, the app can still change its own settings. A hidden folder that
+another app makes while this one is running is visible to it until it is started again. With a
+separate sandbox home none of these exist in the first place.
+
+With `enforce: [launcher, kernel]` AppArmor holds the list under `hidden` too, through its
+`private-files-strict` abstraction. `blockerctl probe APP_ID` checks from inside the sandbox that
+nothing hidden is readable.
+
+## Other drives
+
+`files.drives` gives an app the drives and network folders besides the one your system is on:
+`/mnt`, `/media` and `/run/media` with whatever is mounted there later, and drives mounted elsewhere,
+such as `/data`. For one folder on a drive, use `files.extra` instead.
 
 ## Screen, camera and microphone
 

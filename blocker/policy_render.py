@@ -35,7 +35,6 @@ _BOOL_FIELDS: dict[str, tuple[str, Any]] = {  # policy key -> (BwrapProfile fiel
     "usb": ("usb_devices", "allow"),
     "system-bus": ("dbus_system", "allow"),
     "files.keys": ("hide_ssh_gpg", "hidden"),
-    "files.private": ("hide_private", "hidden"),
     "files.startup": ("protect_startup", "read-only"),
     "isolation.processes": ("unshare_pid", "hidden"),
     "isolation.groups": ("unshare_user", "drop"),
@@ -63,7 +62,7 @@ def apply_to_bwrap(res: policy.Resolved, base: BwrapProfile) -> BwrapProfile:
         v = setting.value
         if key in _BOOL_FIELDS:
             name, true_value = _BOOL_FIELDS[key]
-            setattr(out, name, v == true_value or (key == "files.private" and v == "block"))
+            setattr(out, name, v == true_value)
         elif key in _LAUNCHER_FIELDS:
             setattr(out, _LAUNCHER_FIELDS[key], bool(v))
         elif key == "network":
@@ -74,6 +73,10 @@ def apply_to_bwrap(res: policy.Resolved, base: BwrapProfile) -> BwrapProfile:
             out.home_mode = _HOME[v]  # type: ignore[assignment]
         elif key.startswith("files.") and key[6:] in XDG_FOLDERS:
             out.xdg_folders[XDG_FOLDERS[key[6:]]] = _FOLDER[v]  # type: ignore[assignment]
+        elif key == "files.private":
+            out.hide_private, out.hide_others = v != "allow", v == "own"
+        elif key == "files.drives":
+            out.drives = _FOLDER[v]  # type: ignore[assignment]
         elif key == "files.extra":
             out.extra_binds = [
                 BwrapExtraBind(host_path=policy.expand_path(e["path"]), sandbox_path=e.get("to", ""), mode=e["mode"])
@@ -104,6 +107,8 @@ def policy_from_bwrap(bw: BwrapProfile) -> dict[str, Any]:
         flat[key] = true_value if getattr(bw, name) else false_value
     flat["files.home"] = {v: k for k, v in _HOME.items()}[bw.home_mode]
     rev_folder = {v: k for k, v in _FOLDER.items()}
+    flat["files.private"] = "own" if bw.hide_others else "hidden" if bw.hide_private else "allow"
+    flat["files.drives"] = rev_folder.get(bw.drives, "hidden")
     for key, folder in XDG_FOLDERS.items():
         flat[f"files.{key}"] = rev_folder.get(bw.xdg_folders.get(folder, "none"), "hidden")
     if bw.extra_binds:
@@ -146,7 +151,7 @@ def kernel_overrides(res: policy.Resolved, base: AppArmorManagedOverrides) -> Ap
     """
     out = dataclasses.replace(base, xdg_access=dict(base.xdg_access))
     for key, setting in res.settings.items():
-        if "kernel" not in res.enforce_for(key) or setting.value not in ("block", "hidden"):
+        if "kernel" not in res.enforce_for(key) or setting.value not in ("block", "hidden", "own"):
             continue
         if key in _KERNEL_FIELDS:
             for name in _KERNEL_FIELDS[key]:
@@ -170,6 +175,7 @@ ROW_TO_POLICY = {
     "home": "files.home",
     "keys": "files.keys",
     "private": "files.private",
+    "drives": "files.drives",
     "startup": "files.startup",
     "extra": "files.extra",
     "session_bus": "session-bus.mode",
@@ -384,11 +390,13 @@ def add_user_inbound(app_id: str, entry: dict[str, Any]) -> None:
     policy.write_user_policy(app_id, flat, sandbox=pf.doc.get("sandbox") if pf is not None else None)
 
 
-def extend_user_policy(app_id: str, preset: str) -> None:
-    """Build the user's policy for an app on a preset; values they set themselves still win."""
+def extend_user_policy(app_id: str, *presets: str, without: tuple[str, ...] = ()) -> None:
+    """Build the user's policy for an app on these presets, the last one winning, and no longer on
+    those in `without`; values they set themselves still win over all of them."""
     pf = _user_file(app_id)
     flat = _user_flat(pf) if pf is not None else {}
-    policy.write_user_policy(app_id, flat, sandbox=pf.doc.get("sandbox") if pf is not None else None, extends=preset)
+    sandbox = pf.doc.get("sandbox") if pf is not None else None
+    policy.write_user_policy(app_id, flat, sandbox=sandbox, extends=presets, not_extends=without)
 
 
 def set_user_sandbox(app_id: str, sandbox: str) -> None:

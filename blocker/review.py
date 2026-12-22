@@ -22,13 +22,13 @@ from typing import TYPE_CHECKING, Any
 
 from blocker import plan as planning
 from blocker import recommend, settings, suggestion_apply, suggestions
+from blocker.backends import drives, userns
 from blocker.backends import risk as risk_rating
-from blocker.backends import userns
 from blocker.backends.apparmor import AA_INSTALL_FLAGS_FILE, update_blocker_flags_conf_text
 from blocker.backends.enforce_advisor import assess_promotion
 from blocker.i18n import N_, tr, trn
 from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, DesktopApp, PrivilegedAction
-from blocker.permissions import LAUNCH_WRAPPED, permission_rows
+from blocker.permissions import LAUNCH_WRAPPED, XDG_ORDER, permission_rows
 
 if TYPE_CHECKING:
     from blocker.backends.enforce_advisor import ComplaintActivity
@@ -80,6 +80,18 @@ class Item:
 
 
 @dataclass
+class Level:
+    """How tight a sandbox card's sandbox is; the card shows the one that is picked."""
+
+    name: str
+    detail: str
+    strict: bool
+    profile: BwrapProfile
+    changes: list[tuple[str, str]]
+    diff: str
+
+
+@dataclass
 class Card:
     kind: str  # plan | ai | sandbox | enforce | remove | cleanup
     key: str  # the same thing has the same key next time
@@ -90,10 +102,16 @@ class Card:
     diff: str = ""
     icon: str = ""
     items: list[Item] = field(default_factory=list)
+    levels: list[Level] = field(default_factory=list)  # to pick from, when there is a choice
+    level: int = 0
     app_id: str = ""
     confines: dict[str, str] = field(default_factory=dict)  # app ID -> its protection label afterwards
     unblock: bool = False  # Bubblewrap has to be allowed on this system first
     data: Any = None
+
+    def pick(self, at: int) -> None:
+        self.level = at
+        self.changes, self.diff = self.levels[at].changes, self.levels[at].diff
 
     @property
     def chosen(self) -> list[Item]:
@@ -109,6 +127,8 @@ class Card:
             return tr("Get the command to clean up {names}").format(names=names)
         if self.kind == "enforce":
             return tr("Enforce the AppArmor profiles of {names}").format(names=names)
+        if self.level and self.levels:
+            return f"{self.title} ({self.levels[self.level].name})"
         return names if self.kind == "plan" else self.title
 
     @property
@@ -248,28 +268,73 @@ def _profile_of(app: DesktopApp, facts: Facts) -> AppArmorProfile | None:
 
 
 # What a sandbox card says about each permission row; the rest is behind "Show exactly"
-_TELLING = ("network", "home", "keys", "private", "camera", "audio", "usb", "screen", "x11", "session_bus")
+_TELLING = ("network", "camera", "audio", "usb", "screen", "x11", "session_bus")
+
+
+def _file_lines(profile: BwrapProfile) -> tuple[list[str], list[str]]:
+    """(what it can open, what it can't), in words. Reading is access too."""
+    folders: dict[str, list[str]] = {}
+    for name in XDG_ORDER:
+        folders.setdefault(profile.xdg_folders.get(name, "none"), []).append(tr(name))
+    change, read, hidden = (", ".join(folders.get(a, [])) for a in ("rw", "ro", "none"))
+    keeps, limits = [], []
+    if profile.home_mode in ("real_ro", "real_rw"):
+        writable = profile.home_mode == "real_rw"
+        keeps.append(tr("All your files") if writable else tr("All your files, but only to read them"))
+        if change and not writable:
+            keeps.append(tr("Can change: {folders}").format(folders=change))
+        if read and writable:
+            keeps.append(tr("Only to read: {folders}").format(folders=read))
+        limits += [hidden] if hidden else []
+        if profile.hide_others:
+            limits.append(tr("Other apps' hidden folders: browsers, mail, wallets, settings, games"))
+        elif profile.hide_private:
+            limits.append(tr("Browser profiles, mail and wallets"))
+        limits += [tr("SSH, GPG and cloud keys")] if profile.hide_ssh_gpg else []
+    else:
+        keeps += [change] if change else []
+        keeps += [tr("Only to read: {folders}").format(folders=read)] if read else []
+        keeps.append(tr("Files you open with it, wherever they are"))
+        limits.append(tr("Everything else in your home folder"))
+    where = ", ".join(map(str, drives.find()))
+    if profile.drives == "none":
+        limits += [tr("Other drives ({where})").format(where=where)] if where else []
+    elif where:
+        text = tr("Other drives ({where})") if profile.drives == "rw" else tr("Other drives, only to read ({where})")
+        keeps.append(text.format(where=where))
+    keeps += [e.host_path for e in profile.extra_binds if e.mode != "tmpfs"]
+    return keeps, limits
 
 
 def _access_lines(profile: BwrapProfile, app: DesktopApp) -> list[tuple[str, str]]:
-    keeps, limits = [], []
-    folders: dict[str, list[str]] = {}
+    keeps, limits = _file_lines(profile)
     for row in permission_rows(profile, LAUNCH_WRAPPED, None, app):
-        if row.key.startswith("xdg:"):
-            folders.setdefault(row.access, []).append(tr(row.label))
-        elif row.key in _TELLING:
+        if row.key in _TELLING:
             plain = row.access in ("Allowed", "Blocked", "Hidden")  # the column's title says it
             text = tr(row.label) if plain else f"{tr(row.label)}: {tr(row.access)}"
             (limits if row.restricted else keeps).append(text)
-    if profile.home_mode != "real_rw":
-        for access, names in folders.items():
-            text = ", ".join(names) + ("" if access in ("Allowed", "Hidden") else f": {tr(access)}")
-            (keeps if access == "Allowed" else limits).append(text)
     return [("keeps", x) for x in keeps] + [("limits", x) for x in limits]
 
 
+def _levels(app: DesktopApp, profile: BwrapProfile, rec: recommend.Recommendation | None) -> list[Level]:
+    from blocker.backends.bwrap import format_bwrap_command_preview
+
+    def level_of(name: str, detail: str, prof: BwrapProfile, *, strict: bool) -> Level:
+        return Level(name, detail, strict, prof, _access_lines(prof, app), format_bwrap_command_preview(prof) + "\n")
+
+    if rec is None or rec.in_use:
+        return [level_of("", "", profile, strict=False)]
+    relaxed = recommend.with_recommendation(profile, rec.preset, strict=False)
+    out = [level_of(tr("Relaxed"), tr("Opens your files wherever they are, on every drive."), relaxed, strict=False)]
+    if rec.has_strict:
+        tight = recommend.with_recommendation(profile, rec.preset, strict=True)
+        detail = tr("Only the usual folders. It gets a home of its own, with a copy of its settings.")
+        out.append(level_of(tr("Strict"), detail, tight, strict=True))
+    return out
+
+
 def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
-    from blocker.backends.bwrap import apply_bwrap_preset, format_bwrap_command_preview, load_bwrap_profile
+    from blocker.backends.bwrap import load_bwrap_profile
 
     if not facts.bwrap_ok:
         return []
@@ -284,9 +349,7 @@ def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
         rec = recommend.for_app(app)
         if rec is None and not app.has_saved_bwrap:
             continue
-        profile = load_bwrap_profile(app)
-        if rec is not None and not rec.in_use:
-            profile = apply_bwrap_preset(profile, rec.preset)
+        levels = _levels(app, load_bwrap_profile(app), rec)
         aa = _profile_of(app, facts)
         kernel = aa is not None and aa.mode == AppArmorMode.ENFORCE
         reasons = [r.text(tr) for r in facts.risks[app.app_id].parts] if app.app_id in facts.risks else []
@@ -310,12 +373,13 @@ def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
                 tr("Give {name} a sandbox").format(name=app.name),
                 tr("Every start from the menu then runs in it, at login too."),
                 why=why,
-                changes=_access_lines(profile, app),
-                diff=format_bwrap_command_preview(profile) + "\n",
+                changes=levels[0].changes,
+                diff=levels[0].diff,
+                levels=levels,
                 icon=app.icon_name,
                 app_id=app.app_id,
                 confines={app.app_id: "Sandbox + kernel" if kernel else "Sandboxed"},
-                data=(app, rec, profile),
+                data=(app, rec),
                 unblock=facts.bwrap_blocked,
             )
         )
@@ -465,6 +529,11 @@ def never(card: Card) -> None:
         settings.put(NEVER_KEY, sorted({*settings.get(NEVER_KEY, []), card.key}))
 
 
+def put_away() -> bool:
+    """Whether there is anything to bring back."""
+    return bool(settings.get(NEVER_KEY, []) or settings.get(LATER_KEY, {}))
+
+
 def bring_back() -> None:
     """Forget what was put away, for the cards kept here."""
     settings.put(NEVER_KEY, [])
@@ -536,12 +605,16 @@ def commands(accepted: list[Card]) -> list[str]:
 
 def _do(card: Card, facts: Facts, db: HistoryDB | None) -> None:
     """The part of a card that needs no administrator."""
+    from blocker.backends import seed_home
     from blocker.backends.bwrap import install_desktop_override, load_bwrap_profile, save_bwrap_profile
 
     if card.kind == "sandbox":
-        app, rec, _profile = card.data
+        app, rec = card.data
         if rec is not None and not rec.in_use:
-            recommend.use(app, rec, db=db)
+            recommend.use(app, rec, strict=card.levels[card.level].strict, db=db)
+        if seed_home.offer(app, load_bwrap_profile(app).home_mode):  # it goes on with the settings it had
+            with contextlib.suppress(OSError):
+                seed_home.copy_settings(app)
         install_desktop_override(app, load_bwrap_profile(app), db=db)
     elif card.kind == "ai":
         sug, todo = card.data

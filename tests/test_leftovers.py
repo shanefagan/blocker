@@ -56,6 +56,21 @@ def test_a_runtime_installed_for_the_system_and_the_user():
     assert row.uninstall_cmd == "flatpak uninstall --user org.freedesktop.Sdk/x86_64/25.08"
 
 
+def test_only_a_copy_that_flatpak_would_let_go_is_offered():
+    """It refuses to remove a runtime an app of the same installation needs, whatever the other one has."""
+    ref = "org.x.Platform/x86_64/1"
+    both = [lo.FlatpakRef(ref, "X", where, f"{where},runtime", size) for where, size in (("system", 7), ("user", 9))]
+    mine = lo.FlatpakRef("org.a.Mine/x86_64/stable", "Mine", "user", "user,current", 1, ref)
+    theirs = lo.FlatpakRef("org.a.Theirs/x86_64/stable", "Theirs", "system", "system,current", 1, ref)
+
+    def offered(*apps):
+        return [(g.uninstall_cmd, g.size_bytes) for g in lo.copies(lo.Inventory(flatpaks=[*both, *apps]))]
+
+    assert offered() == offered(theirs) == [(f"flatpak uninstall --user {ref}", 9)]
+    assert offered(mine) == [(f"flatpak uninstall --system {ref}", 7)]
+    assert offered(mine, theirs) == []
+
+
 @pytest.mark.parametrize(
     ("ids", "title", "other", "other_title", "same"),
     [

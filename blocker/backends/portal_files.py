@@ -127,6 +127,8 @@ def _local_path(arg: str) -> Path | None:
 
 def visible_in_sandbox(path: Path, profile: BwrapProfile) -> bool:
     """The sandbox shows this path already, so the app can open it as it is."""
+    from blocker.backends import drives
+    from blocker.backends.bwrap import SENSITIVE_HOME_DIRS, hidden_paths
     from blocker.xdg_dirs import user_dir
 
     p = str(path)
@@ -134,12 +136,17 @@ def visible_in_sandbox(path: Path, profile: BwrapProfile) -> bool:
         return True
     home = Path.home()
     if path.is_relative_to(home) and profile.home_mode in ("real_ro", "real_rw"):
-        return not any(
-            path.is_relative_to(user_dir(f, home)) for f, access in profile.xdg_folders.items() if access == "none"
-        )
+        away = [user_dir(f, home) for f, access in profile.xdg_folders.items() if access == "none"]
+        away += [home / d for d in SENSITIVE_HOME_DIRS] if profile.hide_ssh_gpg else []
+        return not any(path.is_relative_to(d) for d in (*away, *hidden_paths(profile, home)))
     shown = [user_dir(f, home) for f, access in profile.xdg_folders.items() if access in ("ro", "rw")]
     shown += [Path(b.host_path).expanduser() for b in profile.extra_binds if b.mode != "tmpfs" and b.host_path.strip()]
-    return any(path.is_relative_to(folder) for folder in shown)
+    if any(path.is_relative_to(folder) for folder in shown):
+        return True
+    drive = next((d for d in drives.find() if path.is_relative_to(d)), None) if profile.drives != "none" else None
+    return drive is not None and not (
+        profile.hide_others and any(path.is_relative_to(d) for d in drives.private_on(drive))
+    )
 
 
 def forward_files(args: list[str], profile: BwrapProfile) -> tuple[list[str], list[str]]:

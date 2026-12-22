@@ -28,8 +28,9 @@ def test_kernel_choices_only_where_apparmor_confines() -> None:
     assert [c.label for c in pe.choices_for("network", False)] == ["Allowed", "Internet only", "Blocked"]
     assert pe.choices_for("network", True)[-1].label == "Blocked, also in kernel"
     assert pe.choices_for("gpu", True)[-1].label == "Blocked"  # AppArmor has no GPU switch
-    assert [c.label for c in pe.choices_for("private", False)] == ["Allowed", "Hidden"]
-    assert pe.choices_for("private", True)[-1].label == "Hidden, also in kernel"
+    assert [c.label for c in pe.choices_for("private", False)] == ["Allowed", "Hidden", "Only its own"]
+    assert pe.choices_for("private", True)[-1].label == "Only its own, also in kernel"
+    assert [c.label for c in pe.choices_for("drives", True)] == ["Hidden", "Read-only", "Allowed"]
     assert pe.choices_for("extra", True) == []
     assert pe.kernel_capable(_aa()) and pe.kernel_capable(_aa(["complain"]))
     assert not pe.kernel_capable(_aa(["unconfined"])) and not pe.kernel_capable(None)

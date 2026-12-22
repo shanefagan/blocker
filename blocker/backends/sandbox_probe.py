@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from blocker.backends import landlock, seccomp_filter, wayland_context
-from blocker.backends.bwrap import private_paths_for, startup_paths
+from blocker.backends.bwrap import hidden_paths, startup_paths
 from blocker.backends.sandbox_launch import prepare_launch
 from blocker.models import BwrapProfile
 
@@ -21,7 +21,7 @@ PROBE_PYTHON = "/usr/bin/python3"
 MARKER = "BLOCKER-PROBE:"
 
 PROBE_CODE = r"""
-import ctypes, errno, fcntl, json, os, re, shutil, socket, struct, subprocess, sys
+import ctypes, errno, fcntl, json, os, re, shutil, socket, stat, struct, subprocess, sys
 r = {}
 def err(e):
     return errno.errorcode.get(e, str(e))
@@ -94,10 +94,19 @@ for rel in (json.loads(sys.argv[1]) if len(sys.argv) > 1 else []):
         pass
 r["private_files"] = ",".join(seen) if seen else "hidden"
 # Start-up files and Blocker's own folders a writable real home must not let the app change: argv[2]
+def throwaway(p):  # an empty stand-in over the real thing: writing there changes nothing
+    if stat.S_ISCHR(os.stat(p).st_mode):
+        return True
+    best, kind = "", ""
+    for line in open("/proc/self/mountinfo"):
+        where = line.split()[4].replace("\\040", " ")
+        if len(where) >= len(best) and (p + "/").startswith(where.rstrip("/") + "/"):
+            best, kind = where, line.split(" - ", 1)[1].split()[0]
+    return kind == "tmpfs"
 open_ = []
 for rel in (json.loads(sys.argv[2]) if len(sys.argv) > 2 else []):
     p = os.path.join(home, rel)
-    if os.path.exists(p) and os.access(p, os.W_OK):
+    if os.path.exists(p) and os.access(p, os.W_OK) and not throwaway(p):
         open_.append(rel)
 r["startup_files"] = ",".join(open_) if open_ else "protected"
 docs = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "doc", "by-app")
@@ -219,7 +228,7 @@ def observe(profile: BwrapProfile, timeout: int = 30) -> dict[str, str]:
     private: list[str] = []
     if profile.home_mode in ("real_ro", "real_rw"):  # a separate home never holds the real ones
         home = Path.home()
-        private = [str(p.relative_to(home)) for p in private_paths_for(profile, home)]
+        private = [str(p.relative_to(home)) for p in hidden_paths(profile, home)]
     with prepare_launch(
         probe_prof,
         [

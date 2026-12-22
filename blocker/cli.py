@@ -187,6 +187,7 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_rec = _cmd("recommend", "sandboxes learned from Flathub for the apps you have (or one app)")
     sp_rec.add_argument("app_id", nargs="?", default="", metavar="APP_ID", help="application ID (.desktop stem)")
     sp_rec.add_argument("--use", action="store_true", help="base the app's sandbox on it (its launcher stays as it is)")
+    sp_rec.add_argument("--strict", action="store_true", help="with --use: only the usual folders, no other drives")
 
     sp_seed = _cmd("copy-settings", "copy an app's current settings into its separate sandbox home")
     sp_seed.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
@@ -522,7 +523,7 @@ def _discover() -> tuple[list, dict]:
     return apps, {p.filename: p for p in profiles}
 
 
-def _recommend(app_id: str, *, use: bool) -> int:
+def _recommend(app_id: str, *, use: bool, strict: bool = False) -> int:
     from blocker import recommend
     from blocker.backends import seed_home
     from blocker.backends.bwrap import load_bwrap_profile
@@ -540,12 +541,13 @@ def _recommend(app_id: str, *, use: bool) -> int:
         return 1 if app_id else 0
     for app, rec in found:
         if use:
-            recommend.use(app, rec)
+            recommend.use(app, rec, strict=strict)
             if seed_home.offer(app, load_bwrap_profile(app).home_mode):
                 print(f"It starts with fresh settings. To bring yours: blockerctl copy-settings {app.app_id}")
             print(f"{app.name} now builds on {rec.preset}. Try it with: blocker-bwrap-exec --app-id {app.app_id}")
         else:
-            print(f"{app.app_id}: {rec.description}{' (in use)' if rec.in_use else ''}")
+            state = " (in use, strict)" if rec.strict else " (in use)" if rec.in_use else ""
+            print(f"{app.app_id}: {rec.description}{state}")
     return 0
 
 
@@ -1129,7 +1131,7 @@ def run(ns: argparse.Namespace) -> int:
     if action == "copy-settings":
         return _copy_settings(ns.app_id)
     if action == "recommend":
-        return _recommend(ns.app_id, use=ns.use)
+        return _recommend(ns.app_id, use=ns.use, strict=ns.strict)
     if action == "cat-policy":
         return _cat_policy(ns.app_id)
     if action == "check-policy":

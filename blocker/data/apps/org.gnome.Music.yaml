@@ -6,7 +6,7 @@ extends: recommended-base
 permissions:
   network: allow
   audio: allow
-  files: {music: rw}
+  files: {music: rw, drives: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
       org.a11y.Bus, org.freedesktop.FileManager1, org.freedesktop.Tracker3.Writeback]

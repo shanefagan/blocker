@@ -46,8 +46,13 @@ BWRAP_BOOL_KEYS = (
     "camera",
     "usb_devices",
     "wayland_control",
+    "hide_others",
 )
-BWRAP_ENUM_KEYS = {"home_mode": ("sandbox", "tmpfs", "real_ro"), "network_isolation": ("host", "pasta")}
+BWRAP_ENUM_KEYS = {
+    "home_mode": ("sandbox", "tmpfs", "real_ro"),
+    "network_isolation": ("host", "pasta"),
+    "drives": ("none", "ro", "rw"),
+}
 # Keys where True grants *more* access (shown as "loosens" in the review dialog)
 BWRAP_LOOSENING_TRUE = (
     "share_net",
@@ -267,6 +272,7 @@ def describe_changes(sug: Suggestion, current_bwrap: dict | None = None) -> list
         was = cur.get(k, "?")
         loosens = (k in BWRAP_LOOSENING_TRUE and v is True) or (k.startswith("unshare_") and v is False)
         loosens = loosens or (k == "home_mode" and v == "real_ro") or (k == "network_isolation" and v == "host")
+        loosens = loosens or (k == "hide_others" and v is False) or (k == "drives" and v != "none" and v != was)
         lines.append((f"Bubblewrap: {k} {was} → {v}", loosens))
     for k, v in sug.apparmor.items():
         if k == "xdg_access":

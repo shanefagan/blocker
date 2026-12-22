@@ -4,6 +4,23 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-12-22
+
+### Added
+- **Recommended sandboxes come in two levels, Relaxed and Strict.** Relaxed is the default: an app that works with files opens them wherever you keep them, other drives included, and sees none of the hidden folders where other apps keep their settings, sign-ins, chats, wallets and games. Strict has only the usual folders and a home of its own. A Review card lets you switch between the two and shows what changes. `blockerctl recommend APP_ID --use --strict` does the same.
+- `files.private: own` hides every hidden folder that isn't the app's own, and `files.drives` gives an app other drives and network folders. Both are in the Permissions tab and in [docs/policy.md](docs/policy.md).
+- An app that gets a home of its own from a Review card starts with a copy of its current settings.
+- Bring Back What I Put Away shows on the Review page whenever something is put away, not only when nothing else is left.
+
+### Changed
+- Apps that already use a recommendation get the Relaxed level the next time they start. Their settings stay where they are.
+- Recommended players and download managers with a home of their own (Elisa, Rhythmbox, KGet and others) can use other drives as well.
+
+### Fixed
+- **Blocker suggested removing a Flatpak runtime that your own apps need.** With a runtime installed for the system and for you, Flatpak keeps each copy that an app of the same installation uses. Blocker now works out who needs which copy, and only offers one that nothing needs.
+- **A Review card listed files an app may read under "Kept from it"**, and didn't mention other drives at all, so a sandbox looked tighter than it was. Reading counts as access now, and the card says which drives.
+- A file from a folder the sandbox hides is handed over one at a time when you open it, also when the app sees the rest of your home.
+
 ## [0.33.0] - 2026-12-22
 
 ### Added

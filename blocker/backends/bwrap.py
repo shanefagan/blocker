@@ -18,7 +18,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from blocker.backends import launcher_exec, open_outside
+from blocker.backends import drives, hidden_home, launcher_exec, open_outside
 from blocker.backends.desktop_apps import _clean_exec_to_binary, system_desktop_file
 from blocker.models import BwrapExtraBind, BwrapProfile, DesktopApp
 from blocker.xdg_dirs import user_dir
@@ -252,6 +252,19 @@ def private_paths_for(profile: BwrapProfile, home: Path | None = None) -> list[P
     return out
 
 
+def hidden_paths(profile: BwrapProfile, home: Path | None = None) -> list[Path]:
+    """Everything in a real home that this sandbox shows empty, without what is below another such path."""
+    home = home or Path.home()
+    paths = private_paths_for(profile, home) if profile.hide_private else []
+    if profile.hide_others:
+        paths += hidden_home.others(profile, home)
+    out: list[Path] = []
+    for p in sorted(set(paths)):  # a folder sorts before what is in it
+        if not any(p.is_relative_to(q) for q in out[-1:]):
+            out.append(p)
+    return out
+
+
 # Old preset IDs (saved in settings and older scripts) -> built-in YAML preset names.
 _PRESET_ALIASES = {
     "offline_local": "offline-app",
@@ -313,6 +326,7 @@ def profile_path_for(app_id: str) -> Path:
 
 _LITERALS: dict[str, tuple[str, ...]] = {
     "home_mode": ("sandbox", "tmpfs", "real_ro", "real_rw"),
+    "drives": ("none", "ro", "rw"),
     "network_isolation": ("host", "pasta"),
 }
 
@@ -769,6 +783,10 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
                 argv += _bind("--ro-bind-try", str(src_cfg))
     elif profile.home_mode == "real_ro":
         argv += _bind("--ro-bind", home)
+        if profile.hide_others:  # your files are read-only, the app's own settings aren't
+            for path in (*(home_path / rel for rel in hidden_home.WRITABLE), *hidden_home.own(profile, home_path)):
+                if path.exists():
+                    argv += _bind("--bind", str(path))
     elif profile.home_mode == "real_rw":
         argv += _bind("--bind", home)
 
@@ -778,9 +796,13 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
         for sec_rel in SENSITIVE_HOME_DIRS:
             if (home_path / sec_rel).is_dir():
                 argv += ["--tmpfs", str(home_path / sec_rel)]
-    if profile.hide_private and real_home:
-        for p in private_paths_for(profile, home_path):
+    if real_home:
+        hidden = hidden_paths(profile, home_path)
+        for p in hidden:
             argv += ["--tmpfs", str(p)] if p.is_dir() else _bind("--ro-bind", "/dev/null", str(p))
+        if profile.hide_others:
+            for p, mine in hidden_home.linked_away(profile, hidden, home_path):
+                argv += _bind("--bind" if mine else "--ro-bind", str(p))
 
     for folder, access in profile.xdg_folders.items():
         folder_abs = user_dir(folder, home_path)
@@ -792,6 +814,13 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
             argv += _bind("--ro-bind-try", str(folder_abs))
         elif access == "none" and real_home:
             argv += ["--tmpfs", str(folder_abs)]
+
+    if profile.drives != "none":
+        for drive in drives.find():
+            argv += _bind("--bind-try" if profile.drives == "rw" else "--ro-bind-try", str(drive))
+            if profile.hide_others and not drives.GAME_LAUNCHERS & _app_owner_tokens(profile):
+                for p in drives.private_on(drive):
+                    argv += ["--tmpfs", str(p)]
 
     for eb in profile.extra_binds:
         raw_hp = eb.host_path.strip()

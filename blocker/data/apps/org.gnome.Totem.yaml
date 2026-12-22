@@ -6,13 +6,7 @@ extends: recommended-base
 permissions:
   network: allow
   audio: allow
-  files:
-    downloads: rw
-    videos: rw
-    pictures: rw
-    extra:
-    - {path: /media, mode: rw}
-    - {path: /run/media, mode: rw}
+  files: {downloads: rw, videos: rw, pictures: rw, drives: rw}
   session-bus:
     talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
       org.a11y.Bus, org.freedesktop.FileManager1, org.gnome.Nautilus, org.gnome.ScreenSaver, org.gnome.SessionManager]

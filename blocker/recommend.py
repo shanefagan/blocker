@@ -15,14 +15,26 @@ from pathlib import Path
 
 from blocker import policy, policy_render
 from blocker.backends.apparmor import APPARMOR_DIR
-from blocker.models import DesktopApp
+from blocker.models import BwrapProfile, DesktopApp
+
+STRICT = "strict-files"  # the preset on top of a recommendation that makes it strict
 
 
 @dataclass(frozen=True)
 class Recommendation:
+    """Relaxed, as it ships: an app for files sees all of them, on every drive, but not the hidden
+    folders of other apps. Strict: only the usual folders, and what you open from elsewhere."""
+
     preset: str
     description: str
     in_use: bool
+    strict: bool = False  # in use with only the usual folders
+
+    @property
+    def has_strict(self) -> bool:
+        """An app that opens no files of its own accord has nothing to be stricter about."""
+        res = policy_render.preset_settings(self.preset)
+        return res.value("files.home") in ("read-only", "allow") or res.value("files.drives") != "hidden"
 
 
 # apparmor.d's GTK profiles start image loaders in a profile of their own. The kernel refuses that
@@ -60,17 +72,34 @@ def for_app(app: DesktopApp) -> Recommendation | None:
         for preset, pf in store.presets.items():
             if name in (str(n).lower() for n in policy._as_list(pf.doc.get("for", []))):
                 user = policy_render._user_file(app.app_id)
-                used = user is not None and preset in policy._as_list(user.doc.get("extends", []))
+                extends = policy._as_list(user.doc.get("extends", [])) if user is not None else []
+                used = preset in extends
                 if not used and _clashes(app):
                     return None
-                return Recommendation(preset, str(pf.doc.get("description", "")), used)
+                return Recommendation(preset, str(pf.doc.get("description", "")), used, used and STRICT in extends)
     return None
 
 
-def use(app: DesktopApp, rec: Recommendation, *, db=None) -> None:
-    """Base the app's sandbox on its recommendation. The launcher isn't wrapped: try it first."""
-    from blocker.backends.bwrap import apply_bwrap_preset, load_bwrap_profile, save_bwrap_profile
+def with_recommendation(profile: BwrapProfile, preset: str, *, strict: bool) -> BwrapProfile:
+    from blocker.backends.bwrap import apply_bwrap_preset
 
-    profile = apply_bwrap_preset(load_bwrap_profile(app), rec.preset)
-    policy_render.extend_user_policy(app.app_id, rec.preset)
-    save_bwrap_profile(profile, title=f"Use the recommended sandbox for {app.name}", db=db)
+    out = apply_bwrap_preset(profile, preset)
+    return apply_bwrap_preset(out, STRICT) if strict else out
+
+
+def extend(app_id: str, preset: str, *, strict: bool) -> None:
+    """Build the app's policy on its recommendation."""
+    if strict:
+        policy_render.extend_user_policy(app_id, preset, STRICT)
+    else:
+        policy_render.extend_user_policy(app_id, preset, without=(STRICT,))
+
+
+def use(app: DesktopApp, rec: Recommendation, *, strict: bool = False, db=None) -> None:
+    """Base the app's sandbox on its recommendation. The launcher isn't wrapped: try it first."""
+    from blocker.backends.bwrap import load_bwrap_profile, save_bwrap_profile
+
+    profile = with_recommendation(load_bwrap_profile(app), rec.preset, strict=strict)
+    extend(app.app_id, rec.preset, strict=strict)
+    how = "strict " if strict else ""
+    save_bwrap_profile(profile, title=f"Use the {how}recommended sandbox for {app.name}", db=db)

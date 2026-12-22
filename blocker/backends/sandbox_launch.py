@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.backends import landlock, portal_files, seccomp_filter, userns, wayland_context
+from blocker.backends import hidden_home, landlock, portal_files, seccomp_filter, userns, wayland_context
 from blocker.i18n import tr
 from blocker.models import BwrapProfile
 
@@ -366,5 +366,10 @@ def run_sandboxed(profile: BwrapProfile, extra_exec_args: list[str] | None = Non
         if launch.warnings:
             app = profile.app_name or profile.app_id
             notify(tr("{app}: sandbox started with limits").format(app=app), "\n".join(launch.warnings))
+        shows_home = profile.hide_others and profile.home_mode in ("real_ro", "real_rw")
+        before = hidden_home.entries() if shows_home else set()
         res = subprocess.run(launch.argv, pass_fds=launch.pass_fds, preexec_fn=launch.preexec_fn, check=False)
+        if shows_home:
+            with contextlib.suppress(OSError):
+                hidden_home.learn(profile, before)
         return res.returncode

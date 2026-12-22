@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
@@ -170,6 +171,7 @@ class CardView(QFrame):
     """One decision: what it is, why, and what changes."""
 
     itemsChanged = Signal()
+    levelPicked = Signal(int)
     tryRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -206,7 +208,8 @@ class CardView(QFrame):
         self.body = QVBoxLayout()
         self.body.setSpacing(10)
         inner = QWidget()
-        inner.setStyleSheet("background: transparent;")
+        inner.setObjectName("CardBody")  # by name: a style for everything in it hides radio buttons in Fusion
+        inner.setStyleSheet("QWidget#CardBody { background: transparent; }")
         inner.setLayout(self.body)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -262,6 +265,8 @@ class CardView(QFrame):
         self.title.setText(card.title)
         self.lead.setText(card.lead)
         self._clear_body()
+        if len(card.levels) > 1:
+            self.body.addWidget(self._levels(card))
         if card.changes:
             self.body.addWidget(self._changes(card.changes))
         for item in card.items:
@@ -280,9 +285,27 @@ class CardView(QFrame):
         self.gain.setVisible(gain > 0)
         self.gain.set_badge(tr("+{n} level").format(n=gain), "green")
 
+    def _levels(self, card: review.Card) -> QWidget:
+        """How tight, with what each level means next to it."""
+        box = QWidget()
+        rows = QVBoxLayout(box)
+        rows.setContentsMargins(0, 0, 0, 6)
+        rows.setSpacing(4)
+        for i, lvl in enumerate(card.levels):
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            pick = QRadioButton(lvl.name)
+            _font(pick, weight=QFont.Weight.DemiBold)
+            pick.setChecked(i == card.level)
+            pick.setAccessibleDescription(lvl.detail)
+            pick.clicked.connect(lambda _on=False, at=i: self.levelPicked.emit(at))
+            row.addWidget(pick)
+            row.addWidget(_label(lvl.detail, muted=True), 1)
+            rows.addLayout(row)
+        return box
+
     def _changes(self, changes: list[tuple[str, str]]) -> QWidget:
         box = QWidget()
-        box.setStyleSheet("background: transparent;")
         cols = QHBoxLayout(box)
         cols.setContentsMargins(0, 0, 0, 0)
         cols.setSpacing(28)
@@ -309,7 +332,6 @@ class CardView(QFrame):
 
     def _item(self, item: review.Item) -> QWidget:
         row = QWidget()
-        row.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -412,6 +434,7 @@ class ReviewPage(QWidget):
         self.view = CardView()
         self.view.itemsChanged.connect(self._items_changed)
         self.view.tryRequested.connect(self._try)
+        self.view.levelPicked.connect(self._pick_level)
         lay.addWidget(self.view, 1)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -526,7 +549,7 @@ class ReviewPage(QWidget):
         self.stack.setCurrentIndex(self.INTRO)
         ready = self._facts is not None
         self.start_btn.setVisible(ready and bool(self._all))
-        self.back_btn.setVisible(ready and not self._all)
+        self.back_btn.setVisible(ready and review.put_away())
         self.level.setVisible(ready)
         if not ready:
             self.intro_title.setText(tr("Looking at your apps…"))
@@ -618,6 +641,19 @@ class ReviewPage(QWidget):
             self._decisions[self._at] = ""
         self._update_card()
 
+    def _pick_level(self, at: int) -> None:
+        card = self._round[self._at]
+        exact = self.view.exact_btn.isChecked()
+        card.pick(at)
+        # The buttons are rebuilt with the card, so not while one of them is still handling its click
+        QTimer.singleShot(0, lambda: self._show_level(card, exact))
+
+    def _show_level(self, card: review.Card, exact: bool) -> None:
+        if self.stack.currentIndex() == self.CARD and self._round[self._at] is card:
+            self.view.show_card(card, 0)
+            self.view.exact_btn.setChecked(exact)
+            self._update_card()
+
     def _decide(self, what: str) -> None:
         self._decisions[self._at] = what
         self._go(self._at + 1)
@@ -630,7 +666,7 @@ class ReviewPage(QWidget):
         from blocker.backends.bwrap import launch_in_bwrap
 
         card = self._round[self._at]
-        _app, _rec, profile = card.data
+        profile = card.levels[card.level].profile
         try:
             sp = launch_in_bwrap(profile, once=True)
         except OSError as exc:

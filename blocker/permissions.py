@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
+from blocker.backends import drives
 from blocker.i18n import N_, tr, trn
 from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, DesktopApp
 
@@ -205,6 +206,8 @@ def permission_rows(
     for folder in XDG_ORDER:
         mode = bw.xdg_folders.get(folder, "none")
         b.add(f"xdg:{folder}", N_("Files"), folder, folder_access.get(mode), xdg_access.get(folder) == "deny")
+    where = ", ".join(str(d) for d in drives.find()) if app is not None else ""
+    b.add("drives", N_("Files"), N_("Other drives"), folder_access.get(bw.drives), note=where)
     hidden_home = bw.home_mode in ("sandbox", "tmpfs")
     b.add(
         "keys",
@@ -214,7 +217,10 @@ def permission_rows(
         deny("deny_ssh_gpg"),
     )
     private = N_("Hidden") if hidden_home or bw.hide_private else N_("Read-only") if bw.home_mode == "real_ro" else None
-    b.add("private", N_("Files"), N_("Browser profiles, mail and wallets"), private, deny("deny_private_files"))
+    if bw.hide_others and not hidden_home:
+        private = N_("Only its own")
+    others = N_("Other apps' hidden folders: browsers, mail, wallets, settings")
+    b.add("private", N_("Files"), others, private, deny("deny_private_files"))
     startup = (
         N_("Hidden") if hidden_home else N_("Read-only") if bw.protect_startup or bw.home_mode == "real_ro" else None
     )

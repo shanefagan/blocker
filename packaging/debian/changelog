@@ -1,3 +1,9 @@
+blocker (0.34.0-1) unstable; urgency=medium
+
+  * Relaxed and Strict sandboxes, other drives, safer Flatpak clean-up
+
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 23:55:48 +0000
+
 blocker (0.33.0-1) unstable; urgency=medium
 
   * Review page, protection level, undo-all, launchers that outlive
