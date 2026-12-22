@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-12-22
+
+### Added
+- **SELinux as a kernel layer.** Where SELinux runs (Fedora, RHEL 9.4 and newer, openSUSE), an app can be kept from the network, cameras, USB devices and your SSH and GPG keys by the kernel, however it is started. Choose it in the Permissions tab, in a policy file (`enforce: kernel`) or with `blockerctl selinux`. A log-only mode tries limits out first. Blocker shows what the kernel really denies, and nothing about SELinux where it isn't running.
+- CI tests this on a real Fedora with SELinux enforcing, with a browser and programs started every way we know.
+
+### Fixed
+- The network monitor no longer runs `ldconfig` when it starts, which SELinux refused and logged.
+
 ## [0.31.0] - 2026-12-22
 
 ### Security

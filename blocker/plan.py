@@ -313,6 +313,37 @@ def _kernel_items(apps: list[DesktopApp], profiles: dict[str, AppArmorProfile], 
         plan.items.append(PlanItem("kernel", fname, change, reason, actions=actions))
 
 
+def _selinux_items(apps: list[DesktopApp], plan: Plan) -> None:
+    """The same for SELinux: limits policies ask the kernel to hold, one domain per program."""
+    from blocker import policy, policy_render
+    from blocker.backends import selinux
+    from blocker.permission_edit import kernel_wanted, local_override_actions
+
+    todo: dict[str, tuple[Any, Any, list[str], list[str]]] = {}  # main program -> layer, limits, asks, app names
+    for app in apps:
+        if app.selinux is None or not policy_render.policy_enabled():
+            continue
+        try:
+            res = policy_render.resolve(app.app_id, app.binary_name)
+        except (policy.PolicyError, OSError):
+            continue  # already noted by the launcher pass
+        if not (asks := _kernel_asks(res)):
+            continue
+        for ask in asks:
+            row = policy_render.POLICY_TO_ROW.get(ask.split(":", 1)[0], "")
+            if row not in selinux.ROWS:
+                plan.notes.append(f"{app.name}: SELinux can't hold {ask}; its sandbox does")
+        key = app.selinux.programs[0]
+        layer, base, had, names = todo.get(key, (app.selinux, app.selinux.managed_overrides, [], []))
+        todo[key] = (layer, kernel_wanted(layer, res, base), [*had, *asks], [*names, app.name])
+    for key, (layer, wanted, asks, names) in sorted(todo.items()):
+        who = ", ".join(dict.fromkeys(names))
+        if actions := local_override_actions(layer, wanted, f"(plan for {who})"):
+            reason = "policy asks the kernel to hold " + "; ".join(dict.fromkeys(asks))
+            change = f"Have SELinux hold the limits {who}'s policy asks for"
+            plan.items.append(PlanItem("kernel", key, change, reason, actions=actions))
+
+
 # ---------------------------------------------------------------------------
 # AppArmor modes Blocker recorded for aa-install, and copies of packaged profiles
 # ---------------------------------------------------------------------------
@@ -575,6 +606,7 @@ def build_plan(
         _copy_items(profiles, plan)
         _mode_items(profiles, plan)
         _kernel_items(apps, profiles, plan)
+    _selinux_items(apps, plan)
     if firewall is not None:
         _firewall_items(apps, firewall, plan)
     _launcher_items(apps, bwrap_ok, plan)

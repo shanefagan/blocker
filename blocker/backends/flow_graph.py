@@ -149,11 +149,12 @@ def _app_confinement(app: DesktopApp, profiles_by_file: dict[str, AppArmorProfil
     """The app list's protection label; unprotected apps are amber so their WAN traffic stands out."""
     from blocker.permissions import launch_mode, protection
 
-    p0 = profiles_by_file.get(app.matched_apparmor[0]) if app.matched_apparmor else None
+    p0 = profiles_by_file.get(app.matched_apparmor[0]) if app.matched_apparmor else app.selinux
     prot = protection(
         launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
         aa_mode=p0.mode if p0 is not None else None,
         outside=bool(app.outside_sandbox),
+        selinux=app.selinux is not None,
     )
     if prot.label in ("None", "⚠ Outside"):
         return (tr("Not protected") if prot.label == "None" else tr(prot.label)), "amber"

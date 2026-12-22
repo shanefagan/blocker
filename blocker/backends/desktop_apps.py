@@ -11,9 +11,10 @@ import shutil
 import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
-from blocker.backends import media_intel, wayland_context
+from blocker.backends import media_intel, selinux, wayland_context
 from blocker.backends.autostart_intel import match_background_units_for_app, scan_background_units
 from blocker.backends.display_intel import scan_display_sessions_by_exe
+from blocker.backends.mac import detect_mac_support
 from blocker.backends.net_intel import (
     analyze_app_network,
     match_exe_keys,
@@ -440,6 +441,8 @@ def discover_desktop_apps(
         _attach_grants(app, all_portal_grants, all_bg_units)
         apps.append(app)
 
+    if detect_mac_support().selinux:
+        selinux.attach(apps)
     media_intel.attach(apps)
     desktop = wayland_context.look()
     for app in apps:

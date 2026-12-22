@@ -12,11 +12,14 @@ Blocker is designed around least privilege and auditability:
 - **eBPF monitor**: opt-in only. It runs while Blocker is open, or all the time as `blocker-netmon.service` once you turn that on. It counts bytes and packets per program, detaches from the kernel when it stops, and shows each user only their own programs and the system's.
 - **AI suggestions are review-only and off by default**: the optional `blocker-mcp` server refuses every request until the user enables it in the GUI, and no tool can change that setting. It can read app confinement and queue suggestions in a restricted vocabulary; it cannot apply changes or propose raw rules, custom arguments or weaker hardening. Each suggestion is accepted individually after its diff is shown, never in bulk. Once enabled, data returned by its read tools (app names, confinement settings, recent denials with home paths normalised to `@{HOME}`) goes to whichever AI provider your MCP client uses.
 
+- **SELinux limits are typed.** A caller names a program, limits from a fixed list and a mode; the root helper writes the policy itself. It refuses programs that aren't root's own, links, setuid programs and anything that runs other programs (shells, interpreters, session tools).
+
 ## What a sandbox does not stop
 
 - **A writable real home (`files.home: allow`) is the weakest setting.** Blocker's own folders, shell start-up files, autostart entries, launchers and `~/.local/bin` are mounted read-only there (`files.startup`), but a start-up file that doesn't exist yet can be created and a symlinked one replaced. Use a separate sandbox home where the app allows it.
 - **Sound includes the microphone.** PulseAudio's socket doesn't separate the two, so `audio: allow` lets the app record as well as play.
 - **Screen capture is only held back from sandboxes.** Sway, other wlroots desktops and KDE from Plasma 6.8 let every other app capture the screen and fake input without asking. System Security shows whether yours does.
+- **SELinux limits are denials, not a sandbox.** The app's domain may do everything your login may, minus those limits. It could still ask another program to act for it, for example over the session bus, unless its sandbox prevents that.
 - **Admin locks bind launches through Blocker**, not a program started directly. AppArmor in Enforce covers every launch.
 - **Only the desktop app runs under Blocker's AppArmor profile.** `blockerctl` and `blocker-mcp` run as your user.
 

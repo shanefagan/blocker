@@ -30,6 +30,7 @@ PROTECTION_POINTS = {
     "None": 2,
     "Logging": 1,
     "On demand": 1,
+    "Kernel limits": 1,
     "Sandboxed": 0,
     "Kernel": 0,
     "Sandbox + kernel": -1,
@@ -74,6 +75,7 @@ _PROTECTION_REASONS = {
     "None": N_("nothing confines it"),
     "Logging": N_("its AppArmor profile only logs"),
     "On demand": N_("sandboxed only when started from Blocker"),
+    "Kernel limits": N_("only the limits SELinux holds confine it"),
     "⚠ Outside": N_("a copy is running outside its sandbox"),
 }
 
@@ -101,7 +103,7 @@ def assess(app: DesktopApp, protection_label: str, inbound: InboundReport | None
     if points > 0:
         add(points, _PROTECTION_REASONS.get(protection_label, _PROTECTION_REASONS["None"]))
     elif points < 0:
-        add(points, N_("sandboxed and confined by an enforced AppArmor profile"))
+        add(points, N_("sandboxed, and the kernel holds limits too"))
 
     if app.display_session in ("xwayland", "x11"):
         add(1, N_("uses X11, where apps can read other windows' input"))
@@ -152,11 +154,12 @@ def app_risk(
     from blocker.permissions import launch_mode, protection
     from blocker.suggestion_apply import target_profile
 
-    aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))], app) if apparmor else None
+    aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))] if apparmor else [], app)
     prot = protection(
         launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
         aa_mode=aa.mode if aa is not None else None,
         outside=bool(app.outside_sandbox),
+        selinux=app.selinux is not None,
     )
     inbound = inbound_report(app, view)
     return assess(app, prot.label, inbound), inbound

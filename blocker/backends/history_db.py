@@ -303,6 +303,18 @@ def build_inverse_privileged_actions(actions: list[PrivilegedAction]) -> list[tu
             inv.description = f"Undo: {act.description}"
             inv_actions.append(dataclasses.asdict(inv))
 
+        elif act.kind == "selinux_confine":
+            before_txt, after_txt = act.old_content, " ".join(act.argv)
+            further = [a for a in act.argv if a.startswith("/")]
+            undo = act.old_content.split() or ["off"]
+            inv = dataclasses.replace(
+                act,
+                description=f"Undo: {act.description}",
+                argv=undo if undo == ["off"] else [*undo, *further],
+                old_content=" ".join(a for a in act.argv if not a.startswith("/")),
+            )
+            inv_actions.append(dataclasses.asdict(inv))
+
         elif act.kind == "pacman_install":
             after_txt = " ".join(shlex.quote(x) for x in act.argv)
 
@@ -470,6 +482,9 @@ class HistoryDB:
             elif act.kind in ("audit_log_group", "audit_retention"):
                 layers.add("auditd")
                 subjects.append("auditd")
+            elif act.kind == "selinux_confine":
+                layers.add("selinux")
+                subjects.append(Path(act.target_path).name)
             else:
                 layers.add("apparmor")
                 if act.target_path:

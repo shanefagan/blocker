@@ -84,7 +84,9 @@ class _Builder:
             by.append(LAUNCHER)
             access = launcher
         # Explicit deny rules hold in Complain mode too; a stub (unconfined) or disabled profile enforces nothing
-        if kernel and self.kernel_mode in (AppArmorMode.ENFORCE, AppArmorMode.COMPLAIN):
+        # (SELinux in log-only mode blocks nothing: its denials have no such exception)
+        logs = self.kernel_mode == AppArmorMode.COMPLAIN and self.aa.filename == "SELinux"
+        if kernel and self.kernel_mode in (AppArmorMode.ENFORCE, AppArmorMode.COMPLAIN) and not logs:
             by.append(KERNEL)
             access = N_("Blocked")
         self.rows.append(Permission(group, label, access, tuple(by), "; ".join(notes), key))
@@ -265,7 +267,19 @@ def launch_summary(name: str, launch: str, aa: AppArmorProfile | None, outside: 
         LAUNCH_NONE: tr("{name} has no sandbox, so no launcher limits apply."),
     }
     out = [parts[launch].format(name=name)]
-    if aa is not None:
+    if aa is not None and aa.filename == "SELinux":
+        if aa.missing:
+            out.append(
+                tr("⚠ SELinux doesn't hold every limit chosen for this app: {limits}. Apply them again.").format(
+                    limits=", ".join(aa.missing)
+                )
+            )
+        elif aa.mode == AppArmorMode.ENFORCE:
+            out.append(tr("SELinux holds the kernel limits below, however the app is started."))
+        elif aa.mode == AppArmorMode.COMPLAIN:
+            only_logs = tr("SELinux only logs what it would block for this app: {limits}.")
+            out.append(only_logs.format(limits=", ".join(aa.limits)))
+    elif aa is not None:
         sentence = {
             AppArmorMode.ENFORCE: tr("AppArmor profile {profile} enforces its rules."),
             AppArmorMode.COMPLAIN: tr(
@@ -312,13 +326,25 @@ class Protection:
     rank: int
 
 
-def protection(*, launch: str, aa_mode: AppArmorMode | None, outside: bool = False) -> Protection:
-    """What protects an app: its sandbox at launch, AppArmor in the kernel, both, or nothing."""
+def protection(
+    *, launch: str, aa_mode: AppArmorMode | None, outside: bool = False, selinux: bool = False
+) -> Protection:
+    """What protects an app: its sandbox at launch, the kernel (AppArmor or SELinux), both, or nothing."""
     if outside:
         return Protection(
             N_("⚠ Outside"), "red", N_("Running outside its sandbox right now, so the sandbox protects nothing."), 0
         )
     kernel = aa_mode == AppArmorMode.ENFORCE
+    if selinux and kernel and launch != LAUNCH_WRAPPED:
+        return Protection(
+            N_("Kernel limits"), "blue", N_("SELinux holds the limits you chose, however the app is started."), 4
+        )
+    if selinux and kernel:
+        return Protection(
+            N_("Sandbox + kernel"), "green", N_("Sandboxed on every launch, and SELinux holds the limits you chose."), 7
+        )
+    if selinux:
+        aa_mode = None  # a domain that only logs protects nothing
     if launch == LAUNCH_WRAPPED and kernel:
         return Protection(
             N_("Sandbox + kernel"), "green", N_("Sandboxed on every launch, and AppArmor enforces its profile."), 7

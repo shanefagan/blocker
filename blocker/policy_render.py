@@ -181,6 +181,9 @@ ROW_TO_POLICY = {
 }
 
 
+POLICY_TO_ROW = {key: row for row, key in ROW_TO_POLICY.items()}
+
+
 def locked_rows(res: policy.Resolved) -> dict[str, str]:
     """Permissions-tab row key -> the file and line that locks it."""
     return {row: res.locked[key] for row, key in ROW_TO_POLICY.items() if key in res.locked}

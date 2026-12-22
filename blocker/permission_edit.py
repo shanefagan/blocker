@@ -2,8 +2,8 @@
 
 Every choice sets Bubblewrap fields (the launcher) and, where AppArmor can enforce it for this
 app, Blocker's own AppArmor deny rules (the kernel). Kernel choices only appear when AppArmor is
-usable and a profile actually confines the app; picking a launcher-only choice also removes a
-matching Blocker deny rule, so the list always means what it says.
+usable and a profile actually confines the app, or when SELinux can hold that limit. Picking a
+launcher-only choice also removes a matching Blocker deny rule, so the list always means what it says.
 """
 
 from __future__ import annotations
@@ -13,7 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from blocker import policy, policy_render
 from blocker.backends.apparmor import APPARMOR_DIR, serialize_local_override, validate_profile_text
+from blocker.backends.selinux import FIELDS, SelinuxConfinement
+from blocker.backends.selinux import ROWS as SELINUX_ROWS
+from blocker.backends.selinux import override_actions as selinux_actions
 from blocker.models import AppArmorManagedOverrides, AppArmorMode, AppArmorProfile, BwrapProfile, PrivilegedAction
 from blocker.permissions import XDG_ORDER
 
@@ -28,8 +32,11 @@ class Choice:
     kernel: Pairs = ()  # (AppArmorManagedOverrides field or "xdg_access.<Folder>", value)
 
 
-def kernel_capable(aa: AppArmorProfile | None) -> bool:
-    """Blocker's deny rules hold in Enforce and Complain mode; a stub or disabled profile enforces nothing."""
+def kernel_capable(aa: AppArmorProfile | SelinuxConfinement | None) -> bool:
+    """Blocker's deny rules hold in Enforce and Complain mode; a stub or disabled profile enforces nothing.
+    SELinux can always start holding a limit."""
+    if isinstance(aa, SelinuxConfinement):
+        return True
     return aa is not None and aa.mode in (AppArmorMode.ENFORCE, AppArmorMode.COMPLAIN)
 
 
@@ -158,10 +165,29 @@ def apply_choices(
     return new_bw, new_ov
 
 
+def kernel_holds(aa: AppArmorProfile | SelinuxConfinement | None, key: str) -> bool:
+    """Whether the app's kernel layer can hold this permission row."""
+    return kernel_capable(aa) and (not isinstance(aa, SelinuxConfinement) or key in SELINUX_ROWS)
+
+
+def kernel_wanted(
+    aa: AppArmorProfile | SelinuxConfinement, res: policy.Resolved, base: AppArmorManagedOverrides
+) -> AppArmorManagedOverrides:
+    """`base` plus the rules the policy asks the kernel for, as far as this kernel layer can hold them."""
+    wanted = policy_render.kernel_overrides(res, base)
+    if isinstance(aa, SelinuxConfinement):
+        can = {f for fields in FIELDS.values() for f in fields}
+        return dataclasses.replace(base, **{f: getattr(wanted, f) for f in can})
+    return wanted
+
+
 def local_override_actions(
-    profile: AppArmorProfile, overrides: AppArmorManagedOverrides, tag: str
+    profile: AppArmorProfile | SelinuxConfinement, overrides: AppArmorManagedOverrides, tag: str
 ) -> list[PrivilegedAction]:
-    """Write the profile's local/ override and reload it; ValueError when the result does not compile."""
+    """Write the profile's local/ override and reload it; ValueError when the result does not compile.
+    For SELinux: load the app's domain with these limits."""
+    if isinstance(profile, SelinuxConfinement):
+        return selinux_actions(profile, overrides, tag)
     local_rel = profile.local_include or f"local/{profile.filename}"
     local_abs = Path(profile.local_file_path or str(APPARMOR_DIR / local_rel))
     old_local = local_abs.read_text(encoding="utf-8", errors="replace") if local_abs.exists() else ""

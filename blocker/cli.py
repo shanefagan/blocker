@@ -60,6 +60,7 @@ CLI_COMMANDS = frozenset(
         "coverage",
         "monitor",
         "traffic",
+        "selinux",
         "probe",
         "lint-bwrap",
         "lint",
@@ -195,6 +196,11 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_tra = _cmd("traffic", "traffic per program, from the always-on network monitor")
     sp_tra.add_argument("--days", type=int, default=7, metavar="N", help="how many days, today included (default 7)")
     sp_tra.add_argument("--json", action="store_true", help="print every day as JSON")
+
+    sp_se = _cmd("selinux", "list or change what SELinux holds for an app, where SELinux runs")
+    sp_se.add_argument("app_id", nargs="?", default="", metavar="APP_ID", help="application ID (.desktop stem)")
+    sp_se.add_argument("mode", nargs="?", choices=("enforce", "log", "off"), help="hold the limits, only log, or stop")
+    sp_se.add_argument("limits", nargs="*", metavar="LIMIT", help="network, camera, usb, keys (default: as they are)")
 
     sp_cov = _cmd("coverage", "list sandboxed apps running outside their sandbox (exit 3 if any)")
     sp_cov.add_argument("--json", action="store_true", help="print output as JSON")
@@ -536,6 +542,57 @@ def _monitor(switch: str) -> int:
     return 0
 
 
+def _selinux(app_id: str, mode: str | None, limits: list[str]) -> int:
+    from blocker.backends import selinux
+    from blocker.backends.polkit import ChangeQueue
+
+    if not selinux.usable():
+        sys.stderr.write("SELinux isn't running here, or your login isn't one Blocker can use it with\n")
+        return 1
+    apps = [a for a in _discover()[0] if a.selinux is not None]
+    if not app_id:
+        shown = [a for a in apps if a.selinux.limits or a.selinux.missing]
+        for a in shown:
+            s = a.selinux
+            print(f"{a.app_id:<44} {'logs' if s.log_only else 'holds'} {', '.join(s.limits) or 'nothing'}")
+            if s.missing:
+                print(f"{'':<44} ⚠ chosen, but not in the kernel: {', '.join(s.missing)}")
+        if not shown:
+            print(f"SELinux holds no limits yet. It can for {count(len(apps), 'app')}.")
+        if not selinux.enforcing():
+            print("SELinux as a whole only logs now (permissive mode), so nothing is blocked.")
+        return 0
+    app = next((a for a in apps if a.app_id == app_id), None)
+    if app is None:
+        sys.stderr.write(f"SELinux can't limit {app_id}: it isn't installed, or its program is shared or not root's\n")
+        return 1
+    if mode is None:
+        s = app.selinux
+        print(f"{app.name}: SELinux {'logs' if s.log_only else 'holds'} {', '.join(s.limits) or 'nothing'}")
+        print("Programs: " + ", ".join(s.programs))
+        return 0
+    if unknown := sorted(set(limits) - set(selinux.FIELDS)):
+        sys.stderr.write(f"Unknown limit {', '.join(unknown)}; choose from {', '.join(selinux.FIELDS)}\n")
+        return 1
+    chosen = [] if mode == "off" else limits or app.selinux.limits
+    if mode != "off" and not chosen:
+        sys.stderr.write(f"Say what to limit: {', '.join(selinux.FIELDS)}\n")
+        return 1
+    queue = ChangeQueue()
+    ok, msg, _results, paired = queue.execute_pkexec_actions(
+        [selinux.confine_action(app.selinux, chosen, log_only=mode == "log")]
+    )
+    if not ok:
+        sys.stderr.write(f"{msg}\n")
+        return 1
+    queue.commit_applied_batch(paired)
+    now = selinux.confinement(app.selinux.programs)
+    print(f"{app.name}: SELinux {'logs' if now.log_only else 'holds'} {', '.join(now.limits) or 'nothing'}")
+    if app.running_pids and mode != "off":
+        print(f"{app.name} is running; quit and start it again for this to apply.")
+    return 1 if now.missing else 0
+
+
 def _traffic(days: int, *, as_json: bool) -> int:
     from blocker.backends import netmon_client
     from blocker.models import format_bytes
@@ -759,6 +816,7 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
 
 
 def _status(*, as_json: bool) -> int:
+    from blocker.backends import selinux
     from blocker.backends.inbound import load_firewall_view
     from blocker.backends.mac import detect_mac_support
     from blocker.backends.risk import app_risk
@@ -775,6 +833,7 @@ def _status(*, as_json: bool) -> int:
         plan,
         bwrap_ok=bwrap_ok,
         apparmor_ok=aa_ok,
+        selinux=("enforcing" if selinux.enforcing() else "permissive") if detect_mac_support().selinux else "",
         firewall=view.backend,
         last_change=changes[0] if changes else None,
         risks=risks,
@@ -1027,6 +1086,8 @@ def run(ns: argparse.Namespace) -> int:
         return _permissions(ns.app_id, as_json=ns.json)
     if action == "monitor":
         return _monitor(ns.switch)
+    if action == "selinux":
+        return _selinux(ns.app_id, ns.mode, ns.limits)
     if action == "traffic":
         return _traffic(max(1, ns.days), as_json=ns.json)
     if action == "copy-settings":

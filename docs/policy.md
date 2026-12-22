@@ -92,7 +92,10 @@ permissions:
     private: {access: hidden, enforce: [launcher, kernel]}
 ```
 
-`enforce: auto` means every layer that can. Kernel enforcement needs an AppArmor profile that
+Where SELinux runs instead of AppArmor, it can hold `network`, `camera`, `usb` and `files.keys`; the plan
+says which others only the sandbox holds (see [selinux.md](selinux.md)).
+
+`enforce: auto` means every layer that can. With AppArmor, kernel enforcement needs a profile that
 confines the app; the Permissions tab then offers **Review Kernel Rules**, which stages Blocker's
 deny rules for the usual diff review and password prompt. A policy only ever adds deny rules: one
 is removed only when you pick a launcher-only choice in the app.
@@ -292,8 +295,8 @@ and what holds it back:
 | Listens for local network discovery (mDNS, SSDP, LLMNR) beyond your trusted networks | 1 |
 | Uses the network | 1 |
 | Nothing confines it / a copy runs outside its sandbox | 2 / 3 |
-| AppArmor only logs, or the sandbox is used only on demand | 1 |
-| Sandboxed on every launch and confined by an enforced AppArmor profile | −1 |
+| AppArmor only logs, only SELinux limits confine it, or the sandbox is used only on demand | 1 |
+| Sandboxed on every launch, with an enforced AppArmor profile or SELinux limits too | −1 |
 | Uses X11 (other apps' input is readable there), has saved sensitive portal permissions, starts with your session | 1 each |
 
 A trusted network is your home or office network, one that doesn't move. Mark it on the firewall

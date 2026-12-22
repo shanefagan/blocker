@@ -26,6 +26,7 @@ SERVICE_FILE = Path(f"/usr/share/dbus-1/system-services/{SERVICE_NAME}.service")
 NO_SERVICE_ENV = "BLOCKER_NO_SERVICE"  # =1 goes back to pkexec
 AUTH_WAIT_S = 300
 TX_ROOT = Path("/var/lib/blocker/transactions")
+SELINUX_STORE = "/var/lib/blocker/selinux/"
 TXID_RE = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{8}$")
 
 
@@ -237,9 +238,23 @@ def _result(parsed: dict) -> HelperResult:
     )
 
 
+def _beyond_the_service(actions: list[dict]) -> bool:
+    """Changes to programs in /usr, which the service's own sandbox keeps it from: installing a
+    package, and labelling a program for SELinux (or undoing that)."""
+    for act in actions:
+        if act.get("kind") in ("pacman_install", "selinux_confine"):
+            return True
+        if act.get("kind") == "rollback_transaction":
+            files = (read_transaction(str(act.get("txid", ""))) or {}).get("files", {})
+            if any(str(f).startswith(SELINUX_STORE) for f in files):
+                return True
+    return False
+
+
 def run_helper(payload: dict, *, timeout: int = 180) -> HelperResult:
-    installs = any(a.get("kind") == "pacman_install" for a in payload.get("actions", []))
-    if service_available() and not installs:
+    if any(a.get("kind") == "selinux_confine" for a in payload.get("actions", [])):
+        timeout = max(timeout, 600)  # compiling the whole SELinux policy takes a while on small machines
+    if service_available() and not _beyond_the_service(payload.get("actions", [])):
         try:
             parsed = _call_service(payload, timeout)
         except _ServiceMissing:

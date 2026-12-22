@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 
 class AppArmorMode(StrEnum):
@@ -522,6 +522,7 @@ class DesktopApp:
     display_session: str = ""  # "", "wayland", "xwayland", "x11"
     records: list[str] = field(default_factory=list)  # microphone, camera, screen... right now (media_intel)
     recorded: dict[str, float] = field(default_factory=dict)  # the same before: {what: last time, 0 if unknown}
+    selinux: Any = None  # selinux.SelinuxConfinement where SELinux can limit this app
     # What the desktop lets any app outside a sandbox do unasked (wayland_context.Desktop.powers)
     desktop_powers: frozenset[str] = frozenset()
 
@@ -541,6 +542,7 @@ class PrivilegedAction:
         "audit_retention",
         "service_cmd",
         "network_monitor",
+        "selinux_confine",
         "pacman_install",
     ]
     description: str

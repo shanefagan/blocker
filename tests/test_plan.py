@@ -258,7 +258,7 @@ def test_cli_status(_isolated_policy_layers, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_discover", lambda: ([_app(is_bwrap_overridden=True)], {}))
     monkeypatch.setattr(bwrap, "is_bwrap_available", lambda: True)
     monkeypatch.setattr(firewall, "detect_firewall_backend", lambda: "none")
-    monkeypatch.setattr(mac, "detect_mac_support", lambda: type("M", (), {"apparmor": False})())
+    monkeypatch.setattr(mac, "detect_mac_support", lambda: mac.MacSupport())
     assert cli.main(["--status"]) == 2  # the wrapped launcher is not in a policy yet
     text = capsys.readouterr().out
     assert "Plan:      1 change (1 launcher)" in text

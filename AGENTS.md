@@ -29,6 +29,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `bwrap.py` — Pure `bwrap` argv builder, presets, profile loader and linter, launcher wrapping, systemd-scope launch. `sandbox_launch.py` — live launch plumbing (`xdg-dbus-proxy`, seccomp memfd, Landlock, `pasta`). `seccomp_filter.py`, `landlock.py` — the filters themselves. `sandbox_probe.py` — the in-sandbox escape probe.
   - `coverage.py` — Running instances of sandboxed apps outside their sandbox.
   - `desktop_apps.py` — `.desktop` scanner joining every other signal into `DesktopApp`.
+  - `selinux.py` — SELinux limits as a kernel layer: `SelinuxConfinement` reads like an `AppArmorProfile` where permissions, plan and protection need one, and its limits come from the kernel's answers (`/sys/fs/selinux/access`), never from what was configured.
   - `mac.py` — Which MAC layers are usable (`detect_mac_support()`).
   - `polkit.py` — `ChangeQueue`, diff formatting, shell export, `pkexec` runner. `privileged_client.py` — the only client of the root helper.
   - `history_db.py` — SQLite ledger, inverse actions, incident detection, rollback.
@@ -42,7 +43,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `priv_intel.py`, `portal_intel.py`, `autostart_intel.py` — Privilege tiers, portal permission store (jeepney), login autostart.
   - `log_tuner.py`, `enforce_advisor.py`, `profile_cloner.py` — Denials to rules, the Complain soak check, similar-profile suggestions. `rule_shapes.py` — makes suggested rules worth keeping: machine-specific segments to apparmor.d variables (globs only for reads where those aren't defined), stock abstractions for what they cover, `folder/*` for five or more files (never a shallow or sensitive folder), and the silent `deny` for Keep Blocked.
   - `sync_bundle.py` — Rule export and import. `system_posture.py` — read-only platform and kernel checks.
-- `blocker/helper/` — Run as root, by systemd or `pkexec`: `privileged_apply.py` (the transactional, allowlisted helper), `ebpf_monitor.py` and `netmon.py`.
+- `blocker/helper/` — Run as root, by systemd or `pkexec`: `privileged_apply.py` (the transactional, allowlisted helper), `selinux_module.py` (writes and loads one SELinux domain per app from typed input), `ebpf_monitor.py` and `netmon.py`.
 - `blocker/ui/` — The Qt6 app. `theme.py` holds every colour; `plan_dialog.py`, `diff_dialog.py` review changes before applying; `ebpf_client.py` drives the eBPF monitor helper over `QProcess`.
 - `blocker/selfcheck.py` — `--check-install`: every core module imports, and with the app installed its window builds offscreen.
 - `blocker/data/presets/` — Built-in policy presets.

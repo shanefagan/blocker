@@ -290,11 +290,12 @@ class NetworkRadarPage(QWidget):
     def _protection(self, app: DesktopApp):
         from blocker.permissions import launch_mode, protection
 
-        p0 = self._profiles_by_file.get(app.matched_apparmor[0]) if app.matched_apparmor else None
+        p0 = self._profiles_by_file.get(app.matched_apparmor[0]) if app.matched_apparmor else app.selinux
         return protection(
             launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
             aa_mode=p0.mode if p0 is not None else None,
             outside=bool(app.outside_sandbox),
+            selinux=app.selinux is not None,
         )
 
     def _confinement_label(self, app: DesktopApp) -> tuple[str, str]:

@@ -8,8 +8,8 @@
   <icon_name>blocker</icon_name>
 
   <action id="com.performativenonsense.blocker.apply">
-    <description>Change AppArmor profiles and firewall rules</description>
-    <message>Authentication is required to change AppArmor profiles or firewall rules, or to roll back such a change.</message>
+    <description>Change AppArmor profiles, SELinux limits and firewall rules</description>
+    <message>Authentication is required to change AppArmor profiles, SELinux limits or firewall rules, or to roll back such a change.</message>
     <!-- No auth_admin_keep: a cached grant would let any process of this user rewrite MAC policy
          silently. Changes are batched, so one prompt per apply costs little. -->
     <defaults>
@@ -37,8 +37,8 @@
        change. A remembered password (auth_admin_keep) belongs to the one program that got it, so
        other programs can't use it. docs/service.md has example rules. -->
   <action id="com.performativenonsense.blocker.tighten">
-    <description>Make AppArmor or the firewall stricter</description>
-    <message>Authentication is required to make AppArmor or the firewall stricter.</message>
+    <description>Make AppArmor, SELinux or the firewall stricter</description>
+    <message>Authentication is required to make AppArmor, SELinux or the firewall stricter.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
@@ -55,8 +55,8 @@
     </defaults>
   </action>
   <action id="com.performativenonsense.blocker.profile-rules">
-    <description>Change local AppArmor rules</description>
-    <message>Authentication is required to change what an AppArmor profile allows.</message>
+    <description>Change local AppArmor rules and SELinux limits</description>
+    <message>Authentication is required to change what AppArmor or SELinux lets an app do.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

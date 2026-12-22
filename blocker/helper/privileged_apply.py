@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Minimal, strict privileged helper invoked via pkexec to apply AppArmor, UFW and firewalld changes.
+"""Minimal, strict privileged helper invoked via pkexec to apply AppArmor, SELinux, UFW and firewalld changes.
 
 Every plan runs as one transaction:
 
@@ -93,6 +93,7 @@ ALLOWED_UFW_VERBS = {
 ALLOWED_SERVICES = {"ufw", "apparmor"}
 ALLOWED_SERVICE_VERBS = {"start", "stop", "restart", "reload", "enable", "disable"}
 ALLOWED_PACMAN_PACKAGES = {"apparmor.d", "apparmor.d-git"}
+SELINUX_STORE = Path("/var/lib/blocker/selinux")  # selinux_confine: one file per app (selinux_module.py)
 NETMON_UNIT = "blocker-netmon.service"  # network_monitor: on at every boot, or off
 UNFINISHED = ("partial", "pending")  # transaction states a rollback may still have to finish
 NOT_LOADED_MARKERS = ("does not exist", "doesn't exist", "not found", "No such file")
@@ -151,6 +152,8 @@ def validate_action(act: dict) -> None:
     elif kind == "network_monitor":
         if not isinstance(act.get("enabled"), bool):
             raise ValueError("network_monitor needs enabled: true or false")
+    elif kind == "selinux_confine":
+        _selinux().parse(act.get("target_path"), act.get("argv"))
     elif kind == "service_cmd":
         argv = _clean_argv(act.get("argv", []))
         if len(argv) != 3 or argv[0] != "systemctl":
@@ -166,6 +169,13 @@ def validate_action(act: dict) -> None:
             raise ValueError(f"Disallowed package in pacman_install: {pkgs}")
     else:
         raise ValueError(f"Unknown action kind: {kind}")
+
+
+def _selinux():
+    """The SELinux part, a module of the installed package (root's Python never looks in your home)."""
+    from blocker.helper import selinux_module
+
+    return selinux_module
 
 
 def _firewalld_zone(argv: list[str]) -> str:
@@ -450,6 +460,8 @@ class Transaction:
             self.snapshot_file(AUDITD_CONF)
             if kind == "audit_log_group":
                 self.snapshot_file(AUDIT_TMPFILES)
+        elif kind == "selinux_confine":
+            self.snapshot_file(_selinux().state_file(act["target_path"]))
         elif kind == "service_cmd":
             self.snapshot_service(act["argv"][2])
         elif kind == "network_monitor":
@@ -468,6 +480,8 @@ class Transaction:
     def restore(self) -> list[str]:
         errors: list[str] = []
         touched_ufw = touched_firewalld = touched_audit = False
+        selinux_files = [p for k in self.manifest["files"] if (p := Path(k)).parent == SELINUX_STORE]
+        selinux_before = [s for p in selinux_files if (s := _selinux().read_state(p)) is not None]
         for key, entry in self.manifest["files"].items():
             path = Path(key)
             try:
@@ -503,6 +517,11 @@ class Transaction:
             ok, msg = _run_checked([_tool("firewall-cmd"), "--reload"])  # running config = restored files
             if not ok:
                 errors.append(f"firewall-cmd --reload: {msg}")
+        if selinux_files:
+            try:
+                errors.extend(_selinux().restore(selinux_files, selinux_before))
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                errors.append(f"SELinux: {exc}")
         errors.extend(_reload_profiles(self.manifest["reload_profiles"]))
         return errors
 
@@ -678,6 +697,10 @@ def _act_network_monitor(act: dict) -> tuple[bool, str]:
     return _run_checked([_tool("systemctl"), "enable" if act["enabled"] else "disable", "--now", NETMON_UNIT])
 
 
+def _act_selinux_confine(act: dict) -> tuple[bool, str]:
+    return _selinux().confine(act["target_path"], act["argv"])
+
+
 def _act_pacman_install(act: dict) -> tuple[bool, str]:
     pkgs = [x for x in act["argv"][1:] if not x.startswith("-")]
     return _run_checked([_tool("pacman"), "-S", "--noconfirm", "--needed", *pkgs], timeout=300)
@@ -718,6 +741,7 @@ _HANDLERS = {
     "audit_retention": _act_audit_retention,
     "service_cmd": _act_service_cmd,
     "network_monitor": _act_network_monitor,
+    "selinux_confine": _act_selinux_confine,
     "pacman_install": _act_pacman_install,
 }
 

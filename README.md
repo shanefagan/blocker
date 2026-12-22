@@ -2,7 +2,7 @@
 
 Per-app permissions for native Linux apps, like Flatseal for everything that isn't a Flatpak.
 Blocker shows what each app can reach and enforces your choices with **Bubblewrap** sandboxes
-and, where AppArmor runs, **AppArmor** rules. It also shows which apps use the network and
+and, where they run, **AppArmor** or **SELinux** rules. It also shows which apps use the network and
 manages **UFW** or **firewalld**. It is a Qt6 (PySide6) app for Linux desktops, with a
 command line for the same tasks.
 
@@ -130,6 +130,14 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 - For apps without a profile, suggests similar confined profiles to adapt, keeping the original
   copyright and licence header.
 - Checks every staged change with `apparmor_parser` before asking for your password.
+
+### SELinux
+- Where SELinux runs (Fedora, RHEL, openSUSE), an app can get a domain of its own that may do what it
+  could before, minus the limits you choose: network, cameras, USB devices, SSH and GPG keys. They hold
+  however the app is started, in or outside its sandbox.
+- **SELinux only logs** tries limits out first. Blocker asks the kernel what it really denies and says
+  so when that isn't what you chose.
+- Changes go through the same review, password and rollback. See [docs/selinux.md](docs/selinux.md).
 
 ### Network and firewall
 - Finds apps that use the network from live sockets in `/proc/net`, sockets seen before, linked

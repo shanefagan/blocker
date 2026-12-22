@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.31.0
+Version:        0.32.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -112,7 +112,7 @@ fi
 
 %files core -f %{pyproject_files}
 %license LICENSE
-%doc README.md docs/policy.md docs/service.md
+%doc README.md docs/policy.md docs/service.md docs/selinux.md
 %exclude %{python3_sitelib}/blocker/app.py
 %exclude %{python3_sitelib}/blocker/__pycache__/app.*
 %exclude %{python3_sitelib}/blocker/ui/
@@ -149,6 +149,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.32.0-1
+- SELinux holds network, camera, USB and key limits where it runs
+
 * Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.31.0-1
 - Sandboxed apps have to ask before capturing the screen or faking input; shows who records
 

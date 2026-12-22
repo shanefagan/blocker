@@ -392,7 +392,9 @@ def _check_lsm_stack() -> tuple[PostureCheck, list[str]]:
         summary="Linux Security Modules active in this kernel (MAC, Landlock, Yama, Lockdown, BPF).",
         guidance=(
             "Bubblewrap sandboxes use Landlock from this list when it is present. AppArmor pages appear in "
-            "Blocker only when AppArmor is active here" + ("." if has_aa else "; it is not, so they are hidden.")
+            "Blocker only when AppArmor is active here"
+            + ("." if has_aa else "; it is not, so they are hidden.")
+            + (" SELinux can hold limits per app: see an app's Permissions tab." if "selinux" in lsms else "")
         ),
         source_path=str(LSM_PATH),
     )

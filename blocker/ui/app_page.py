@@ -441,6 +441,16 @@ class ApplicationsPage(QWidget):
         self.perm_apply_btn = QPushButton(tr("Apply Changes"))
         self.perm_apply_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.perm_apply_btn.clicked.connect(self._apply_permission_edits)
+        self.perm_selinux_cb = QCheckBox(tr("SELinux only logs"))
+        self.perm_selinux_cb.setToolTip(
+            tr(
+                "Write what this app's kernel limits would block to the log instead of blocking it, to try them "
+                "out. (SELinux doesn't log access to SSH keys.)"
+            )
+        )
+        self.perm_selinux_cb.clicked.connect(self._stage_selinux_mode)
+        self.perm_selinux_cb.setVisible(False)
+        foot.addWidget(self.perm_selinux_cb)
         for btn in (self.perm_revert_btn, self.perm_apply_btn):
             btn.setEnabled(False)
             foot.addWidget(btn)
@@ -453,7 +463,7 @@ class ApplicationsPage(QWidget):
         self.detail_tabs.addTab(tab, tr("Permissions"))
 
     def _refresh_permissions(self, app: DesktopApp) -> None:
-        from blocker.permission_edit import choices_for, current_index, kernel_capable
+        from blocker.permission_edit import choices_for, current_index, kernel_capable, kernel_holds
         from blocker.permissions import (
             GROUPS,
             KERNEL,
@@ -465,17 +475,17 @@ class ApplicationsPage(QWidget):
         from blocker.suggestion_apply import target_profile
 
         launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
-        aa = None
-        if self._aa_available:
-            aa = target_profile(
-                [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file], app
-            )
+        names = app.matched_apparmor if self._aa_available else []
+        aa = target_profile([self._profiles_by_file[f] for f in names if f in self._profiles_by_file], app)
         bw = load_bwrap_profile(app)
         rows = permission_rows(bw, launch, aa, app)
         kernel = kernel_capable(aa)
         ov = aa.managed_overrides if kernel and aa is not None else None
         self._perm_aa = aa if kernel else None
-        locks = self._refresh_policy_info(app, ov)
+        limited = aa is not None and aa is app.selinux and bool(aa.limits)
+        self.perm_selinux_cb.setVisible(limited)
+        self.perm_selinux_cb.setChecked(limited and aa.log_only)
+        locks = self._refresh_policy_info(app, ov, aa)
         self._perm_pending.clear()
         self._perm_choices.clear()
         self._perm_original.clear()
@@ -508,7 +518,7 @@ class ApplicationsPage(QWidget):
                 if r.note:
                     item.setToolTip(3, note)
                 head.addChild(item)
-                choices = choices_for(r.key, kernel)
+                choices = choices_for(r.key, kernel_holds(aa, r.key))
                 if r.key in locks:
                     item.setToolTip(1, tr("Locked by {file}").format(file=locks[r.key]))
                     item.setText(3, (note + " " if note else "") + tr("Locked by your administrator's policy"))
@@ -516,9 +526,10 @@ class ApplicationsPage(QWidget):
                     self._add_permission_combo(item, r, choices, current_index(choices, bw, ov))
         self.perm_tree.expandAll()
 
-    def _refresh_policy_info(self, app: DesktopApp, ov) -> dict[str, str]:
+    def _refresh_policy_info(self, app: DesktopApp, ov, aa) -> dict[str, str]:
         """Show which policy files shape this app and any kernel rules they still need; return locks."""
         from blocker import policy, policy_render
+        from blocker.permission_edit import kernel_wanted
 
         self.perm_kernel_banner.setVisible(False)
         self._perm_kernel_ov = None
@@ -541,17 +552,27 @@ class ApplicationsPage(QWidget):
         parts += [f"⚠ {html.escape(w.replace(home, '~'))}" for w in res.warnings]
         self.perm_policy_lbl.setText("<br>".join(parts))
         if ov is not None:
-            wanted = policy_render.kernel_overrides(res, ov)
+            wanted = kernel_wanted(aa, res, ov)
             if wanted != ov:
                 self._perm_kernel_ov = wanted
                 self.perm_kernel_banner.set_text(
                     tr(
-                        "This app's policy asks AppArmor to hold deny rules it doesn't have yet. "
+                        "This app's policy asks the kernel to hold deny rules it doesn't have yet. "
                         "Review them to apply (asks for your password)."
                     )
                 )
                 self.perm_kernel_banner.setVisible(True)
         return policy_render.locked_rows(res)
+
+    def _stage_selinux_mode(self, log_only: bool) -> None:
+        from blocker.backends.selinux import confine_action
+
+        app = self._current_app
+        if app is None or app.selinux is None or not app.selinux.limits:
+            return
+        self.perm_selinux_cb.setChecked(app.selinux.log_only)  # until it is applied
+        self.queue.stage(confine_action(app.selinux, app.selinux.limits, log_only=log_only))
+        self.reviewRequested.emit()
 
     def _stage_policy_kernel_rules(self) -> None:
         from blocker.permission_edit import local_override_actions
@@ -562,7 +583,7 @@ class ApplicationsPage(QWidget):
         try:
             actions = run_off_gui_thread(local_override_actions, aa, wanted, f"(policy for {app.name})")
         except ValueError as exc:
-            QMessageBox.warning(self, tr("AppArmor Change Not Staged"), str(exc))
+            QMessageBox.warning(self, tr("Kernel Change Not Staged"), str(exc))
             return
         for act in actions:
             self.queue.stage(act)
@@ -621,7 +642,7 @@ class ApplicationsPage(QWidget):
             try:
                 aa_actions = run_off_gui_thread(local_override_actions, aa, new_ov, f"(permissions for {app.name})")
             except ValueError as exc:
-                QMessageBox.warning(self, tr("AppArmor Change Not Staged"), str(exc))
+                QMessageBox.warning(self, tr("Kernel Change Not Staged"), str(exc))
                 return
 
         if new_bw != bw_old or not app.has_saved_bwrap:
@@ -1443,8 +1464,9 @@ class ApplicationsPage(QWidget):
         p0 = target_profile([p for f in app.matched_apparmor if (p := self._profiles_by_file.get(f))], app)
         return protection(
             launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
-            aa_mode=p0.mode if p0 is not None and self._aa_available else None,
+            aa_mode=p0.mode if p0 is not None and (self._aa_available or p0 is app.selinux) else None,
             outside=bool(app.outside_sandbox),
+            selinux=app.selinux is not None,
         )
 
     def _on_app_selected(self, row: int) -> None:

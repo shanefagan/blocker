@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 from blocker.helper import privileged_apply as pa
+from blocker.helper import selinux_module as sm
 
 PREFIX = "com.performativenonsense.blocker."
 TIGHTEN, MODES, RULES, PROFILES = "tighten", "profile-modes", "profile-rules", "profiles"
@@ -30,6 +31,7 @@ _KIND_ACTIONS = {
     "set_force_complain_symlink": MODES,
     "reload_apparmor": MODES,
     "unload_apparmor": MODES,
+    "selinux_confine": RULES,
 }
 
 
@@ -106,6 +108,12 @@ def _tightens(act: dict) -> bool:
             return added is not None and all(_is_deny_rule(ln) for ln in added)
         return False
     argv = [str(a) for a in act.get("argv", [])]
+    if kind == "selinux_confine":
+        new, old = sm.parse(act["target_path"], argv), sm.read_state(sm.state_file(act["target_path"]))
+        if new is None or old is None:
+            return new is not None
+        dropped = set(old["limits"]) - set(new["limits"]) or {p["path"] for p in old["programs"]} - set(new["programs"])
+        return not dropped and (new["mode"], old["mode"]) != (sm.LOG, sm.ENFORCE)
     if kind == "ufw_cmd":
         return (len(argv) >= 3 and argv[1] in ("deny", "reject")) or argv in (
             ["ufw", "enable"],
@@ -175,6 +183,7 @@ def describe(actions: list[dict]) -> str:
                 "audit_log_group": f"let {argv} read the audit log",
                 "network_monitor": f"{'keep' if on else 'stop keeping'} the network monitor on",
                 "audit_retention": "change how much log auditd keeps",
+                "selinux_confine": f"change what SELinux lets {name} do",
             }.get(str(act.get("kind")), argv)
         )
     lines = [re.sub(r"[^\x20-\x7e]", "?", ln)[:90] for ln in dict.fromkeys(lines)]

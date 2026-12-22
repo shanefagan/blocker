@@ -170,7 +170,7 @@ def test_blockers_profile_allows_every_tool_the_app_runs():
         pytest.skip("packaging/ isn't in this source tree")
     allowed = set(re.findall(r"^  /usr/bin/([\w.-]+)\*? (?:ix|ux),", profile.read_text(), re.M))
     elsewhere = {
-        "aa-exec", "aa-install", "firewall-cmd", "ufw",  # only looked for, or run by the root helper
+        "aa-exec", "aa-install", "firewall-cmd", "ufw", "semodule",  # only looked for, or run by the root helper
         "notify-send", "busctl",
         "ssh-keygen",  # run by blocker-bwrap-exec from a menu, or inside a sandbox
     }  # fmt: skip

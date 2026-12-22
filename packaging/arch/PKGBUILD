@@ -8,7 +8,7 @@
 
 pkgbase=blocker
 pkgname=(blocker-core blocker)
-pkgver=0.31.0
+pkgver=0.32.0
 pkgrel=1
 pkgdesc="Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 arch=('any')
@@ -73,7 +73,7 @@ package_blocker-core() {
   install -Dm644 -t "$pkgdir/usr/share/man/man1" \
     packaging/man/blockerctl.1 packaging/man/blocker-bwrap-exec.1 packaging/man/blocker-mcp.1
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" packaging/systemd/blocker-log-digest.{service,timer,path}
-  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md docs/policy.md docs/service.md
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md docs/policy.md docs/service.md docs/selinux.md
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 

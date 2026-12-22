@@ -81,6 +81,8 @@ def target_profile(profiles: list[AppArmorProfile], app: DesktopApp | None = Non
         return (not applied, rank.get(p.mode, 2), p.profile_name.lower() != binary, idx)
 
     best = min(enumerate(profiles), key=key, default=None)
+    if best is None and app is not None and app.selinux is not None:
+        return app.selinux  # where SELinux is the kernel layer; it reads like a profile
     return best[1] if best else None
 
 

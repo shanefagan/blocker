@@ -158,7 +158,7 @@ def _rollback(caller: Caller, body: tuple) -> dict:
     txid, force = body
     if not pa.TXID_RE.match(txid):
         raise CallError(ERR + "InvalidArgs", "Not a transaction ID")
-    caller.authorize({authz.ROLLBACK}, "Blocker wants to undo an earlier change to AppArmor or the firewall.")
+    caller.authorize({authz.ROLLBACK}, "Blocker wants to undo an earlier change to AppArmor, SELinux or the firewall.")
     with pa.locked():
         return pa.rollback_transaction(txid, str(caller.uid()), force=bool(force))
 

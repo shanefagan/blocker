@@ -128,6 +128,10 @@ def format_actions_diff(actions: list[PrivilegedAction]) -> str:
             from blocker.backends.audit_log import audit_shell_lines
 
             blocks.append(f"{header}\n" + "\n".join(audit_shell_lines(act.argv[0])))
+        elif act.kind == "selinux_confine":
+            from blocker.backends.selinux import shell_lines
+
+            blocks.append(f"{header}\n" + "\n".join(shell_lines(act)))
         elif act.kind == "audit_retention":
             from blocker.backends.audit_log import retention_shell_lines
 
@@ -245,6 +249,10 @@ class ChangeQueue:
                 from blocker.backends.audit_log import audit_shell_lines
 
                 lines.extend(audit_shell_lines(act.argv[0]))
+            elif act.kind == "selinux_confine":
+                from blocker.backends.selinux import shell_lines
+
+                lines.extend(shell_lines(act))
             elif act.kind == "audit_retention":
                 from blocker.backends.audit_log import retention_shell_lines
 

@@ -25,6 +25,7 @@ def status_report(
     *,
     bwrap_ok: bool,
     apparmor_ok: bool,
+    selinux: str = "",
     firewall: str,
     last_change: Any = None,
     risks: dict[str, Any] | None = None,
@@ -41,6 +42,7 @@ def status_report(
         "layers": {
             "bubblewrap": bwrap_ok,
             "apparmor": apparmor_ok,
+            "selinux": selinux,  # "enforcing", "permissive" or "" where Blocker doesn't use it
             "firewall": firewall,
         },
         "policy": {
@@ -100,6 +102,12 @@ def status_report(
             "disabled": len(profiles) - len(enabled),
             "modes_recorded": len(recorded_modes()),
         }
+    if selinux:
+        report["layers"]["selinux_apps"] = {
+            a.app_id: {"limits": s.limits, "log_only": s.log_only, "missing": s.missing}
+            for a in apps
+            if (s := a.selinux) is not None and (s.limits or s.missing)
+        }
     if last_change is not None:
         report["last_change"] = {
             "id": last_change.id,
@@ -131,6 +139,9 @@ def format_status(report: dict[str, Any]) -> str:
         aa = lay["apparmor_profiles"]
         recorded = f", {aa['modes_recorded']} modes recorded" if aa["modes_recorded"] else ""
         parts.append(f"AppArmor ({aa['enforce']} enforce, {aa['complain']} complain{recorded})")
+    if lay.get("selinux"):
+        held = lay["selinux_apps"].values()
+        parts.append(f"SELinux ({lay['selinux']}, {count(sum(1 for s in held if s['limits']), 'app')} limited)")
     parts.append(f"firewall: {lay['firewall']}")
     lines.append("Layers:    " + " · ".join(parts))
 
@@ -159,6 +170,10 @@ def format_status(report: dict[str, Any]) -> str:
         lines += [f"           ⚠ {app}: {count(n, 'instance')} outside" for app, n in cov["outside_sandbox"].items()]
         lines += [f"           ⚠ {app}: launch command out of date" for app in cov["stale_launchers"]]
 
+    for app, s in lay.get("selinux_apps", {}).items():
+        if s["missing"]:
+            gone = ", ".join(s["missing"])
+            lines.append(f"Health:    ⚠ SELinux doesn't hold {gone} for {app}: apply its limits again")
     if lay["apparmor"]:
         if health["broken_profiles"]:
             lines.append(

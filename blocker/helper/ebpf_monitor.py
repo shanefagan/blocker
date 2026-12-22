@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
-import ctypes.util
 import json
 import os
 import platform
@@ -258,8 +257,7 @@ class _BpfSyscall:
         if arch not in _SYSCALL_BPF_BY_ARCH:
             raise RuntimeError(f"Unsupported architecture for raw SYS_bpf: {arch}")
         self._nr = _SYSCALL_BPF_BY_ARCH[arch]
-        libc_name = ctypes.util.find_library("c") or "libc.so.6"
-        self.libc = ctypes.CDLL(libc_name, use_errno=True)
+        self.libc = ctypes.CDLL(None, use_errno=True)  # (find_library would run ldconfig)
         self.libc.syscall.restype = ctypes.c_long
 
     def set_pdeathsig(self) -> None:
