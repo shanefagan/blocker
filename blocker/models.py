@@ -532,6 +532,7 @@ class PrivilegedAction:
         "audit_log_group",
         "audit_retention",
         "service_cmd",
+        "network_monitor",
         "pacman_install",
     ]
     description: str

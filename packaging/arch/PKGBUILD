@@ -8,7 +8,7 @@
 
 pkgbase=blocker
 pkgname=(blocker-core blocker)
-pkgver=0.29.0
+pkgver=0.30.0
 pkgrel=1
 pkgdesc="Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 arch=('any')
@@ -63,7 +63,8 @@ package_blocker-core() {
   install -Dm755 blocker/helper/privileged_apply.py "$pkgdir/usr/lib/blocker/blocker-apply"
   install -Dm755 blocker/helper/ebpf_monitor.py "$pkgdir/usr/lib/blocker/blocker-ebpf-monitor"
   install -Dm755 packaging/blockerd "$pkgdir/usr/lib/blocker/blockerd"
-  install -Dm644 packaging/systemd/blockerd.service "$pkgdir/usr/lib/systemd/system/blockerd.service"
+  install -Dm755 packaging/blocker-netmon "$pkgdir/usr/lib/blocker/blocker-netmon"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" packaging/systemd/{blockerd,blocker-netmon}.service
   install -Dm644 -t "$pkgdir/usr/share/dbus-1/system-services" packaging/dbus/com.performativenonsense.Blocker1.service
   install -Dm644 -t "$pkgdir/usr/share/dbus-1/system.d" packaging/dbus/com.performativenonsense.Blocker1.conf
   install -Dm644 packaging/com.performativenonsense.blocker.policy \

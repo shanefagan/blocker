@@ -25,6 +25,7 @@ password. They start with `com.performativenonsense.blocker.`:
 | `audit-log`     | Who can read the audit log, and how much of it is kept                           |
 | `services`      | Start and stop the firewall and AppArmor                                         |
 | `rollback`      | Undo an earlier change                                                           |
+| `monitor`       | Turn the always-on network monitor on or off, or run it while Blocker is open    |
 | `apply`         | One question for a plan with several of these; also the `pkexec` helper          |
 
 `tighten` covers adding `deny` rules to a local file, a profile moving towards Enforce, turning a
@@ -55,6 +56,22 @@ anything up. Think twice before allowing the others this way: a program that can
 AppArmor rules without asking can undo what they protect.
 
 Return `polkit.Result.NO` to forbid a kind of change to some users.
+
+## The network monitor
+
+`blocker-netmon.service` is a second, separate service. It is off until you turn it on in the app or
+with `blockerctl monitor on`, and then runs from boot. It counts the bytes and packets each program
+sends and receives with two small eBPF programs, and never sees the contents or the addresses.
+
+- Daily totals are kept for 90 days in `/var/lib/blocker-netmon/`, which only root can read.
+- Programs ask through `/run/blocker-netmon/socket`. The kernel says who is asking, and each user
+  gets their own programs' traffic and the system services', never another user's.
+- Loopback traffic over IPv4 isn't counted.
+- The service has three capabilities (`CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_PTRACE`), no network, and a
+  read-only system.
+
+`blockerctl traffic --days 7` prints the totals, and `--json` gives them per day. Blocker also uses
+them to say when an app last used the network, on the Unused Apps page among others.
 
 ## Using it from other programs
 

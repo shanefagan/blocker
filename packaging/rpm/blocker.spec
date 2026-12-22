@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.29.0
+Version:        0.30.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -66,7 +66,8 @@ suits servers and remote management; install blocker for the desktop app.
 install -Dpm0755 blocker/helper/privileged_apply.py %{buildroot}%{_prefix}/lib/blocker/blocker-apply
 install -Dpm0755 blocker/helper/ebpf_monitor.py %{buildroot}%{_prefix}/lib/blocker/blocker-ebpf-monitor
 install -Dpm0755 packaging/blockerd %{buildroot}%{_prefix}/lib/blocker/blockerd
-install -Dpm0644 packaging/systemd/blockerd.service %{buildroot}%{_unitdir}/blockerd.service
+install -Dpm0755 packaging/blocker-netmon %{buildroot}%{_prefix}/lib/blocker/blocker-netmon
+install -Dpm0644 -t %{buildroot}%{_unitdir} packaging/systemd/blockerd.service packaging/systemd/blocker-netmon.service
 install -Dpm0644 packaging/dbus/com.performativenonsense.Blocker1.service \
     %{buildroot}%{_datadir}/dbus-1/system-services/com.performativenonsense.Blocker1.service
 install -Dpm0644 packaging/dbus/com.performativenonsense.Blocker1.conf \
@@ -114,6 +115,8 @@ fi
 %{_prefix}/lib/blocker/blocker-ebpf-monitor
 %{_prefix}/lib/blocker/blockerd
 %{_unitdir}/blockerd.service
+%{_unitdir}/blocker-netmon.service
+%{_prefix}/lib/blocker/blocker-netmon
 %{_datadir}/dbus-1/system-services/com.performativenonsense.Blocker1.service
 %{_datadir}/dbus-1/system.d/com.performativenonsense.Blocker1.conf
 %{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
@@ -137,6 +140,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.30.0-1
+- The network monitor can stay on, with traffic per program
+
 * Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.29.0-1
 - A D-Bus system service with a Polkit action for each kind of change
 

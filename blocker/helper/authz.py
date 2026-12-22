@@ -15,6 +15,7 @@ from blocker.helper import privileged_apply as pa
 PREFIX = "com.performativenonsense.blocker."
 TIGHTEN, MODES, RULES, PROFILES = "tighten", "profile-modes", "profile-rules", "profiles"
 FIREWALL, AUDIT, SERVICES, ROLLBACK = "firewall", "audit-log", "services", "rollback"
+MONITOR = "monitor"
 SEVERAL = "apply"  # one question for a plan with several kinds of change
 
 _MODE_ORDER = {"unconfined": 0, "complain": 1, "enforce": 2}
@@ -24,6 +25,7 @@ _KIND_ACTIONS = {
     "audit_log_group": AUDIT,
     "audit_retention": AUDIT,
     "service_cmd": SERVICES,
+    "network_monitor": MONITOR,
     "set_disable_symlink": MODES,
     "set_force_complain_symlink": MODES,
     "reload_apparmor": MODES,
@@ -171,6 +173,7 @@ def describe(actions: list[dict]) -> str:
                 "reload_apparmor": f"reload the AppArmor profile {name}",
                 "unload_apparmor": f"unload the AppArmor profile {name}",
                 "audit_log_group": f"let {argv} read the audit log",
+                "network_monitor": f"{'keep' if on else 'stop keeping'} the network monitor on",
                 "audit_retention": "change how much log auditd keeps",
             }.get(str(act.get("kind")), argv)
         )

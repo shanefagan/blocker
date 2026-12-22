@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-22 14:21+0000\n"
+"POT-Creation-Date: 2026-12-22 14:38+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -152,15 +152,15 @@ msgstr ""
 msgid "listens for local network discovery ({services})"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1284
+#: blocker/backends/unused_apps.py:1290
 msgid "reaches the network (Flatpak permission)"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1286
+#: blocker/backends/unused_apps.py:1292
 msgid "Flatpak has broad host or home filesystem access"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1288
+#: blocker/backends/unused_apps.py:1294
 msgid "uses X11 (window input isolation weaker)"
 msgstr ""
 
@@ -241,7 +241,7 @@ msgstr ""
 #: blocker/permissions.py:163
 #: blocker/permissions.py:169
 #: blocker/permissions.py:182
-#: blocker/ui/radar_page.py:133
+#: blocker/ui/radar_page.py:131
 msgid "Blocked"
 msgstr ""
 
@@ -581,7 +581,7 @@ msgid "0 apps"
 msgstr ""
 
 #: blocker/ui/app_page.py:187
-#: blocker/ui/radar_page.py:149
+#: blocker/ui/radar_page.py:147
 msgid "Application"
 msgstr ""
 
@@ -631,7 +631,7 @@ msgid "User"
 msgstr ""
 
 #: blocker/ui/app_page.py:265
-#: blocker/ui/radar_page.py:189
+#: blocker/ui/radar_page.py:187
 msgid "Local"
 msgstr ""
 
@@ -651,7 +651,7 @@ msgstr ""
 #: blocker/ui/app_page.py:303
 #: blocker/ui/app_page.py:1567
 #: blocker/ui/app_page.py:2166
-#: blocker/ui/radar_page.py:105
+#: blocker/ui/radar_page.py:103
 msgid "⊘ Cut Network"
 msgstr ""
 
@@ -2796,6 +2796,7 @@ msgid "⚠ Problematic"
 msgstr ""
 
 #: blocker/ui/history_page.py:119
+#: blocker/ui/main_window.py:560
 msgid "Active"
 msgstr ""
 
@@ -2964,230 +2965,265 @@ msgid_plural "Roll back the {n} flagged changes, newest first?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:239
+#: blocker/ui/main_window.py:240
 #, python-brace-format
 msgid "{app_name} — App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:300
+#: blocker/ui/main_window.py:301
 #, python-brace-format
 msgid "v{version} · App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:348
+#: blocker/ui/main_window.py:349
 msgid "AppArmor: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:349
+#: blocker/ui/main_window.py:350
 msgid "UFW: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:350
+#: blocker/ui/main_window.py:351
 msgid "bwrap: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:351
+#: blocker/ui/main_window.py:352
 msgid "Platform: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:352
-#: blocker/ui/main_window.py:518
+#: blocker/ui/main_window.py:353
+#: blocker/ui/main_window.py:550
 msgid "○ Live Monitor: Idle"
 msgstr ""
 
-#: blocker/ui/main_window.py:353
+#: blocker/ui/main_window.py:354
 msgid "Policy: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:372
-#: blocker/ui/main_window.py:519
-#: blocker/ui/radar_page.py:87
-#: blocker/ui/radar_page.py:238
+#: blocker/ui/main_window.py:373
+#: blocker/ui/main_window.py:551
+#: blocker/ui/radar_page.py:85
+#: blocker/ui/radar_page.py:236
 msgid "▶ Start eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:373
+#: blocker/ui/main_window.py:374
 msgid "Start or stop the live eBPF network monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:374
-msgid "Optional live per-process network monitor (runs only while Blocker is open)"
-msgstr ""
-
-#: blocker/ui/main_window.py:380
-msgid "Enable MCP"
+#: blocker/ui/main_window.py:375
+msgid "Counts traffic per program, always or only while Blocker is open"
 msgstr ""
 
 #: blocker/ui/main_window.py:381
+msgid "Enable MCP"
+msgstr ""
+
+#: blocker/ui/main_window.py:382
 msgid "Enable the blocker-mcp server for AI suggestions"
 msgstr ""
 
-#: blocker/ui/main_window.py:383
+#: blocker/ui/main_window.py:384
 msgid ""
 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
 "Its suggestions show up as \"✦ AI suggestion\" in the Applications list. You review each\n"
 "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
 msgstr ""
 
-#: blocker/ui/main_window.py:393
-#: blocker/ui/main_window.py:652
+#: blocker/ui/main_window.py:394
+#: blocker/ui/main_window.py:684
 msgid "↻ Refresh State (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:394
+#: blocker/ui/main_window.py:395
 msgid "Refresh system state"
 msgstr ""
 
-#: blocker/ui/main_window.py:415
+#: blocker/ui/main_window.py:416
 msgid "0 privileged changes staged"
 msgstr ""
 
-#: blocker/ui/main_window.py:418
+#: blocker/ui/main_window.py:419
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:422
+#: blocker/ui/main_window.py:423
 msgid "Review && Apply…"
 msgstr ""
 
-#: blocker/ui/main_window.py:464
+#: blocker/ui/main_window.py:465
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:492
+#: blocker/ui/main_window.py:495
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:494
+#: blocker/ui/main_window.py:497
 msgid "MCP suggestions enabled, but optional 'mcp' package isn't installed (install python-mcp or blocker[mcp])"
 msgstr ""
 
-#: blocker/ui/main_window.py:499
+#: blocker/ui/main_window.py:502
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:515
+#: blocker/ui/main_window.py:511
+msgid "Turn Off the Network Monitor?"
+msgstr ""
+
+#: blocker/ui/main_window.py:512
+msgid "It stops counting traffic per app, now and after a restart. The daily totals so far are kept."
+msgstr ""
+
+#: blocker/ui/main_window.py:513
+msgid "Turn Off"
+msgstr ""
+
+#: blocker/ui/main_window.py:522
+msgid "Start the Network Monitor?"
+msgstr ""
+
+#: blocker/ui/main_window.py:523
+msgid ""
+"It counts how much each program sends and receives, never what or to whom.\n"
+"\n"
+"Kept on, it runs as a small system service, remembers daily totals for 90 days, and Blocker knows which apps use the network even when it is closed."
+msgstr ""
+
+#: blocker/ui/main_window.py:528
+msgid "Keep It On"
+msgstr ""
+
+#: blocker/ui/main_window.py:528
+msgid "Only While Blocker Is Open"
+msgstr ""
+
+#: blocker/ui/main_window.py:547
 msgid "● Live Monitor: Active"
 msgstr ""
 
-#: blocker/ui/main_window.py:516
-#: blocker/ui/radar_page.py:231
+#: blocker/ui/main_window.py:548
+#: blocker/ui/radar_page.py:229
 msgid "■ Stop eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:526
+#: blocker/ui/main_window.py:558
 #, python-brace-format
 msgid "● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s"
 msgstr ""
 
-#: blocker/ui/main_window.py:638
+#: blocker/ui/main_window.py:560
+msgid "Always on"
+msgstr ""
+
+#: blocker/ui/main_window.py:670
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:639
+#: blocker/ui/main_window.py:671
 msgid "Refreshing AppArmor, UFW, privileges, and history…"
 msgstr ""
 
-#: blocker/ui/main_window.py:674
+#: blocker/ui/main_window.py:706
 #, python-brace-format
 msgid "● AppArmor: {value} ({repo_n} repo)"
 msgstr ""
 
-#: blocker/ui/main_window.py:677
+#: blocker/ui/main_window.py:709
 #, python-brace-format
 msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
 msgstr ""
 
-#: blocker/ui/main_window.py:685
+#: blocker/ui/main_window.py:717
 #, python-brace-format
 msgid "● firewalld: {default_zone}"
 msgstr ""
 
-#: blocker/ui/main_window.py:688
+#: blocker/ui/main_window.py:720
 #, python-brace-format
 msgid "● UFW: {value} ({n_rules} rules)"
 msgstr ""
 
-#: blocker/ui/main_window.py:692
+#: blocker/ui/main_window.py:724
 #, python-brace-format
 msgid "● bwrap: {value}"
 msgstr ""
 
-#: blocker/ui/main_window.py:695
+#: blocker/ui/main_window.py:727
 #, python-brace-format
 msgid "{sb_dot} SB: {secure_boot_state} · {tpm_state}"
 msgstr ""
 
-#: blocker/ui/main_window.py:700
+#: blocker/ui/main_window.py:732
 #, python-brace-format
 msgid "Lockdown: {lockdown_state} · Boot: {boot_mode}"
 msgstr ""
 
-#: blocker/ui/main_window.py:709
+#: blocker/ui/main_window.py:741
 #, python-brace-format
 msgid "  History && Rollback ({prob_n}⚠)"
 msgstr ""
 
-#: blocker/ui/main_window.py:711
+#: blocker/ui/main_window.py:743
 msgid "  History && Rollback"
 msgstr ""
 
-#: blocker/ui/main_window.py:744
+#: blocker/ui/main_window.py:776
 #, python-brace-format
 msgid "{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · "
 msgstr ""
 
-#: blocker/ui/main_window.py:747
+#: blocker/ui/main_window.py:779
 #, python-brace-format
 msgid "{n_profiles} AppArmor profiles · "
 msgstr ""
 
-#: blocker/ui/main_window.py:749
+#: blocker/ui/main_window.py:781
 #, python-brace-format
 msgid "firewalld zone {default_zone} · "
 msgstr ""
 
-#: blocker/ui/main_window.py:751
+#: blocker/ui/main_window.py:783
 #, python-brace-format
 msgid "{n_rules} UFW rules · "
 msgstr ""
 
-#: blocker/ui/main_window.py:753
+#: blocker/ui/main_window.py:785
 #, python-brace-format
 msgid "{n_changes} DB history entries"
 msgstr ""
 
-#: blocker/ui/main_window.py:761
+#: blocker/ui/main_window.py:793
 #, python-brace-format
 msgid "⚡ {count} change to system files is staged. Review it and apply with your password."
 msgid_plural "⚡ {count} changes to system files are staged. Review them and apply with your password."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:770
+#: blocker/ui/main_window.py:802
 msgid "○ Policy: could not check"
 msgstr ""
 
-#: blocker/ui/main_window.py:771
+#: blocker/ui/main_window.py:803
 msgid "Working out the plan failed; see the log."
 msgstr ""
 
-#: blocker/ui/main_window.py:773
+#: blocker/ui/main_window.py:805
 msgid "● Policy: in sync"
 msgstr ""
 
-#: blocker/ui/main_window.py:774
+#: blocker/ui/main_window.py:806
 msgid "The system matches its policy files and Blocker's records."
 msgstr ""
 
-#: blocker/ui/main_window.py:777
+#: blocker/ui/main_window.py:809
 #, python-brace-format
 msgid "▲ Policy: {n} change · <a href=\"plan\">Review</a>"
 msgid_plural "▲ Policy: {n} changes · <a href=\"plan\">Review</a>"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:785
+#: blocker/ui/main_window.py:817
 #, python-brace-format
 msgid "Changes that bring the system in line with policy: {layers}"
 msgstr ""
@@ -3391,168 +3427,168 @@ msgid "ELF libs, URI handlers, UFW, history"
 msgstr ""
 
 #: blocker/ui/radar_page.py:64
-#: blocker/ui/radar_page.py:132
+#: blocker/ui/radar_page.py:130
 msgid "Unprotected Net Apps"
 msgstr ""
 
 #: blocker/ui/radar_page.py:64
-#: blocker/ui/radar_page.py:275
+#: blocker/ui/radar_page.py:273
 msgid "Network-capable with no sandbox or enforced AppArmor profile"
 msgstr ""
 
-#: blocker/ui/radar_page.py:67
+#: blocker/ui/radar_page.py:66
 msgid "Optional eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/radar_page.py:67
-#: blocker/ui/radar_page.py:239
+#: blocker/ui/radar_page.py:66
+#: blocker/ui/radar_page.py:237
 msgid "Off"
 msgstr ""
 
-#: blocker/ui/radar_page.py:67
-#: blocker/ui/radar_page.py:239
-msgid "Runs only while Blocker is open"
+#: blocker/ui/radar_page.py:66
+#: blocker/ui/radar_page.py:237
+msgid "Traffic per program"
 msgstr ""
 
-#: blocker/ui/radar_page.py:78
+#: blocker/ui/radar_page.py:76
 msgid "Search app, library (libcurl, libQt6Network), or port…"
 msgstr ""
 
-#: blocker/ui/radar_page.py:89
+#: blocker/ui/radar_page.py:87
 msgid "Attach ephemeral kernel socket tracepoints (sock_send_length / sock_recv_length) while Blocker is open; detaches automatically on stop or close."
 msgstr ""
 
-#: blocker/ui/radar_page.py:97
-#: blocker/ui/radar_page.py:218
+#: blocker/ui/radar_page.py:95
+#: blocker/ui/radar_page.py:216
 msgid "✦ Visual Flow Map"
 msgstr ""
 
-#: blocker/ui/radar_page.py:100
+#: blocker/ui/radar_page.py:98
 msgid "Toggle optional live topology & packet-flow visualizer for active external and LAN connections"
 msgstr ""
 
-#: blocker/ui/radar_page.py:106
+#: blocker/ui/radar_page.py:104
 msgid "Save a Bubblewrap profile with --unshare-net for the selected application"
 msgstr ""
 
-#: blocker/ui/radar_page.py:110
+#: blocker/ui/radar_page.py:108
 msgid "Open App →"
 msgstr ""
 
-#: blocker/ui/radar_page.py:111
+#: blocker/ui/radar_page.py:109
 msgid "Open the selected application in the Applications workbench"
 msgstr ""
 
-#: blocker/ui/radar_page.py:129
+#: blocker/ui/radar_page.py:127
 msgid "Uses Network"
 msgstr ""
 
-#: blocker/ui/radar_page.py:130
+#: blocker/ui/radar_page.py:128
 msgid "Live Activity"
 msgstr ""
 
-#: blocker/ui/radar_page.py:131
+#: blocker/ui/radar_page.py:129
 msgid "Listening Ports"
 msgstr ""
 
-#: blocker/ui/radar_page.py:134
+#: blocker/ui/radar_page.py:132
 msgid "All Installed"
 msgstr ""
 
-#: blocker/ui/radar_page.py:150
+#: blocker/ui/radar_page.py:148
 msgid "Privilege"
 msgstr ""
 
-#: blocker/ui/radar_page.py:151
+#: blocker/ui/radar_page.py:149
 msgid "Network Indicator"
 msgstr ""
 
-#: blocker/ui/radar_page.py:152
+#: blocker/ui/radar_page.py:150
 msgid "Ports / Live eBPF"
 msgstr ""
 
-#: blocker/ui/radar_page.py:153
+#: blocker/ui/radar_page.py:151
 msgid "Why Flagged (eBPF / Sockets / ELF / Metadata / Policy)"
 msgstr ""
 
-#: blocker/ui/radar_page.py:154
+#: blocker/ui/radar_page.py:152
 msgid "Confinement"
 msgstr ""
 
-#: blocker/ui/radar_page.py:179
+#: blocker/ui/radar_page.py:177
 msgid "Live Connections & Endpoints"
 msgstr ""
 
-#: blocker/ui/radar_page.py:180
+#: blocker/ui/radar_page.py:178
 msgid "Select an application above to inspect active /proc/net sockets, remote endpoints, and PIDs"
 msgstr ""
 
-#: blocker/ui/radar_page.py:182
-#: blocker/ui/radar_page.py:452
+#: blocker/ui/radar_page.py:180
+#: blocker/ui/radar_page.py:450
 msgid "No application selected."
 msgstr ""
 
-#: blocker/ui/radar_page.py:189
+#: blocker/ui/radar_page.py:187
 msgid "Proto"
 msgstr ""
 
-#: blocker/ui/radar_page.py:189
+#: blocker/ui/radar_page.py:187
 msgid "State"
 msgstr ""
 
-#: blocker/ui/radar_page.py:189
+#: blocker/ui/radar_page.py:187
 msgid "Remote Endpoint"
 msgstr ""
 
-#: blocker/ui/radar_page.py:189
+#: blocker/ui/radar_page.py:187
 msgid "Service"
 msgstr ""
 
-#: blocker/ui/radar_page.py:189
+#: blocker/ui/radar_page.py:187
 msgid "PID"
 msgstr ""
 
-#: blocker/ui/radar_page.py:218
+#: blocker/ui/radar_page.py:216
 msgid "☰ Table View"
 msgstr ""
 
-#: blocker/ui/radar_page.py:234
+#: blocker/ui/radar_page.py:232
 msgid "On; stops when Blocker closes"
 msgstr ""
 
-#: blocker/ui/radar_page.py:261
+#: blocker/ui/radar_page.py:259
 #, python-brace-format
 msgid "{n} open socket across apps"
 msgid_plural "{n} open sockets across apps"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/radar_page.py:270
+#: blocker/ui/radar_page.py:268
 msgid "From sockets, linked libraries, desktop files, UFW and eBPF"
 msgstr ""
 
-#: blocker/ui/radar_page.py:463
+#: blocker/ui/radar_page.py:461
 #, python-brace-format
 msgid "<b>{name}</b> &nbsp;·&nbsp; <code>{value}</code> &nbsp;·&nbsp; <b>PIDs:</b> {pids_str}{ebpf_str}"
 msgstr ""
 
-#: blocker/ui/radar_page.py:471
+#: blocker/ui/radar_page.py:469
 msgid "No open sockets right now. Press F5, or start the eBPF monitor to catch short bursts."
 msgstr ""
 
-#: blocker/ui/radar_page.py:510
+#: blocker/ui/radar_page.py:508
 msgid "Select Application"
 msgstr ""
 
-#: blocker/ui/radar_page.py:510
+#: blocker/ui/radar_page.py:508
 msgid "Select an application first."
 msgstr ""
 
-#: blocker/ui/radar_page.py:517
+#: blocker/ui/radar_page.py:515
 msgid "Network Cut Configured"
 msgstr ""
 
-#: blocker/ui/radar_page.py:518
+#: blocker/ui/radar_page.py:516
 #, python-brace-format
 msgid ""
 "Saved Bubblewrap offline profile (--unshare-net) for {name}.\n"

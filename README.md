@@ -132,8 +132,9 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 ### Network and firewall
 - Finds apps that use the network from live sockets in `/proc/net`, sockets seen before, linked
   network libraries, desktop file categories, AppArmor rules and UFW presets. No root daemon.
-- The optional eBPF monitor counts traffic per program only while Blocker is open, and detaches
-  when you stop it or close Blocker.
+- The optional eBPF monitor counts traffic per program, never what is sent or to whom. Keep it on as a
+  small system service with daily totals for 90 days (`blockerctl monitor on`, `blockerctl traffic`),
+  or run it only while Blocker is open. Each user sees their own programs and the system's.
 - Shows each app's live connections, and cuts an app's network in one click.
 - Manages UFW rules and presets, or firewalld zones, services and ports, through the same review.
 - Lists the ports each app listens on, what each port is usually for (and when that doesn't fit

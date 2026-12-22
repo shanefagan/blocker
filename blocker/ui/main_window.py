@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker import APP_NAME, __version__
-from blocker.backends import log_digest
+from blocker.backends import log_digest, netmon_client
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
     is_apparmor_service_active,
@@ -371,7 +372,7 @@ class MainWindow(QMainWindow):
 
         self.rail_ebpf_btn = QPushButton(tr("▶ Start eBPF Monitor"))
         self.rail_ebpf_btn.setAccessibleName(tr("Start or stop the live eBPF network monitor"))
-        self.rail_ebpf_btn.setToolTip(tr("Optional live per-process network monitor (runs only while Blocker is open)"))
+        self.rail_ebpf_btn.setToolTip(tr("Counts traffic per program, always or only while Blocker is open"))
         self.rail_ebpf_btn.clicked.connect(self.toggle_ebpf_monitor)
         rl.addWidget(self.rail_ebpf_btn)
 
@@ -470,11 +471,13 @@ class MainWindow(QMainWindow):
         self._init_timer.setSingleShot(True)
         self._init_timer.timeout.connect(self.reload_system_state)
         self._init_timer.start(0)
+        QTimer.singleShot(0, self.ebpf.connect_service)
 
     def _shutdown_workers(self) -> None:
         self._closing = True
         self._init_timer.stop()
         self.ebpf.stop()
+        self.ebpf.wait()
         if self._refresh_worker is not None and self._refresh_worker.isRunning():
             self._refresh_worker.wait(5000)
         if self._net_worker is not None and self._net_worker.isRunning():
@@ -503,10 +506,39 @@ class MainWindow(QMainWindow):
         self.app_page._apply_filter()
 
     def toggle_ebpf_monitor(self) -> None:
-        if self.ebpf.is_running:
+        if self.ebpf.always_on:
+            if self._ask_monitor(
+                tr("Turn Off the Network Monitor?"),
+                tr("It stops counting traffic per app, now and after a restart. The daily totals so far are kept."),
+                [tr("Turn Off")],
+            ):
+                self.ebpf.set_always_on(False)
+        elif self.ebpf.is_running:
             self.ebpf.stop()
-        else:
+        elif not netmon_client.installed():
             self.ebpf.start()
+        else:
+            choice = self._ask_monitor(
+                tr("Start the Network Monitor?"),
+                tr(
+                    "It counts how much each program sends and receives, never what or to whom.\n\n"
+                    "Kept on, it runs as a small system service, remembers daily totals for 90 days, and "
+                    "Blocker knows which apps use the network even when it is closed."
+                ),
+                [tr("Keep It On"), tr("Only While Blocker Is Open")],
+            )
+            if choice == 1:
+                self.ebpf.set_always_on(True)
+            elif choice == 2:
+                self.ebpf.start()
+
+    def _ask_monitor(self, title: str, text: str, choices: list[str]) -> int:
+        """1 for the first choice, 2 for the second, 0 for Cancel."""
+        box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=self)
+        buttons = [box.addButton(c, QMessageBox.ButtonRole.AcceptRole) for c in choices]
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return next((i for i, b in enumerate(buttons, 1) if box.clickedButton() is b), 0)
 
     def _on_ebpf_state_changed(self, running: bool, msg: str) -> None:
         tx_r, rx_r = self.ebpf.total_rates
@@ -525,7 +557,7 @@ class MainWindow(QMainWindow):
         self.rail_ebpf_lbl.setText(
             tr("● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s").format(tx_r=format_bytes(tx_r), rx_r=format_bytes(rx_r))
         )
-        self.radar_page.set_ebpf_state(True, "Active", tx_r, rx_r)
+        self.radar_page.set_ebpf_state(True, tr("Always on") if self.ebpf.always_on else tr("Active"), tx_r, rx_r)
 
         if not self._cached_apps or self._closing:
             return

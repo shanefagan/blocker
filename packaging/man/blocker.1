@@ -1,4 +1,4 @@
-.TH BLOCKER 1 "2026-12" "blocker 0.29.0"
+.TH BLOCKER 1 "2026-12" "blocker 0.30.0"
 .SH NAME
 blocker \- per-app permissions for native Linux apps
 .SH SYNOPSIS
@@ -23,7 +23,7 @@ Both are rendered from one description per app: the policy files listed under
 AppArmor features appear only when AppArmor is enabled in the running kernel.
 .PP
 Blocker also finds apps that use the network (live sockets, linked libraries, desktop
-metadata and an optional eBPF monitor that runs only while Blocker is open), finds
+metadata and an optional eBPF monitor), finds
 unused apps and removable packages, manages
 .BR ufw (8)
 or

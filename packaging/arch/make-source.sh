@@ -15,5 +15,5 @@ tar -C "$root" -czf "$out" \
     --transform "s,^,blocker-$ver/," \
     pyproject.toml README.md LICENSE blocker tests docs/policy.md docs/service.md \
     packaging/blocker.desktop packaging/com.performativenonsense.blocker.policy \
-    packaging/apparmor packaging/man packaging/systemd packaging/dbus packaging/blockerd
+    packaging/apparmor packaging/man packaging/systemd packaging/dbus packaging/blockerd packaging/blocker-netmon
 echo "$out"

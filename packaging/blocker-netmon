@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+"""Blocker's always-on network monitor, run by blocker-netmon.service."""
+
+from blocker.helper.netmon import main
+
+raise SystemExit(main())

@@ -1,14 +1,16 @@
-"""Client controller for Blocker's optional ephemeral eBPF live network monitor."""
+"""Client for Blocker's eBPF network monitor: the always-on service, or one that ends with the app."""
 
 from __future__ import annotations
 
 import json
 import shutil
+import socket
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QObject, QProcess, QSocketNotifier, QThread, QTimer, Signal
 
+from blocker.backends import netmon_client
 from blocker.backends.net_intel import record_ebpf_observed_exes
 from blocker.models import EbpfExeTraffic
 
@@ -16,8 +18,23 @@ SYSTEM_MONITOR_BIN = Path("/usr/lib/blocker/blocker-ebpf-monitor")
 LOCAL_MONITOR_SCRIPT = Path(__file__).resolve().parents[1] / "helper" / "ebpf_monitor.py"
 
 
+class _SwitchWorker(QThread):
+    """Turns the service on or off without blocking the window while Polkit asks for a password."""
+
+    def __init__(self, enabled: bool, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.enabled = enabled
+        self.message = ""
+        self.ok = False
+
+    def run(self) -> None:
+        res = netmon_client.set_always_on(self.enabled)
+        self.ok, self.message = res.ok, res.message
+
+
 class EbpfMonitorClient(QObject):
-    """Manages the Polkit-launched ephemeral eBPF monitor tied strictly to the GUI session."""
+    """Live traffic from the always-on service when it runs, else from a monitor that pkexec starts
+    and that ends with the app."""
 
     stateChanged = Signal(bool, str)  # (running, status_message)
     trafficUpdated = Signal()  # emitted each 1s eBPF tick
@@ -25,14 +42,90 @@ class EbpfMonitorClient(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._proc: QProcess | None = None
+        self._sock: socket.socket | None = None
+        self._notifier: QSocketNotifier | None = None
+        self._switch: _SwitchWorker | None = None
         self._running = False
-        self._buffer = ""
+        self._buffer = b""
         self._by_exe: dict[str, EbpfExeTraffic] = {}
         self._newly_seen_exes: set[str] = set()
 
     @property
     def is_running(self) -> bool:
         return self._running
+
+    @property
+    def always_on(self) -> bool:
+        """Connected to the service, which goes on counting when the app closes."""
+        return self._sock is not None
+
+    def connect_service(self) -> bool:
+        """Listen to the always-on monitor if it runs. Needs no password."""
+        if self._sock is not None or self._proc is not None or not netmon_client.running():
+            return self._sock is not None
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(0.5)
+            sock.connect(str(netmon_client.SOCKET_PATH))
+            sock.setblocking(False)
+        except OSError:
+            sock.close()
+            return False
+        self._buffer = b""
+        self._sock = sock
+        self._notifier = QSocketNotifier(sock.fileno(), QSocketNotifier.Type.Read, self)
+        self._notifier.activated.connect(self._on_socket)
+        return True
+
+    def _disconnect_service(self) -> None:
+        if self._notifier is not None:
+            self._notifier.setEnabled(False)
+            self._notifier.deleteLater()
+            self._notifier = None
+        if self._sock is not None:
+            self._sock.close()
+            self._sock = None
+        self._running = False
+
+    def _on_socket(self) -> None:
+        if self._sock is None:
+            return
+        try:
+            data = self._sock.recv(1 << 20)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if data:
+            self._read(data)
+        else:  # the service stopped
+            self._disconnect_service()
+            self.stateChanged.emit(False, "Off")
+
+    def set_always_on(self, enabled: bool) -> None:
+        """Turn the service on or off (asks for a password), then follow it."""
+        if self._switch is not None:
+            return
+        if enabled:
+            self.stop()
+        self._switch = _SwitchWorker(enabled, self)
+        self._switch.finished.connect(self._on_switched)
+        self.stateChanged.emit(self._running, "Authenticating via Polkit…")
+        self._switch.start()
+
+    def _on_switched(self) -> None:
+        worker, self._switch = self._switch, None
+        if worker is None:
+            return
+        if worker.ok and worker.enabled:
+            QTimer.singleShot(1500, self.connect_service)  # its socket opens once the programs are loaded
+        elif not worker.ok:
+            self.stateChanged.emit(self._running, worker.message)
+        worker.deleteLater()
+
+    def wait(self) -> None:
+        if self._switch is not None:
+            self._switch.wait(5000)
 
     @property
     def traffic_by_exe(self) -> dict[str, EbpfExeTraffic]:
@@ -65,7 +158,10 @@ class EbpfMonitorClient(QObject):
         self.stateChanged.emit(False, "Authenticating via Polkit…")
 
     def stop(self) -> None:
-        """Close stdin pipe so the eBPF helper immediately detaches tracepoints and exits."""
+        """End the app's own monitor (its hooks detach at once), or stop listening to the service."""
+        if self._sock is not None:
+            self._disconnect_service()
+            return
         if self._proc is None:
             return
         proc = self._proc
@@ -81,10 +177,12 @@ class EbpfMonitorClient(QObject):
     def _on_stdout(self) -> None:
         if self._proc is None:
             return
-        chunk = bytes(self._proc.readAllStandardOutput()).decode("utf-8", errors="replace")
-        self._buffer += chunk
-        while "\n" in self._buffer:
-            line, self._buffer = self._buffer.split("\n", 1)
+        self._read(bytes(self._proc.readAllStandardOutput()))
+
+    def _read(self, data: bytes) -> None:
+        self._buffer += data
+        while b"\n" in self._buffer:
+            line, self._buffer = self._buffer.split(b"\n", 1)
             line = line.strip()
             if not line:
                 continue
@@ -96,7 +194,8 @@ class EbpfMonitorClient(QObject):
             mtype = msg.get("type")
             if mtype == "ready":
                 self._running = True
-                self.stateChanged.emit(True, "Active (raw_tp/sock_send_length + sock_recv_length)")
+                how = "Always on" if self.always_on else "Active (runs only while Blocker is open)"
+                self.stateChanged.emit(True, how)
             elif mtype == "error":
                 self._running = False
                 self.stateChanged.emit(False, f"eBPF error: {msg.get('message', 'unknown')}")

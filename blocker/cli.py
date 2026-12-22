@@ -58,6 +58,8 @@ CLI_COMMANDS = frozenset(
         "recommend",
         "copy-settings",
         "coverage",
+        "monitor",
+        "traffic",
         "probe",
         "lint-bwrap",
         "lint",
@@ -186,6 +188,13 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
 
     sp_seed = _cmd("copy-settings", "copy an app's current settings into its separate sandbox home")
     sp_seed.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
+
+    sp_mon = _cmd("monitor", "keep the network monitor on, turn it off, or say how it is")
+    sp_mon.add_argument("switch", nargs="?", choices=("on", "off", "status"), default="status")
+
+    sp_tra = _cmd("traffic", "traffic per program, from the always-on network monitor")
+    sp_tra.add_argument("--days", type=int, default=7, metavar="N", help="how many days, today included (default 7)")
+    sp_tra.add_argument("--json", action="store_true", help="print every day as JSON")
 
     sp_cov = _cmd("coverage", "list sandboxed apps running outside their sandbox (exit 3 if any)")
     sp_cov.add_argument("--json", action="store_true", help="print output as JSON")
@@ -504,6 +513,51 @@ def _recommend(app_id: str, *, use: bool) -> int:
             print(f"{app.name} now builds on {rec.preset}. Try it with: blocker-bwrap-exec --app-id {app.app_id}")
         else:
             print(f"{app.app_id}: {rec.description}{' (in use)' if rec.in_use else ''}")
+    return 0
+
+
+def _monitor(switch: str) -> int:
+    from blocker.backends import netmon_client
+
+    if switch == "status":
+        on = netmon_client.running()
+        print(
+            "The network monitor is on." if on else "The network monitor is off. Turn it on with: blockerctl monitor on"
+        )
+        return 0
+    if not netmon_client.installed():
+        sys.stderr.write("The monitor's service isn't installed here\n")
+        return 1
+    res = netmon_client.set_always_on(switch == "on")
+    if not res.ok:
+        sys.stderr.write(f"{res.message}\n")
+        return 1
+    print("The network monitor is on, now and after every boot." if switch == "on" else "The network monitor is off.")
+    return 0
+
+
+def _traffic(days: int, *, as_json: bool) -> int:
+    from blocker.backends import netmon_client
+    from blocker.models import format_bytes
+
+    found = netmon_client.daily_totals()
+    if found is None:
+        sys.stderr.write("The network monitor is off. Turn it on with: blockerctl monitor on\n")
+        return 1
+    since = time.strftime("%Y-%m-%d", time.localtime(time.time() - (days - 1) * 86400))
+    found = {day: exes for day, exes in sorted(found.items()) if day >= since}
+    if as_json:
+        print(json.dumps(found, indent=2))
+        return 0
+    totals: dict[str, list[int]] = {}
+    for exes in found.values():
+        for exe, (tx, rx) in exes.items():
+            row = totals.setdefault(exe, [0, 0])
+            row[0] += tx
+            row[1] += rx
+    print(f"{'Sent':>12} {'Received':>12}  Program ({len(found)} of the last {days} days counted)")
+    for exe, (tx, rx) in sorted(totals.items(), key=lambda kv: -sum(kv[1])):
+        print(f"{format_bytes(tx):>12} {format_bytes(rx):>12}  {exe}")
     return 0
 
 
@@ -971,6 +1025,10 @@ def run(ns: argparse.Namespace) -> int:
         return _coverage(as_json=ns.json)
     if action == "permissions":
         return _permissions(ns.app_id, as_json=ns.json)
+    if action == "monitor":
+        return _monitor(ns.switch)
+    if action == "traffic":
+        return _traffic(max(1, ns.days), as_json=ns.json)
     if action == "copy-settings":
         return _copy_settings(ns.app_id)
     if action == "recommend":

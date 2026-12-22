@@ -93,6 +93,7 @@ ALLOWED_UFW_VERBS = {
 ALLOWED_SERVICES = {"ufw", "apparmor"}
 ALLOWED_SERVICE_VERBS = {"start", "stop", "restart", "reload", "enable", "disable"}
 ALLOWED_PACMAN_PACKAGES = {"apparmor.d", "apparmor.d-git"}
+NETMON_UNIT = "blocker-netmon.service"  # network_monitor: on at every boot, or off
 UNFINISHED = ("partial", "pending")  # transaction states a rollback may still have to finish
 NOT_LOADED_MARKERS = ("does not exist", "doesn't exist", "not found", "No such file")
 
@@ -147,6 +148,9 @@ def validate_action(act: dict) -> None:
         _audit_group(act)
     elif kind == "audit_retention":
         _audit_retention(act)
+    elif kind == "network_monitor":
+        if not isinstance(act.get("enabled"), bool):
+            raise ValueError("network_monitor needs enabled: true or false")
     elif kind == "service_cmd":
         argv = _clean_argv(act.get("argv", []))
         if len(argv) != 3 or argv[0] != "systemctl":
@@ -448,6 +452,8 @@ class Transaction:
                 self.snapshot_file(AUDIT_TMPFILES)
         elif kind == "service_cmd":
             self.snapshot_service(act["argv"][2])
+        elif kind == "network_monitor":
+            self.snapshot_service(NETMON_UNIT)
         elif kind == "pacman_install":
             self.manifest["irreversible"].append(act.get("description", "package install"))
 
@@ -668,6 +674,10 @@ def _act_service_cmd(act: dict) -> tuple[bool, str]:
     return _run_checked([_tool("systemctl"), verb, svc])
 
 
+def _act_network_monitor(act: dict) -> tuple[bool, str]:
+    return _run_checked([_tool("systemctl"), "enable" if act["enabled"] else "disable", "--now", NETMON_UNIT])
+
+
 def _act_pacman_install(act: dict) -> tuple[bool, str]:
     pkgs = [x for x in act["argv"][1:] if not x.startswith("-")]
     return _run_checked([_tool("pacman"), "-S", "--noconfirm", "--needed", *pkgs], timeout=300)
@@ -707,6 +717,7 @@ _HANDLERS = {
     "audit_log_group": _act_audit_log_group,
     "audit_retention": _act_audit_retention,
     "service_cmd": _act_service_cmd,
+    "network_monitor": _act_network_monitor,
     "pacman_install": _act_pacman_install,
 }
 

@@ -89,7 +89,12 @@ def _no_host_audit_log(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_real_service(monkeypatch):
     """An installed Blocker must not get calls (or show password prompts) from the tests."""
+    from blocker.backends import netmon_client
+
     monkeypatch.setenv("BLOCKER_NO_SERVICE", "1")
+    monkeypatch.setattr(netmon_client, "SOCKET_PATH", Path("/nonexistent/socket"))
+    monkeypatch.setattr(netmon_client, "UNIT_FILES", ())
+    monkeypatch.setattr(netmon_client, "_cache", (-1000.0, {}))
 
 
 @pytest.fixture

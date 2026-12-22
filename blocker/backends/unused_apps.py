@@ -769,6 +769,12 @@ def _scan_blocker_ledgers(apps: list[DesktopApp]) -> dict[str, tuple[float, floa
                 rec = net_hist.get(k) if k else None
                 if isinstance(rec, dict) and isinstance(rec.get("last_seen"), (int, float)):
                     _merge_obs(obs, app.app_id, float(rec["last_seen"]), float(rec["last_seen"]), "network")
+
+    from blocker.backends.netmon_client import recent_traffic
+
+    for app in apps if (counted := recent_traffic()) else []:
+        if app.binary_path and (rec := counted.get(app.binary_path)):
+            _merge_obs(obs, app.app_id, rec["last_seen"], rec["last_seen"], "network")
     return obs
 
 

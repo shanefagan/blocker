@@ -613,9 +613,16 @@ def _observed_before(
     app: DesktopApp, history: dict[str, dict], wrappers: list[str], quiet_now: bool, signals: list[str]
 ) -> bool:
     """3. Socket or eBPF activity recorded on this machine before."""
+    from blocker.backends.netmon_client import recent_traffic
+
+    counted = recent_traffic()
+    exes = match_exe_keys(app.binary_path, app.binary_name, counted, wrapper_targets=wrappers)
+    if exes:
+        tx, rx = (sum(counted[k][way] for k in exes) for way in ("tx", "rx"))
+        signals.append(f"Last 30 days: ↑ {format_bytes(tx)} · ↓ {format_bytes(rx)}")
     keys = match_exe_keys(app.binary_path, app.binary_name, history, wrapper_targets=wrappers)
     if not keys:
-        return False
+        return bool(exes)
     entry = history[keys[0]]
     if quiet_now:
         ports = entry.get("ports", []) if isinstance(entry, dict) else []

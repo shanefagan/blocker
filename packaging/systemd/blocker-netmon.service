@@ -1,0 +1,39 @@
+[Unit]
+Description=Blocker network monitor (traffic per app)
+Documentation=man:blockerctl(1)
+
+# Off until you turn it on, in the app or with: blockerctl monitor on
+[Service]
+ExecStart=/usr/lib/blocker/blocker-netmon
+Restart=on-failure
+RestartSec=30
+RuntimeDirectory=blocker-netmon
+StateDirectory=blocker-netmon
+StateDirectoryMode=0700
+
+# It loads two small eBPF programs and reads which program a process is. Nothing else.
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_PTRACE
+NoNewPrivileges=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+LockPersonality=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service bpf perf_event_open
+Nice=10
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

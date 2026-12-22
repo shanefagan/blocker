@@ -98,6 +98,7 @@ def test_other_kinds(aa):
         (cmd("ufw_cmd", "ufw", "--force", "delete", "2"), "firewall"),
         (cmd("ufw_cmd", "ufw", "disable"), "firewall"),
         (cmd("service_cmd", "systemctl", "stop", "ufw"), "services"),
+        ({"kind": "network_monitor", "enabled": True}, "monitor"),
         ({"kind": "set_force_complain_symlink", "target_path": prof, "enabled": False}, "tighten"),
         ({"kind": "set_force_complain_symlink", "target_path": prof, "enabled": True}, "profile-modes"),
         ({"kind": "set_disable_symlink", "target_path": prof, "enabled": True}, "profile-modes"),

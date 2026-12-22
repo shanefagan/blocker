@@ -15,6 +15,7 @@ import ctypes.util
 import json
 import os
 import platform
+import re
 import signal
 import struct
 import sys
@@ -25,9 +26,13 @@ from pathlib import Path
 # Linux uapi/linux/bpf.h constants
 BPF_MAP_CREATE = 0
 BPF_MAP_LOOKUP_ELEM = 1
+BPF_MAP_DELETE_ELEM = 3
 BPF_MAP_GET_NEXT_KEY = 4
 BPF_PROG_LOAD = 5
 BPF_RAW_TRACEPOINT_OPEN = 17
+
+# union bpf_attr for map elements: u32 map_fd, 4 bytes of padding, u64 key, u64 value or next_key
+MAP_ELEM_ATTR = "<I4xQQ"
 
 BPF_MAP_TYPE_LRU_HASH = 9
 BPF_PROG_TYPE_RAW_TRACEPOINT = 17
@@ -309,6 +314,14 @@ class _BpfSyscall:
         struct.pack_into("<QI", attr, 0, ctypes.addressof(name_buf), prog_fd)
         return self.bpf(BPF_RAW_TRACEPOINT_OPEN, attr)
 
+    def delete_pid(self, map_fd: int, pid: int) -> None:
+        """Forget a process that ended, so the next one with its ID starts from zero."""
+        key = ctypes.create_string_buffer(struct.pack("<I", pid), 4)
+        attr = ctypes.create_string_buffer(64)
+        struct.pack_into(MAP_ELEM_ATTR, attr, 0, map_fd, ctypes.addressof(key), 0)
+        with contextlib.suppress(OSError):  # it may have been evicted meanwhile
+            self.bpf(BPF_MAP_DELETE_ELEM, attr)
+
     def iter_pid_counters(self, map_fd: int, value_size: int = VALUE_SIZE_BASIC) -> dict[int, tuple]:
         """{tgid: (tx_b, rx_b, tx_p, rx_p, comm, cgroup_id)} (comm/cgroup empty without identity)."""
         out: dict[int, tuple] = {}
@@ -321,7 +334,7 @@ class _BpfSyscall:
         while True:
             ctypes.memset(attr, 0, len(attr))
             key_ptr = 0 if first else ctypes.addressof(cur_key)
-            struct.pack_into("<IQQ", attr, 0, map_fd, key_ptr, ctypes.addressof(next_key))
+            struct.pack_into(MAP_ELEM_ATTR, attr, 0, map_fd, key_ptr, ctypes.addressof(next_key))
             rc = self.libc.syscall(
                 ctypes.c_long(self._nr),
                 ctypes.c_int(BPF_MAP_GET_NEXT_KEY),
@@ -334,7 +347,7 @@ class _BpfSyscall:
             ctypes.memmove(cur_key, next_key, 4)
 
             ctypes.memset(attr, 0, len(attr))
-            struct.pack_into("<IQQ", attr, 0, map_fd, ctypes.addressof(cur_key), ctypes.addressof(val_buf))
+            struct.pack_into(MAP_ELEM_ATTR, attr, 0, map_fd, ctypes.addressof(cur_key), ctypes.addressof(val_buf))
             lrc = self.libc.syscall(
                 ctypes.c_long(self._nr),
                 ctypes.c_int(BPF_MAP_LOOKUP_ELEM),
@@ -359,12 +372,18 @@ class _CgroupUnits:
 
     def __init__(self) -> None:
         self._units: dict[int, str] = {}
+        self._uids: dict[int, int] = {}
         self._last_scan = 0.0
 
     def unit_for(self, cgid: int) -> str:
         if cgid not in self._units and time.monotonic() - self._last_scan > 5.0:
             self._rescan()
         return self._units.get(cgid, "")
+
+    def uid_for(self, cgid: int) -> int:
+        """The user whose slice the cgroup is in; 0 for system services."""
+        self.unit_for(cgid)
+        return self._uids.get(cgid, 0)
 
     def _rescan(self) -> None:
         self._last_scan = time.monotonic()
@@ -374,7 +393,45 @@ class _CgroupUnits:
                 for d in dirnames:
                     if d.endswith((".scope", ".service")):
                         with contextlib.suppress(OSError):
-                            self._units[(Path(dirpath) / d).stat().st_ino] = d
+                            ino = (Path(dirpath) / d).stat().st_ino
+                            self._units[ino] = d
+                            if m := re.search(r"/user-(\d+)\.slice", f"{dirpath}/"):
+                                self._uids[ino] = int(m[1])
+
+
+def attach(open_fds: list[int], *, end_with_parent: bool = False) -> tuple[_BpfSyscall, int, int]:
+    """Load and attach both programs: (syscalls, map, value size). Closing `open_fds` detaches them."""
+    sys_bpf = _BpfSyscall()
+    if end_with_parent:
+        sys_bpf.set_pdeathsig()
+    fam_off = resolve_skc_family_offset()
+
+    def _load(with_identity: bool) -> tuple[int, list[int]]:
+        vsize = VALUE_SIZE_IDENTITY if with_identity else VALUE_SIZE_BASIC
+        fds: list[int] = []
+        try:
+            m_fd = sys_bpf.create_lru_map(max_entries=2048, value_size=vsize)
+            fds.append(m_fd)
+            for is_tx in (True, False):
+                insns, cnt = build_sock_tracepoint_prog(m_fd, is_tx, fam_off, with_identity=with_identity)
+                fds.append(sys_bpf.load_raw_tp_prog(insns, cnt))
+        except (OSError, RuntimeError):
+            for fd in fds:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+            raise
+        return vsize, fds
+
+    try:
+        value_size, prog_fds = _load(with_identity=True)
+    except RuntimeError:
+        # Older kernels or stricter verifiers: fall back to counters only
+        value_size, prog_fds = _load(with_identity=False)
+    map_fd, tx_prog_fd, rx_prog_fd = prog_fds
+    open_fds.extend(prog_fds)
+    open_fds.append(sys_bpf.attach_raw_tracepoint("sock_send_length", tx_prog_fd))
+    open_fds.append(sys_bpf.attach_raw_tracepoint("sock_recv_length", rx_prog_fd))
+    return sys_bpf, map_fd, value_size
 
 
 def _emit_json(payload: dict) -> None:
@@ -409,39 +466,9 @@ def main(argv: list[str] | None = None) -> int:
 
     open_fds: list[int] = []
     try:
-        sys_bpf = _BpfSyscall()
-        sys_bpf.set_pdeathsig()
+        sys_bpf, map_fd, value_size = attach(open_fds, end_with_parent=True)
 
-        fam_off = resolve_skc_family_offset()
-
-        def _load(with_identity: bool) -> tuple[int, list[int]]:
-            vsize = VALUE_SIZE_IDENTITY if with_identity else VALUE_SIZE_BASIC
-            fds: list[int] = []
-            try:
-                m_fd = sys_bpf.create_lru_map(max_entries=2048, value_size=vsize)
-                fds.append(m_fd)
-                for is_tx in (True, False):
-                    insns, cnt = build_sock_tracepoint_prog(m_fd, is_tx, fam_off, with_identity=with_identity)
-                    fds.append(sys_bpf.load_raw_tp_prog(insns, cnt))
-            except (OSError, RuntimeError):
-                for fd in fds:
-                    with contextlib.suppress(OSError):
-                        os.close(fd)
-                raise
-            return vsize, fds
-
-        try:
-            value_size, prog_fds = _load(with_identity=True)
-        except RuntimeError:
-            # Older kernels or stricter verifiers: fall back to counters only
-            value_size, prog_fds = _load(with_identity=False)
-        map_fd, tx_prog_fd, rx_prog_fd = prog_fds
-        open_fds.extend(prog_fds)
-
-        open_fds.append(sys_bpf.attach_raw_tracepoint("sock_send_length", tx_prog_fd))
-        open_fds.append(sys_bpf.attach_raw_tracepoint("sock_recv_length", rx_prog_fd))
-
-        _emit_json({"type": "ready", "skc_family_offset": fam_off, "identity": value_size == VALUE_SIZE_IDENTITY})
+        _emit_json({"type": "ready", "identity": value_size == VALUE_SIZE_IDENTITY})
 
         exe_cache: dict[int, str] = {}
         cgroups = _CgroupUnits()

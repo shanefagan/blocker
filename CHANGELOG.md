@@ -4,6 +4,16 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] - 2026-12-22
+
+### Added
+- **The network monitor can stay on.** A small system service counts traffic per program from boot and keeps daily totals for 90 days. It is off until you choose **Keep It On**, or run `blockerctl monitor on`. Each user sees only their own programs and the system's.
+- `blockerctl traffic` prints what each program sent and received, and the app shows it for the last 30 days.
+- Network use counts as use on the Unused Apps page, also from when Blocker wasn't open.
+
+### Fixed
+- **The eBPF monitor showed no traffic.** It read the kernel's counters from the wrong addresses.
+
 ## [0.29.0] - 2026-12-22
 
 Root changes go through a system service of Blocker's own.

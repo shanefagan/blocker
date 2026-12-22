@@ -49,7 +49,7 @@ class NetworkRadarPage(QWidget):
         self._sort_col = 2
         self._sort_desc = True
         self._ebpf_running = False
-        self._ebpf_status = "Off (runs only while open)"
+        self._ebpf_status = "Off"
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 12)
@@ -63,9 +63,7 @@ class NetworkRadarPage(QWidget):
         self.tile_unconfined = MetricTile(
             tr("Unprotected Net Apps"), "0", tr("Network-capable with no sandbox or enforced AppArmor profile"), "amber"
         )
-        self.tile_ebpf = MetricTile(
-            tr("Optional eBPF Monitor"), tr("Off"), tr("Runs only while Blocker is open"), "gray"
-        )
+        self.tile_ebpf = MetricTile(tr("Optional eBPF Monitor"), tr("Off"), tr("Traffic per program"), "gray")
 
         for tile in (self.tile_live, self.tile_known, self.tile_unconfined, self.tile_ebpf):
             metrics_row.addWidget(tile, stretch=1)
@@ -236,7 +234,7 @@ class NetworkRadarPage(QWidget):
             )
         else:
             self.ebpf_btn.setText(tr("▶ Start eBPF Monitor"))
-            self.tile_ebpf.set_metric(tr("Off"), status_msg or tr("Runs only while Blocker is open"), "gray")
+            self.tile_ebpf.set_metric(tr("Off"), status_msg or tr("Traffic per program"), "gray")
 
     def set_data(
         self,

@@ -164,6 +164,9 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   owner /mnt/{,**} rwk,
   owner /tmp/{,**} rwk,
   owner @{run}/user/@{uid}/{,**} rwk,
+  # The always-on network monitor, which shows each user only their own traffic
+  @{run}/blocker-netmon/ r,
+  @{run}/blocker-netmon/socket rw,
 
   # Read-only CLI helpers run inside Blocker's own confinement
   /usr/bin/apparmor_parser ix,
