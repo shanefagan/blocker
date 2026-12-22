@@ -1,8 +1,7 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.audacityteam.Audacity. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.audacityteam.Audacity, audacity]
-source: https://flathub.org/apps/org.audacityteam.Audacity
-description: 'Learned from Flathub: network, your files, without private data'
+description: Network, your files except private ones
 extends: recommended-base
 permissions:
   network: allow

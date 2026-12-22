@@ -22,7 +22,6 @@ from blocker.models import DesktopApp
 class Recommendation:
     preset: str
     description: str
-    source: str
     in_use: bool
 
 
@@ -64,7 +63,7 @@ def for_app(app: DesktopApp) -> Recommendation | None:
                 used = user is not None and preset in policy._as_list(user.doc.get("extends", []))
                 if not used and _clashes(app):
                     return None
-                return Recommendation(preset, str(pf.doc.get("description", "")), str(pf.doc.get("source", "")), used)
+                return Recommendation(preset, str(pf.doc.get("description", "")), used)
     return None
 
 

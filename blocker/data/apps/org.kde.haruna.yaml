@@ -1,8 +1,7 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.kde.haruna. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.kde.haruna, haruna]
-source: https://flathub.org/apps/org.kde.haruna
-description: 'Learned from Flathub: network, your files, without private data'
+description: Network, your files except private ones
 extends: recommended-kde
 permissions:
   network: allow

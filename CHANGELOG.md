@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - Blocker no longer recommends a sandbox for an app whose AppArmor profile would stop it starting there (GIMP with `apparmor.d`). It keeps its AppArmor profile.
+- Recommendations describe only what the app can reach. The Flathub page each is based on is a comment at the top of its file, in place of the `source:` key.
 
 ## [0.27.0] - 2026-12-22
 

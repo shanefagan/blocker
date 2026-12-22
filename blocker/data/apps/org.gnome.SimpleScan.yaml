@@ -1,8 +1,7 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.gnome.SimpleScan. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.gnome.SimpleScan, simple-scan]
-source: https://flathub.org/apps/org.gnome.SimpleScan
-description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+description: Network, its own home, so it starts with fresh settings
 extends: recommended-base
 permissions:
   network: allow

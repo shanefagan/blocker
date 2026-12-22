@@ -203,13 +203,12 @@ def recommend(app_id: str, text: str) -> dict:
     bus["own"] = sorted(own)
     perms["session-bus"] = bus
     fresh = files.get("home") is None
-    where = "its own home, so it starts with fresh settings" if fresh else "your files, without private data"
-    net = "network" if "network" in shared else "no network"
+    where = "its own home, so it starts with fresh settings" if fresh else "your files except private ones"
+    net = "Network" if "network" in shared else "No network"
     doc = {
         "blocker": 1,
         "for": [app_id, *ALSO.get(app_id, [])],
-        "source": f"https://flathub.org/apps/{app_id}",
-        "description": f"Learned from Flathub: {net}, {where}",
+        "description": f"{net}, {where}",
         "extends": "recommended-kde" if kde else "recommended-base",
         "permissions": perms,
     }
@@ -224,8 +223,9 @@ def recommend(app_id: str, text: str) -> dict:
 
 
 def write(name: str, doc: dict) -> None:
+    origin = f"Based on https://flathub.org/apps/{name}. " if doc["for"] else ""
     text = yaml.safe_dump(doc, sort_keys=False, default_flow_style=None, width=110)
-    (OUT / f"{name}.yaml").write_text(f"# Written by tools/flathub_recommend.py\n{text}", encoding="utf-8")
+    (OUT / f"{name}.yaml").write_text(f"# {origin}Written by tools/flathub_recommend.py\n{text}", encoding="utf-8")
 
 
 def main() -> int:

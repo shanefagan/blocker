@@ -107,7 +107,7 @@ replaces a weaker one. Presets can extend other presets.
 ## Recommended sandboxes
 
 Blocker ships presets for single apps in `apps/*.yaml`, next to `presets/`. Each names its app with
-`for:` (desktop IDs or program names) and says where it was learned with `source:`. A
+`for:` (desktop IDs or program names). A
 recommendation is offered only for its app, and does nothing until you use it: pick
 **★ Recommended for ...** on the Bubblewrap tab, or
 

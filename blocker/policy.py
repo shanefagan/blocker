@@ -121,7 +121,7 @@ TOP_KEYS = {
     "when",
     "locked",
 }
-PRESET_KEYS = (TOP_KEYS - {"app", "match"}) | {"for", "source"}
+PRESET_KEYS = (TOP_KEYS - {"app", "match"}) | {"for"}
 WHEN_KEYS = {"if", "permissions", "launcher", "sandbox", "enforce"}
 COND_KEYS = {"kernel", "session", "distro", "host", "group", "exists", "package", "all", "any", "not"}
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$")

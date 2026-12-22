@@ -1,8 +1,7 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.inkscape.Inkscape. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.inkscape.Inkscape, inkscape]
-source: https://flathub.org/apps/org.inkscape.Inkscape
-description: 'Learned from Flathub: network, your files, without private data'
+description: Network, your files except private ones
 extends: recommended-base
 permissions:
   network: allow

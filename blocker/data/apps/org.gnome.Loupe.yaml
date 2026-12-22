@@ -1,8 +1,7 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.gnome.Loupe. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.gnome.Loupe, loupe]
-source: https://flathub.org/apps/org.gnome.Loupe
-description: 'Learned from Flathub: no network, your files, without private data'
+description: No network, your files except private ones
 extends: recommended-base
 permissions:
   files:

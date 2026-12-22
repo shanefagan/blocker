@@ -1,8 +1,7 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.gnome.Cheese. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.gnome.Cheese, cheese]
-source: https://flathub.org/apps/org.gnome.Cheese
-description: 'Learned from Flathub: no network, its own home, so it starts with fresh settings'
+description: No network, its own home, so it starts with fresh settings
 extends: recommended-base
 permissions:
   audio: allow

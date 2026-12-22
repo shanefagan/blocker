@@ -1,8 +1,7 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.kde.gwenview. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.kde.gwenview, gwenview]
-source: https://flathub.org/apps/org.kde.gwenview
-description: 'Learned from Flathub: no network, your files, without private data'
+description: No network, your files except private ones
 extends: recommended-kde
 permissions:
   audio: allow

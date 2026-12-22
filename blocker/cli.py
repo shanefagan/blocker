@@ -496,7 +496,6 @@ def _recommend(app_id: str, *, use: bool) -> int:
             print(f"{app.name} now builds on {rec.preset}. Try it with: blocker-bwrap-exec --app-id {app.app_id}")
         else:
             print(f"{app.app_id}: {rec.description}{' (in use)' if rec.in_use else ''}")
-            print(f"    {rec.source}")
     return 0
 
 

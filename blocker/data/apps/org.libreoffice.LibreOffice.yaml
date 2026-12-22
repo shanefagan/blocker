@@ -1,9 +1,8 @@
-# Written by tools/flathub_recommend.py
+# Based on https://flathub.org/apps/org.libreoffice.LibreOffice. Written by tools/flathub_recommend.py
 blocker: 1
 for: [org.libreoffice.LibreOffice, libreoffice-startcenter, libreoffice-writer, libreoffice-calc, libreoffice-impress,
   libreoffice-draw, libreoffice-base, libreoffice-math, soffice, libreoffice]
-source: https://flathub.org/apps/org.libreoffice.LibreOffice
-description: 'Learned from Flathub: network, your files, without private data'
+description: Network, your files except private ones
 extends: recommended-base
 permissions:
   network: allow

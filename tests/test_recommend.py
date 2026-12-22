@@ -110,7 +110,7 @@ def test_recommend_cli(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_discover", lambda *a, **k: ([_app(), _app("x.y.Z", "z")], {}))
     assert cli.main(["recommend"]) == 0
     out = capsys.readouterr().out
-    assert "org.kde.kate: " in out and "https://flathub.org/apps/org.kde.kate" in out and "x.y.Z" not in out
+    assert "org.kde.kate: Network, your files" in out and "x.y.Z" not in out
     assert cli.main(["recommend", "x.y.Z"]) == 1
     assert cli.main(["recommend", "--use"]) == 2
     assert cli.main(["recommend", "org.kde.kate", "--use"]) == 0
