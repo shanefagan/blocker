@@ -33,7 +33,7 @@ Moving policy ownership into a root service (with policies the user process cann
 If you discover a security vulnerability (especially in `blocker/helper/privileged_apply.py`, `blocker/helper/ebpf_monitor.py`, the Polkit policy, Bubblewrap command generation, the seccomp/Landlock/D-Bus proxy layers, or `blocker/mcp_server.py`):
 
 1. **Do not** open a public GitHub issue with exploit details.
-2. Report it privately via GitHub Security Advisories or email `mail@shanefagan.com` with:
+2. Report it privately via GitHub Security Advisories or email `shane@performativenonsense.com` with:
    - Affected component and version (`blocker --version`)
    - Steps to reproduce or proof of concept
    - Suggested mitigation, if any
