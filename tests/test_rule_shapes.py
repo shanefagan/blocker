@@ -7,7 +7,7 @@ import pytest
 
 from blocker.backends import log_digest, rule_shapes
 from blocker.backends.log_tuner import AppArmorLogSuggestion
-from blocker.backends.rule_shapes import abstraction_for, deny_rule, fold_map, generalise, shape
+from blocker.backends.rule_shapes import abstraction_for, deny_rule, deny_rules, fold_map, generalise, shape
 
 APPARMOR_D_VARS = frozenset({"sys", "run", "int", "pci", "hex", "hex32", "hex64", "pid", "PROC"})
 USB = "/sys/devices/pci0000:00/0000:00:02.1/0000:05:00.0/0000:06:08.0/0000:61:00.0/0000:62:0c.0/0000:69:00.0/usb6"
@@ -49,6 +49,8 @@ def test_udev_numbers_and_hashes_become_variables():
         generalise(rule, APPARMOR_D_VARS) == "/var/lib/flatpak/app/org.pipewire.Helvum/x86_64/stable/@{hex64}/deploy r,"
     )
     assert generalise(rule, frozenset()).endswith("/stable/[0-9a-fA-F]*/deploy r,")
+    assert generalise("/run/udev/data/+hid:0003:046D:C54D.000B r,", APPARMOR_D_VARS) == "@{run}/udev/data/+hid:* r,"
+    assert generalise("/run/udev/data/+hid:0003:046D:C54D.000B w,", APPARMOR_D_VARS).endswith("C54D.000B w,")
     assert generalise("/dev/input/event10 r,", APPARMOR_D_VARS) == "/dev/input/event@{int} r,"
     assert generalise("/dev/dri/card1 rw,", frozenset()) == "/dev/dri/card1 rw,"
     assert generalise("/dev/video0 r,", frozenset()) == "/dev/video[0-9]* r,"
@@ -142,23 +144,33 @@ def test_editor_allows_or_keeps_blocked_the_selected_suggestion(tmp_path):
     from blocker.ui import apparmor_editor
 
     _ = QApplication.instance() or QApplication([])
-    (tmp_path / "discord").write_text(
-        "abi <abi/4.0>,\ninclude <tunables/global>\nprofile discord /opt/discord/Discord {\n"
-        "  include if exists <local/discord>\n}\n"
+    (tmp_path / "example-chat").write_text(
+        "abi <abi/4.0>,\ninclude <tunables/global>\nprofile example-chat /opt/example/chat {\n"
+        "  include if exists <local/example-chat>\n}\n"
     )
-    prof = apparmor.parse_profile_file(tmp_path / "discord")
+    prof = apparmor.parse_profile_file(tmp_path / "example-chat")  # no local/ file on any host
     ed = apparmor_editor.AppArmorProfileEditor(ChangeQueue(db=HistoryDB(tmp_path / "h.db")))
     steam = "owner @{HOME}/.local/share/Steam/steamapps/ r,"
     usb = "include <abstractions/devices-usb-read>"
-    ed.set_log_suggestions({"discord": [_sug(steam, "DENIED", 58), _sug(usb, "DENIED", 3)]})
+    ed.set_log_suggestions({"example-chat": [_sug(steam, "DENIED", 58), _sug(usb, "DENIED", 3)]})
     ed.load_profile(prof)
 
     ed.log_table.selectRow(0)
     assert ed.block_log_btn.isEnabled()
     ed._block_selected_log_suggestion()
-    assert f"deny {steam}" in ed.extra_raw_edit.toPlainText().splitlines()
+    lines = [ln.strip() for ln in ed.extra_raw_edit.toPlainText().splitlines()]
+    assert f"deny {steam}" in lines
 
     ed.log_table.selectRow(1)
     assert not ed.block_log_btn.isEnabled()  # an abstraction can only be allowed
     ed._allow_selected_log_suggestion()
-    assert usb in ed.extra_raw_edit.toPlainText().splitlines()
+    assert usb in [ln.strip() for ln in ed.extra_raw_edit.toPlainText().splitlines()]
+
+
+def test_keep_blocked_on_a_folded_suggestion_denies_only_what_was_logged():
+    folder = "/var/cache/app/icons"
+    out = shape([_sug(f"{folder}/i{i}.png r,", "DENIED") for i in range(6)])
+    (folded,) = out
+    assert folded.suggested_rule == f"{folder}/* r,"
+    assert deny_rules(folded) == [f"deny {folder}/i{i}.png r," for i in range(6)]
+    assert deny_rules(_sug("include <abstractions/devices-usb-read>")) == []

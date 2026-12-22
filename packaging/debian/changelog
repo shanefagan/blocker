@@ -1,3 +1,9 @@
+blocker (0.23.1-1) unstable; urgency=medium
+
+  * Narrow Keep Blocked, udev subsystems, root-only profiles
+
+ -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 10:47:37 +0000
+
 blocker (0.23.0-1) unstable; urgency=medium
 
   * Rules worth keeping, Keep Blocked, what fills the log

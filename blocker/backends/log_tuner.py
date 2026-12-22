@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 _AA_EVENT_RE = re.compile(
@@ -42,6 +42,7 @@ class AppArmorLogSuggestion:
     last_ts: float = 0.0
     sensitive_warning: str = ""
     covers: int = 1  # logged rules this suggestion stands for (after generalising and folding)
+    members: list[str] = field(default_factory=list)  # the generalised rules a folded one stands for
 
 
 # Characters with meaning in AppArmor path rules (globs, alternations, variables, comments, quoting)

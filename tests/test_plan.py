@@ -320,3 +320,18 @@ def test_flags_entries_use_aa_install_names(aa_dir, tmp_path, monkeypatch):
 
     flags.write_text(items[0].actions[0].new_content)  # renamed: only the mode remains to fix
     assert [i.subject for i in plan.build_plan([], profiles).items] == ["brave.apparmor.d"]
+
+
+def test_status_tells_a_root_only_profile_from_a_broken_one():
+    from blocker import status
+    from blocker.models import AppArmorProfile
+
+    profiles = {
+        "ai.example.app": AppArmorProfile("ai.example.app", "/x", "ai.example.app", "", readable=False),
+        "btop": AppArmorProfile("btop", "/y", "btop", "", missing_includes=["abstractions/gone"]),
+    }
+    report = status.status_report([], profiles, plan.Plan(), bwrap_ok=True, apparmor_ok=True, firewall="none")
+    assert report["health"]["unreadable_profiles"] == ["ai.example.app"]
+    assert report["health"]["broken_profiles"] == ["btop"]
+    text = status.format_status(report)
+    assert "only root can read" in text and "ai.example.app" in text

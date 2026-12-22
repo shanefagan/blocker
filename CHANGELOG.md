@@ -4,6 +4,13 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-22
+
+### Fixed
+- **Keep Blocked never reaches further than what was logged.** On a folded suggestion (`folder/*`) it now adds one deny per logged file instead of denying the whole folder: a deny overrides every allow in the profile, so a wide one could block something the app is meant to use.
+- Udev's per-device files for one subsystem (`+hid:0003:046D:C54D.000B` and the like) fold into `@{run}/udev/data/+hid:*`, rather than all of udev's device data.
+- A profile only root can read was reported as having missing include files; `status`, the AppArmor list and the profile page now say it's root-only, which Blocker can't check or edit.
+
 ## [0.23.0] - 2026-12-22
 
 ### Added

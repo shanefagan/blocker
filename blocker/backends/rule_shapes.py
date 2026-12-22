@@ -38,6 +38,8 @@ _PCI_CHAIN_RE = re.compile(r"/pci[0-9a-f]{4}:[0-9a-f]{2}((?:/[0-9a-f]{4}:[0-9a-f
 _USB_BUS_RE = re.compile(r"/usb\d+(?=/|$)")
 _USB_PORT_RE = re.compile(r"(?<=/)\d+-\d+(?:\.\d+)*(?::\d+\.\d+)?(?=/|$)")  # 6-3.1, 6-3.1:1.2
 _UDEV_DATA_RE = re.compile(r"^(?P<run>/run/|@\{run\}/)udev/data/(?P<kind>[a-z]+\d*):\d+$")  # c189:640
+# +hid:0003:046D:C54D.000B -> +hid:* (one subsystem's devices, whichever are plugged in)
+_UDEV_SUBSYS_RE = re.compile(r"^(?P<run>/run/|@\{run\}/)udev/data/\+(?P<subsys>[a-z0-9_]+):[^/]+$")
 _HEX_SEG_RE = re.compile(r"(?<=/)[0-9a-fA-F]{32,}(?=/|$)")
 _DEV_NODE_RE = re.compile(r"^(/dev/(?:[a-z]+/)*[a-z]+)\d+$")  # /dev/input/event10, /dev/dri/card1, /dev/video0
 _PCI_MAX_BRIDGES = 8  # apparmor.d's @{pci} covers the bus and up to 8 addresses
@@ -147,6 +149,8 @@ def generalise(rule: str, variables: frozenset[str] | None = None) -> str:
             path = _USB_PORT_RE.sub("*", path)
     if (m := _UDEV_DATA_RE.match(path)) and ("int" in v or ro):
         path = f"{m.group('run')}udev/data/{m.group('kind')}:" + ("@{int}" if "int" in v else "[0-9]*")
+    elif (m := _UDEV_SUBSYS_RE.match(path)) and ro and not path.endswith(":*"):
+        path = f"{m.group('run')}udev/data/+{m.group('subsys')}:*"
     if (m := _DEV_NODE_RE.match(path)) and ("int" in v or ro):
         path = m.group(1) + ("@{int}" if "int" in v else "[0-9]*")
     path = _HEX_SEG_RE.sub(lambda m: _hex_token(m.group(0), v, ro), path)
@@ -234,9 +238,12 @@ def shape(items: list[AppArmorLogSuggestion], root: Path | None = None) -> list[
         rule = first[it.suggested_rule]
         rule = folded.get(rule, rule)
         cur = merged.get(rule)
+        member = first[it.suggested_rule]
         if cur is None:
-            merged[rule] = replace(it, suggested_rule=rule)
+            merged[rule] = replace(it, suggested_rule=rule, members=[member])
             continue
+        if member not in cur.members:
+            cur.members.append(member)
         cur.count += it.count
         cur.covers += it.covers
         cur.last_ts = max(cur.last_ts, it.last_ts)
@@ -249,6 +256,13 @@ def shape(items: list[AppArmorLogSuggestion], root: Path | None = None) -> list[
             it.target_display = f"{it.target_display} (and {it.covers - 1} more)"
     out.sort(key=lambda x: (0 if x.event_type == "DENIED" else 1, -x.count, x.suggested_rule))
     return out
+
+
+def deny_rules(sug: AppArmorLogSuggestion) -> list[str]:
+    """Explicit denies for Keep Blocked: one per rule a folded suggestion stands for, so a deny
+    never reaches further than what was logged (a deny overrides every allow in the profile)."""
+    rules = [deny_rule(m) for m in (sug.members or [sug.suggested_rule])]
+    return [r for r in rules if r is not None] if all(rules) else []
 
 
 def deny_rule(rule: str) -> str | None:

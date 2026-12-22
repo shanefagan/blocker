@@ -63,7 +63,8 @@ def status_report(
             "stale_launchers": {a.app_id: a.launcher_stale for a in apps if a.launcher_stale},
         },
         "health": {
-            "broken_profiles": sorted(p.filename for p in enabled if not p.is_healthy),
+            "broken_profiles": sorted(p.filename for p in enabled if p.readable and not p.is_healthy),
+            "unreadable_profiles": sorted(p.filename for p in enabled if not p.readable),
             "stale_copies": sorted(p.filename for p in profiles.values() if p.copy_of and p.copy_stale),
             "apparmor_log": "",
         },
@@ -166,6 +167,11 @@ def format_status(report: dict[str, Any]) -> str:
             )
         else:
             lines.append("Health:    every enabled profile has its includes")
+        if health.get("unreadable_profiles"):
+            lines.append(
+                f"           {count(len(health['unreadable_profiles']), 'profile')} only root can read, so Blocker "
+                "can't check or edit them (they still load): " + _few(health["unreadable_profiles"])
+            )
         if health["stale_copies"]:
             lines.append("           copies behind their packaged profile: " + _few(health["stale_copies"]))
         hours = health.get("apparmor_log_watched_hours")

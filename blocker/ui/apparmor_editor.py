@@ -55,7 +55,7 @@ from blocker.backends.enforce_advisor import (
 )
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
-from blocker.backends.rule_shapes import deny_rule
+from blocker.backends.rule_shapes import deny_rules
 from blocker.i18n import tr, trn
 from blocker.models import (
     AppArmorManagedOverrides,
@@ -559,7 +559,17 @@ class AppArmorProfileEditor(QWidget):
         self.origin_badge.set_badge(orig_txt, orig_var)
         self.origin_badge.setToolTip(orig_tip)
 
-        if p.is_healthy:
+        self.health_badge.setToolTip("")
+        if not p.readable:
+            self.health_badge.set_badge(tr("Root Only"), "amber")
+            self.health_badge.setToolTip(
+                tr(
+                    "Only root can read this profile file, so Blocker can't show, check or edit it. It still "
+                    "loads; make it readable (mode 644, like other profiles) to manage it here."
+                )
+            )
+            self.missing_panel.setVisible(False)
+        elif p.is_healthy:
             self.health_badge.set_badge(tr("Includes OK"), "green")
             self.missing_panel.setVisible(False)
         else:
@@ -763,7 +773,7 @@ class AppArmorProfileEditor(QWidget):
     def _update_log_buttons(self) -> None:
         sug = self._selected_log_suggestion()
         self.allow_log_btn.setEnabled(sug is not None)
-        self.block_log_btn.setEnabled(sug is not None and deny_rule(sug.suggested_rule) is not None)
+        self.block_log_btn.setEnabled(sug is not None and bool(deny_rules(sug)))
 
     def _append_extra_rule(self, rule: str) -> None:
         cur_lines = [ln.strip() for ln in self.extra_raw_edit.toPlainText().splitlines() if ln.strip()]
@@ -775,8 +785,7 @@ class AppArmorProfileEditor(QWidget):
     def _block_selected_log_suggestion(self) -> None:
         """Keep the selected access blocked with an explicit deny, which AppArmor doesn't log."""
         sug = self._selected_log_suggestion()
-        rule = deny_rule(sug.suggested_rule) if sug is not None else None
-        if rule is not None:
+        for rule in deny_rules(sug) if sug is not None else []:
             self._append_extra_rule(rule)
 
     def _collect_overrides(self) -> AppArmorManagedOverrides:

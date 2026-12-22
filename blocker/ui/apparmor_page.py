@@ -258,6 +258,8 @@ class AppArmorPage(QWidget):
         return not q or q in p.filename.lower() or q in p.profile_name.lower() or q in p.attachment.lower()
 
     def _row_tag(self, p: AppArmorProfile, copies: dict[str, str]) -> str:
+        if not p.readable:
+            return tr("🔒 Root Only")
         if not p.is_healthy:
             return tr("⚠ Missing Inc")
         if p.mode == AppArmorMode.DISABLED and p.filename in copies:
