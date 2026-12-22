@@ -2,62 +2,62 @@ blocker (0.30.0-1) unstable; urgency=medium
 
   * The network monitor can stay on, with traffic per program
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 14:38:37 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 14:38:37 +0000
 
 blocker (0.29.0-1) unstable; urgency=medium
 
   * A D-Bus system service with a Polkit action for each kind of change
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 14:21:29 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 14:21:29 +0000
 
 blocker (0.28.0-1) unstable; urgency=medium
 
   * Links and files open outside the sandbox, settings copied on first run
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 14:03:33 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 14:03:33 +0000
 
 blocker (0.27.0-1) unstable; urgency=medium
 
   * Outdated Flatpak runtimes and apps installed twice
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 13:20:49 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 13:20:49 +0000
 
 blocker (0.26.0-1) unstable; urgency=medium
 
   * Recommended sandboxes learned from Flathub, files you pick work in a
     sandbox
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 13:08:03 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 13:08:03 +0000
 
 blocker (0.25.0-1) unstable; urgency=medium
 
   * Review fixes: start-up files, UFW rules, trusted networks
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 11:37:14 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 11:37:14 +0000
 
 blocker (0.24.0-1) unstable; urgency=medium
 
   * Trusted networks
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 11:04:58 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 11:04:58 +0000
 
 blocker (0.23.1-1) unstable; urgency=medium
 
   * Narrow Keep Blocked, udev subsystems, root-only profiles
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 10:47:37 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 10:47:37 +0000
 
 blocker (0.23.0-1) unstable; urgency=medium
 
   * Rules worth keeping, Keep Blocked, what fills the log
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 10:34:22 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 10:34:22 +0000
 
 blocker (0.22.1-1) unstable; urgency=medium
 
   * Keep the audit log folder readable after reboots
 
- -- Shane Fagan <mail@shanefagan.com>  Mon, 21 Dec 2026 15:35:50 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Mon, 21 Dec 2026 15:35:50 +0000
 
 blocker (0.22.0-1) unstable; urgency=medium
 
@@ -65,170 +65,170 @@ blocker (0.22.0-1) unstable; urgency=medium
     OS/desktop defaults & bootloader protection, persistent ignore rules,
     and command-based CLI
 
- -- Shane Fagan <mail@shanefagan.com>  Sun, 20 Dec 2026 01:15:56 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sun, 20 Dec 2026 01:15:56 +0000
 
 blocker (0.21.5-1) unstable; urgency=medium
 
   * Fix clipped tab bars, AppArmor desktop refresh, and MCP UX
 
- -- Shane Fagan <mail@shanefagan.com>  Sun, 20 Dec 2026 00:33:50 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sun, 20 Dec 2026 00:33:50 +0000
 
 blocker (0.21.4-1) unstable; urgency=medium
 
   * Set XDG_RUNTIME_DIR in clearenv test
 
- -- Shane Fagan <mail@shanefagan.com>  Sun, 20 Dec 2026 00:12:35 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sun, 20 Dec 2026 00:12:35 +0000
 
 blocker (0.21.3-1) unstable; urgency=medium
 
   * Security and state-tracking fixes
 
- -- Shane Fagan <mail@shanefagan.com>  Sun, 20 Dec 2026 00:09:37 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sun, 20 Dec 2026 00:09:37 +0000
 
 blocker (0.21.2-1) unstable; urgency=medium
 
   * Fix the Fedora package check
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 19:51:10 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 19:51:10 +0000
 
 blocker (0.21.1-1) unstable; urgency=medium
 
   * Fix the Debian and Fedora package builds
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 19:47:33 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 19:47:33 +0000
 
 blocker (0.21.0-1) unstable; urgency=medium
 
   * Two packages, blocker-core and blocker; private files hidden in
     sandboxes
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 19:39:26 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 19:39:26 +0000
 
 blocker (0.20.3-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 19:20:24 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 19:20:24 +0000
 
 blocker (0.20.2-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 19:20:01 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 19:20:01 +0000
 
 blocker (0.20.1-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 19:10:11 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 19:10:11 +0000
 
 blocker (0.20.0-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 18:59:26 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 18:59:26 +0000
 
 blocker (0.19.0-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 18:45:47 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 18:45:47 +0000
 
 blocker (0.18.5-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 18:18:04 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 18:18:04 +0000
 
 blocker (0.18.4-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 18:14:58 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 18:14:58 +0000
 
 blocker (0.18.3-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 18:01:43 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 18:01:43 +0000
 
 blocker (0.18.2-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 17:58:27 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 17:58:27 +0000
 
 blocker (0.18.1-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 17:52:25 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 17:52:25 +0000
 
 blocker (0.18.0-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 17:50:22 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 17:50:22 +0000
 
 blocker (0.17.0-1) unstable; urgency=medium
 
   * New release.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 14:09:51 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 14:09:51 +0000
 
 blocker (0.16.5-1) unstable; urgency=medium
 
   * aa-install flags names
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 13:53:49 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 13:53:49 +0000
 
 blocker (0.16.4-1) unstable; urgency=medium
 
   * KTorrent mount point fix
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 13:49:32 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 13:49:32 +0000
 
 blocker (0.16.3-1) unstable; urgency=medium
 
   * Dogfooding follow-ups
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 13:41:09 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 13:41:09 +0000
 
 blocker (0.16.2-1) unstable; urgency=medium
 
   * Dogfooding fixes
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 13:35:46 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 13:35:46 +0000
 
 blocker (0.16.1-1) unstable; urgency=medium
 
   * Ship the 0.16.0 changes
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 13:30:25 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 13:30:25 +0000
 
 blocker (0.16.0-1) unstable; urgency=medium
 
   * Docs, security and wording pass
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 13:24:07 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 13:24:07 +0000
 
 blocker (0.15.0-1) unstable; urgency=medium
 
   * Plan, apply, status
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 13:06:55 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 13:06:55 +0000
 
 blocker (0.14.1-1) unstable; urgency=medium
 
   * Ship the 0.14.0 changes
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 12:46:16 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 12:46:16 +0000
 
 blocker (0.14.0-1) unstable; urgency=medium
 
   * Packaged profiles stay untouched in every mode
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 12:41:49 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 12:41:49 +0000
 
 blocker (0.13.0-1) unstable; urgency=medium
 
@@ -236,7 +236,7 @@ blocker (0.13.0-1) unstable; urgency=medium
     colours from the desktop palette, portal store over D-Bus, smaller
     functions.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 12:16:26 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 12:16:26 +0000
 
 blocker (0.12.0-1) unstable; urgency=medium
 
@@ -244,7 +244,7 @@ blocker (0.12.0-1) unstable; urgency=medium
     (built-in, /etc/blocker, ~/.config/blocker) with presets, conditions
     and admin locks, rendered for Bubblewrap and AppArmor.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 02:02:32 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 02:02:32 +0000
 
 blocker (0.11.0-1) unstable; urgency=medium
 
@@ -252,7 +252,7 @@ blocker (0.11.0-1) unstable; urgency=medium
     app, kernel choices per row); Complain-mode deny rules now count as
     enforced.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 01:27:15 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 01:27:15 +0000
 
 blocker (0.10.0-1) unstable; urgency=medium
 
@@ -260,14 +260,14 @@ blocker (0.10.0-1) unstable; urgency=medium
     stale sandboxed launcher detection, and a rail that no longer clips
     labels.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 01:18:52 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 01:18:52 +0000
 
 blocker (0.9.1-1) unstable; urgency=medium
 
   * Package check() no longer fails under apparmor.d's makepkg profile
     (live coverage test skips when ptrace read is denied).
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 01:09:43 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 01:09:43 +0000
 
 blocker (0.9.0-1) unstable; urgency=medium
 
@@ -275,7 +275,7 @@ blocker (0.9.0-1) unstable; urgency=medium
     force-complain links instead of editing packaged AppArmor profiles, and
     a tighter self-profile.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 01:04:35 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 01:04:35 +0000
 
 blocker (0.8.0-1) unstable; urgency=medium
 
@@ -283,7 +283,7 @@ blocker (0.8.0-1) unstable; urgency=medium
     Bubblewrap and UFW stand on their own, and blocker-mcp never mentions
     AppArmor without it.
 
- -- Shane Fagan <mail@shanefagan.com>  Sat, 19 Dec 2026 00:47:29 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Sat, 19 Dec 2026 00:47:29 +0000
 
 blocker (0.7.1-1) unstable; urgency=medium
 
@@ -291,7 +291,7 @@ blocker (0.7.1-1) unstable; urgency=medium
     has AppArmor off; helper errors are one plain sentence with the raw
     output behind Show Details.
 
- -- Shane Fagan <mail@shanefagan.com>  Fri, 18 Dec 2026 17:44:36 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Fri, 18 Dec 2026 17:44:36 +0000
 
 blocker (0.7.0-1) unstable; urgency=medium
 
@@ -299,49 +299,49 @@ blocker (0.7.0-1) unstable; urgency=medium
     root helper with rollback by transaction ID, escape probe, Qt-free
     blockerctl, and opt-in review-only AI suggestions over MCP
 
- -- Shane Fagan <mail@shanefagan.com>  Fri, 18 Dec 2026 13:33:26 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Fri, 18 Dec 2026 13:33:26 +0000
 
 blocker (0.6.0-1) unstable; urgency=medium
 
   * Add similar-app confinement recommender & profile cloner for AppArmor
     and Bubblewrap
 
- -- Shane Fagan <mail@shanefagan.com>  Thu, 03 Dec 2026 13:40:59 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Thu, 03 Dec 2026 13:40:59 +0000
 
 blocker (0.5.0-1) unstable; urgency=medium
 
   * Add optional Visual Flow Map to Network Radar with centered split-wing
     LAN/WAN topology
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 17:49:50 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 01 Dec 2026 17:49:50 +0000
 
 blocker (0.4.3-1) unstable; urgency=medium
 
   * Allow /proc/<pid>/net symlink targets in Blocker AppArmor profile for
     live socket endpoints
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 17:30:16 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 01 Dec 2026 17:30:16 +0000
 
 blocker (0.4.2-1) unstable; urgency=medium
 
   * Fix Blocker self-confinement AppArmor profile for /proc/<pid>/{exe,fd}
     and ss -x inspection
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 17:24:24 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 01 Dec 2026 17:24:24 +0000
 
 blocker (0.4.1-1) unstable; urgency=medium
 
   * Resolve wrapper scripts and basenames for live sockets, PIDs, eBPF, and
     Wayland detection
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 17:21:10 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 01 Dec 2026 17:21:10 +0000
 
 blocker (0.4.0-1) unstable; urgency=medium
 
   * Add live Network Radar endpoints, Bubblewrap quick-harden presets, and
     Wayland/XWayland detection
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 17:18:31 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 01 Dec 2026 17:18:31 +0000
 
 blocker (0.3.0-1) unstable; urgency=medium
 
@@ -349,26 +349,26 @@ blocker (0.3.0-1) unstable; urgency=medium
     store, CLI ruleset export/import, 7-day Enforce soak advisor, and
     kernel security audit
 
- -- Shane Fagan <mail@shanefagan.com>  Tue, 01 Dec 2026 16:57:39 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 01 Dec 2026 16:57:39 +0000
 
 blocker (0.2.0-1) unstable; urgency=medium
 
   * Add System Security Posture view and native QTabBar filter tabs
 
- -- Shane Fagan <mail@shanefagan.com>  Mon, 30 Nov 2026 18:39:38 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Mon, 30 Nov 2026 18:39:38 +0000
 
 blocker (0.1.2-1) unstable; urgency=medium
 
   * Add contextual impact and risk warnings for AppArmor, UFW, and
     Bubblewrap
 
- -- Shane Fagan <mail@shanefagan.com>  Mon, 30 Nov 2026 17:50:15 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Mon, 30 Nov 2026 17:50:15 +0000
 
 blocker (0.1.1-1) unstable; urgency=medium
 
   * Add GitHub issue/PR templates and update dev dependency floors
 
- -- Shane Fagan <mail@shanefagan.com>  Mon, 30 Nov 2026 17:30:52 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Mon, 30 Nov 2026 17:30:52 +0000
 
 blocker (0.1.0-1) unstable; urgency=medium
 
@@ -376,4 +376,4 @@ blocker (0.1.0-1) unstable; urgency=medium
     inspector and local override manager, UFW rule/preset manager, SQLite
     rollback history, and Network Radar with optional ephemeral eBPF monitor.
 
- -- Shane Fagan <mail@shanefagan.com>  Mon, 30 Nov 2026 11:30:00 +0000
+ -- Shane Fagan <shane@performativenonsense.com>  Mon, 30 Nov 2026 11:30:00 +0000

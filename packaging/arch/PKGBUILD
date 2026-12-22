@@ -1,4 +1,4 @@
-# Maintainer: Shane Fagan <mail@shanefagan.com>
+# Maintainer: Shane Fagan <shane@performativenonsense.com>
 #
 # Local package. Run ./make-source.sh first to pack the source tree (`just arch` and
 # `just install` do that for you).
@@ -56,6 +56,7 @@ package_blocker-core() {
     'firewalld: inspect and manage firewalld zones instead of UFW'
     'passt: optional per-app user-mode networking (pasta) for sandboxes'
   )
+  install=blocker-core.install
   cd "$pkgbase-$pkgver"
   python -m installer --destdir="$pkgdir" dist/*.whl
   local site; site="$pkgdir$(_site)/blocker"

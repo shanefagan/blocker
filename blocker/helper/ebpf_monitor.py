@@ -172,7 +172,7 @@ def build_sock_tracepoint_prog(
 
     # r7 = *(u64 *)(r1 + 8)  [int ret]
     a.emit(0x79, dst=7, src=1, off=8)
-    a.emit(0x76, dst=7, off="exit_0", imm=0)  # if (s32)w7 <= 0 goto exit_0 (JMP32 JSLE_K)
+    a.emit(0xD6, dst=7, off="exit_0", imm=0)  # if (s32)w7 <= 0 goto exit_0 (JMP32 JSLE_K): an error
     a.emit(0xBC, dst=7, src=7)  # w7 = w7 (zero-extend positive 32-bit int to u64 r7)
 
     # Read u16 skc_family via bpf_probe_read_kernel(&family, 2, sk + skc_family_off)

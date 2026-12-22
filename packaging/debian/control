@@ -1,7 +1,7 @@
 Source: blocker
 Section: admin
 Priority: optional
-Maintainer: Shane Fagan <mail@shanefagan.com>
+Maintainer: Shane Fagan <shane@performativenonsense.com>
 Build-Depends: debhelper-compat (= 13),
                dh-apparmor,
                dh-sequence-python3,

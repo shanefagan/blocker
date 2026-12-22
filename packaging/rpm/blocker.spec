@@ -101,6 +101,15 @@ if [ "$1" -eq 0 ] && [ -d /sys/kernel/security/apparmor ] && [ -x /usr/sbin/appa
     /usr/sbin/apparmor_parser -R %{_sysconfdir}/apparmor.d/blocker 2>/dev/null || :
 fi
 
+%post core
+%systemd_post blocker-netmon.service
+
+%preun core
+%systemd_preun blocker-netmon.service
+
+%postun core
+%systemd_postun_with_restart blocker-netmon.service
+
 %files core -f %{pyproject_files}
 %license LICENSE
 %doc README.md docs/policy.md docs/service.md
@@ -140,176 +149,176 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.30.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.30.0-1
 - The network monitor can stay on, with traffic per program
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.29.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.29.0-1
 - A D-Bus system service with a Polkit action for each kind of change
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.28.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.28.0-1
 - Links and files open outside the sandbox, settings copied on first run
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.27.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.27.0-1
 - Outdated Flatpak runtimes and apps installed twice
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.26.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.26.0-1
 - Recommended sandboxes learned from Flathub, files you pick work in a sandbox
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.25.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.25.0-1
 - Review fixes: start-up files, UFW rules, trusted networks
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.24.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.24.0-1
 - Trusted networks
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.23.1-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.23.1-1
 - Narrow Keep Blocked, udev subsystems, root-only profiles
 
-* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.23.0-1
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.23.0-1
 - Rules worth keeping, Keep Blocked, what fills the log
 
-* Mon Dec 21 2026 Shane Fagan <mail@shanefagan.com> - 0.22.1-1
+* Mon Dec 21 2026 Shane Fagan <shane@performativenonsense.com> - 0.22.1-1
 - Keep the audit log folder readable after reboots
 
-* Sun Dec 20 2026 Shane Fagan <mail@shanefagan.com> - 0.22.0-1
+* Sun Dec 20 2026 Shane Fagan <shane@performativenonsense.com> - 0.22.0-1
 - Unused Apps surface reduction (native packages, Flatpak, AppImage), OS/desktop defaults & bootloader protection, persistent ignore rules, and command-based CLI
 
-* Sun Dec 20 2026 Shane Fagan <mail@shanefagan.com> - 0.21.5-1
+* Sun Dec 20 2026 Shane Fagan <shane@performativenonsense.com> - 0.21.5-1
 - Fix clipped tab bars, AppArmor desktop refresh, and MCP UX
 
-* Sun Dec 20 2026 Shane Fagan <mail@shanefagan.com> - 0.21.4-1
+* Sun Dec 20 2026 Shane Fagan <shane@performativenonsense.com> - 0.21.4-1
 - Set XDG_RUNTIME_DIR in clearenv test
 
-* Sun Dec 20 2026 Shane Fagan <mail@shanefagan.com> - 0.21.3-1
+* Sun Dec 20 2026 Shane Fagan <shane@performativenonsense.com> - 0.21.3-1
 - Security and state-tracking fixes
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.2-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.21.2-1
 - Fix the Fedora package check
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.1-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.21.1-1
 - Fix the Debian and Fedora package builds
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.21.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.21.0-1
 - Two packages, blocker-core and blocker; private files hidden in sandboxes
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.20.3-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.20.3-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.20.2-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.20.2-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.20.1-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.20.1-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.20.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.20.0-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.19.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.0-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.18.5-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.5-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.18.4-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.4-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.18.3-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.3-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.18.2-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.2-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.18.1-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.1-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.18.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.0-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.17.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.17.0-1
 - New release.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.16.5-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.16.5-1
 - aa-install flags names
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.16.4-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.16.4-1
 - KTorrent mount point fix
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.16.3-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.16.3-1
 - Dogfooding follow-ups
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.16.2-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.16.2-1
 - Dogfooding fixes
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.16.1-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.16.1-1
 - Ship the 0.16.0 changes
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.16.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.16.0-1
 - Docs, security and wording pass
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.15.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.15.0-1
 - Plan, apply, status
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.14.1-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.14.1-1
 - Ship the 0.14.0 changes
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.14.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.14.0-1
 - Packaged profiles stay untouched in every mode
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.13.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.13.0-1
 - firewalld support, a translatable interface, plain protection labels, colours from the desktop palette, portal store over D-Bus, smaller functions.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.12.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.12.0-1
 - Policy files: one YAML description of each app's sandbox, layered (built-in, /etc/blocker, ~/.config/blocker) with presets, conditions and admin locks, rendered for Bubblewrap and AppArmor.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.11.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.11.0-1
 - Editable Permissions tab (launcher and, where AppArmor confines the app, kernel choices per row); Complain-mode deny rules now count as enforced.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.10.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.10.0-1
 - Permissions tab (one list per app, with what enforces each limit), stale sandboxed launcher detection, and a rail that no longer clips labels.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.9.1-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.9.1-1
 - Package check() no longer fails under apparmor.d's makepkg profile (live coverage test skips when ptrace read is denied).
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.9.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.9.0-1
 - Sandbox coverage (wrapped apps running outside their sandbox), force-complain links instead of editing packaged AppArmor profiles, and a tighter self-profile.
 
-* Sat Dec 19 2026 Shane Fagan <mail@shanefagan.com> - 0.8.0-1
+* Sat Dec 19 2026 Shane Fagan <shane@performativenonsense.com> - 0.8.0-1
 - AppArmor features appear only when AppArmor is enabled and working; Bubblewrap and UFW stand on their own, and blocker-mcp never mentions AppArmor without it.
 
-* Fri Dec 18 2026 Shane Fagan <mail@shanefagan.com> - 0.7.1-1
+* Fri Dec 18 2026 Shane Fagan <shane@performativenonsense.com> - 0.7.1-1
 - AppArmor changes are saved, with a clear note, when the running kernel has AppArmor off; helper errors are one plain sentence with the raw output behind Show Details.
 
-* Fri Dec 18 2026 Shane Fagan <mail@shanefagan.com> - 0.7.0-1
+* Fri Dec 18 2026 Shane Fagan <shane@performativenonsense.com> - 0.7.0-1
 - Sandbox hardening (filtered D-Bus, seccomp, Landlock), transactional root helper with rollback by transaction ID, escape probe, Qt-free blockerctl, and opt-in review-only AI suggestions over MCP
 
-* Thu Dec 03 2026 Shane Fagan <mail@shanefagan.com> - 0.6.0-1
+* Thu Dec 03 2026 Shane Fagan <shane@performativenonsense.com> - 0.6.0-1
 - Add similar-app confinement recommender & profile cloner for AppArmor and Bubblewrap
 
-* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.5.0-1
+* Tue Dec 01 2026 Shane Fagan <shane@performativenonsense.com> - 0.5.0-1
 - Add optional Visual Flow Map to Network Radar with centered split-wing LAN/WAN topology
 
-* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.4.3-1
+* Tue Dec 01 2026 Shane Fagan <shane@performativenonsense.com> - 0.4.3-1
 - Allow /proc/<pid>/net symlink targets in Blocker AppArmor profile for live socket endpoints
 
-* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.4.2-1
+* Tue Dec 01 2026 Shane Fagan <shane@performativenonsense.com> - 0.4.2-1
 - Fix Blocker self-confinement AppArmor profile for /proc/<pid>/{exe,fd} and ss -x inspection
 
-* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.4.1-1
+* Tue Dec 01 2026 Shane Fagan <shane@performativenonsense.com> - 0.4.1-1
 - Resolve wrapper scripts and basenames for live sockets, PIDs, eBPF, and Wayland detection
 
-* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.4.0-1
+* Tue Dec 01 2026 Shane Fagan <shane@performativenonsense.com> - 0.4.0-1
 - Add live Network Radar endpoints, Bubblewrap quick-harden presets, and Wayland/XWayland detection
 
-* Tue Dec 01 2026 Shane Fagan <mail@shanefagan.com> - 0.3.0-1
+* Tue Dec 01 2026 Shane Fagan <shane@performativenonsense.com> - 0.3.0-1
 - Add AppArmor log tuner, autostart/systemd-user inspector, XDG Portal store, CLI ruleset export/import, 7-day Enforce soak advisor, and kernel security audit
 
-* Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.2.0-1
+* Mon Nov 30 2026 Shane Fagan <shane@performativenonsense.com> - 0.2.0-1
 - Add System Security Posture view and native QTabBar filter tabs
 
-* Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.2-1
+* Mon Nov 30 2026 Shane Fagan <shane@performativenonsense.com> - 0.1.2-1
 - Add contextual impact and risk warnings for AppArmor, UFW, and Bubblewrap
 
-* Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.1-1
+* Mon Nov 30 2026 Shane Fagan <shane@performativenonsense.com> - 0.1.1-1
 - Add GitHub issue/PR templates and update dev dependency floors
 
-* Mon Nov 30 2026 Shane Fagan <mail@shanefagan.com> - 0.1.0-1
+* Mon Nov 30 2026 Shane Fagan <shane@performativenonsense.com> - 0.1.0-1
 - Initial release: Bubblewrap container workbench, AppArmor 4.x policy editor, UFW firewall manager, and Network Radar

@@ -7,6 +7,10 @@ export QT_QPA_PLATFORM = offscreen
 %:
 	dh $@ --buildsystem=pybuild
 
+# Not enabled or started by the package: the monitor is the user's choice, blockerd starts on demand
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start
+
 # pybuild installs the one wheel into debian/tmp; blocker-core.install takes it all, then the
 # app's modules (app.py, ui/, icons/) move to the blocker package.
 execute_after_dh_install:

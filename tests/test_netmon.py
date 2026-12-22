@@ -35,6 +35,116 @@ def test_map_calls_use_the_kernels_layout():
     assert (attr.map_fd, attr.key, attr.value) == (3, 0x1111, 0x2222) and len(packed) == 24
 
 
+class Vm:
+    """Runs the monitor's eBPF programs: just the instructions and helpers they use."""
+
+    SOCK = 0x5000_0000
+    STACK = 0x7000_0000
+
+    def __init__(self, family: int, daddr: bytes) -> None:
+        self.sock = daddr + bytes(12) + struct.pack("<H", family) + bytes(8)
+        self.map: dict[int, bytearray] = {}
+        self.pid = 42
+
+    def _mem(self, addr: int):
+        if self.STACK - 512 <= addr < self.STACK:
+            return self.stack, addr - (self.STACK - 512)
+        if self.SOCK <= addr < self.SOCK + len(self.sock):
+            return bytearray(self.sock), addr - self.SOCK
+        if addr >= 0x9000_0000:
+            pid, off = divmod(addr - 0x9000_0000, 4096)
+            return self.map[pid], off
+        return self.ctx, addr - 0x1000
+
+    def _load(self, addr: int, size: int) -> int:
+        mem, off = self._mem(addr)
+        assert 0 <= off <= len(mem) - size
+        return int.from_bytes(mem[off : off + size], "little")
+
+    def _store(self, addr: int, size: int, value: int) -> None:
+        mem, off = self._mem(addr)
+        assert 0 <= off <= len(mem) - size
+        mem[off : off + size] = (value & (1 << 8 * size) - 1).to_bytes(size, "little")
+
+    def run(self, code: bytes, ret: int) -> None:
+        self.ctx = bytearray(struct.pack("<QQQ", self.SOCK, ret & 0xFFFF_FFFF, 0))
+        self.stack = bytearray(512)
+        r = [0] * 11
+        r[1], r[10] = 0x1000, self.STACK
+        full, pc = (1 << 64) - 1, 0
+        for _ in range(1000):
+            op, regs, off, imm = struct.unpack_from("<BBhi", code, pc * 8)
+            d, s, pc = regs & 15, regs >> 4, pc + 1
+            size = {0x18: 8, 0x10: 1, 0x08: 2, 0x00: 4}[op & 0x18]
+            if op == 0x95:
+                return
+            if op == 0x18:
+                r[d], pc = imm, pc + 1
+            elif op & 7 == 1:
+                r[d] = self._load(r[s] + off, size)
+            elif op & 7 == 2:
+                self._store(r[d] + off, size, imm)
+            elif op == 0xDB:
+                self._store(r[d] + off, 8, self._load(r[d] + off, 8) + r[s])
+            elif op & 7 == 3:
+                self._store(r[d] + off, size, r[s])
+            elif op == 0xBF:
+                r[d] = r[s]
+            elif op == 0xBC:
+                r[d] = r[s] & 0xFFFF_FFFF
+            elif op == 0xB7:
+                r[d] = imm & full
+            elif op == 0x07:
+                r[d] = r[d] + imm & full
+            elif op == 0x77:
+                r[d] >>= imm
+            elif op == 0x85:
+                r[0] = self._helper(imm, r)
+            else:
+                signed = ctypes.c_int32(r[d] & 0xFFFF_FFFF).value
+                # Opcodes from linux/bpf.h: JA, JEQ, JNE; JMP32 with JSGE, JSLE
+                jump = {0x05: True, 0x15: r[d] == imm, 0x55: r[d] != imm, 0x76: signed >= imm, 0xD6: signed <= imm}
+                pc += off if jump[op] else 0
+        raise AssertionError("it doesn't end")
+
+    def _helper(self, number: int, r: list[int]) -> int:
+        if number == em.BPF_FUNC_PROBE_READ_KERNEL:
+            self._store(r[1], r[2], self._load(r[3], r[2]))
+        elif number == em.BPF_FUNC_GET_CURRENT_PID_TGID:
+            return self.pid << 32 | 99
+        elif number == em.BPF_FUNC_GET_CURRENT_COMM:
+            self._store(r[1], r[2], int.from_bytes(b"app", "little"))
+        elif number == em.BPF_FUNC_GET_CURRENT_CGROUP_ID:
+            return 1234
+        elif number == em.BPF_FUNC_MAP_LOOKUP_ELEM:
+            pid = self._load(r[2], 4)
+            return 0x9000_0000 + pid * 4096 if pid in self.map else 0
+        elif number == em.BPF_FUNC_MAP_UPDATE_ELEM:
+            self.map[self._load(r[2], 4)] = bytearray(self._load(r[3], 56).to_bytes(56, "little"))
+        return 0
+
+
+@pytest.mark.parametrize("family", [em.AF_INET, em.AF_INET6])
+def test_the_programs_count_what_was_sent_and_received(family):
+    vm = Vm(family, bytes([93, 184, 1, 1]))
+    send, recv = (em.build_sock_tracepoint_prog(3, tx, with_identity=True)[0] for tx in (True, False))
+    vm.run(send, 1000)
+    vm.run(send, 500)
+    vm.run(recv, 70000)
+    for nothing in (0, -11, -104):  # closed, "try again", an error: not traffic
+        vm.run(recv, nothing)
+        vm.run(send, nothing)
+    assert set(vm.map) == {42}
+    assert struct.unpack("<QQQQ16sQ", vm.map[42]) == (1500, 70000, 2, 1, b"app".ljust(16, b"\0"), 1234)
+
+
+@pytest.mark.parametrize(("family", "daddr"), [(em.AF_INET, bytes([127, 0, 0, 1])), (1, bytes(4))])
+def test_loopback_and_unix_sockets_are_not_counted(family, daddr):
+    vm = Vm(family, daddr)
+    vm.run(em.build_sock_tracepoint_prog(3, True, with_identity=True)[0], 1000)
+    assert vm.map == {}
+
+
 # --- counting --------------------------------------------------------------------------------------
 def test_traffic_survives_processes_and_reused_ids():
     who = {7: nm.Process("/usr/bin/a", 1000)}
@@ -80,8 +190,9 @@ def test_history_is_private_capped_and_pruned(tmp_path, monkeypatch):
 
 
 def test_a_damaged_history_starts_empty(tmp_path):
-    (tmp_path / "h.json").write_text("{nope")
-    assert nm.History(tmp_path / "h.json").days == {}
+    for text in ("{nope", "[]", '{"2026-12-22": {"0": {"/a": [1, 2]}}}', '{"version": 1}'):
+        (tmp_path / "h.json").write_text(text)
+        assert nm.History(tmp_path / "h.json").days == {}
 
 
 # --- the socket ------------------------------------------------------------------------------------

@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Network use counts as use on the Unused Apps page, also from when Blocker wasn't open.
 
 ### Fixed
-- **The eBPF monitor showed no traffic.** It read the kernel's counters from the wrong addresses.
+- **The eBPF monitor showed no traffic.** It read the kernel's counters from the wrong addresses, and its programs counted failed calls instead of real ones. The tests now run the programs.
 
 ## [0.29.0] - 2026-12-22
 

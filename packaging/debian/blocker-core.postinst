@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+# The network monitor is off until you turn it on. When it runs, an update restarts it.
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload || true
+    deb-systemd-invoke try-restart blocker-netmon.service || true
+fi
+
+#DEBHELPER#

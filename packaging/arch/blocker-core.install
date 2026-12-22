@@ -1,0 +1,11 @@
+# The network monitor is off until you turn it on. When it runs, an update restarts it.
+
+post_upgrade() {
+    [ -d /run/systemd/system ] && systemctl try-restart blocker-netmon.service 2>/dev/null
+    return 0
+}
+
+pre_remove() {
+    [ -d /run/systemd/system ] && systemctl disable --now blocker-netmon.service 2>/dev/null
+    return 0
+}

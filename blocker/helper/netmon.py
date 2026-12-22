@@ -29,6 +29,7 @@ from blocker.helper import ebpf_monitor as em
 
 SOCKET_PATH = Path("/run/blocker-netmon/socket")
 HISTORY_PATH = Path("/var/lib/blocker-netmon/history.json")
+HISTORY_VERSION = 1
 KEEP_DAYS = 90
 MAX_EXES_PER_DAY = 1000
 SAVE_S = 300
@@ -93,10 +94,10 @@ class History:
     def __init__(self, path: Path = HISTORY_PATH) -> None:
         self.path = path
         self.days: dict[str, dict[str, dict[str, list[int]]]] = {}
-        with contextlib.suppress(OSError, ValueError):
+        with contextlib.suppress(OSError, ValueError, KeyError):
             data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                self.days = data
+            if isinstance(data, dict) and data.get("version") == HISTORY_VERSION:
+                self.days = data["days"]
         self.dirty = False
 
     def add(self, delta: dict[tuple[int, str], list[int]], day: str | None = None) -> None:
@@ -117,7 +118,7 @@ class History:
         tmp = self.path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(self.days, fh, separators=(",", ":"))
+            json.dump({"version": HISTORY_VERSION, "days": self.days}, fh, separators=(",", ":"))
         tmp.replace(self.path)
         self.dirty = False
 
