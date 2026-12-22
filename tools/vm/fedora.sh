@@ -7,7 +7,8 @@ cd "$(dirname "$0")"
 
 say "Set up"
 [ "$(getenforce)" = Enforcing ] || { echo "SELinux isn't enforcing"; exit 1; }
-dnf -y -q install ./blocker-core-[0-9]*.rpm firefox >/tmp/dnf.log 2>&1 || { tail -20 /tmp/dnf.log; exit 1; }
+dnf -y -q install ./blocker-core-[0-9]*.rpm firefox xdg-utils desktop-file-utils \
+    xdg-desktop-portal xdg-desktop-portal-gtk xorg-x11-server-Xvfb >/tmp/dnf.log 2>&1 || { tail -20 /tmp/dnf.log; exit 1; }
 rpm -q blocker-core firefox selinux-policy-targeted policycoreutils
 set_up_user
 cp /usr/bin/curl /usr/bin/lab-fetch

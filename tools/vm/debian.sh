@@ -14,7 +14,8 @@ export DEBIAN_FRONTEND=noninteractive
 say "Set up"
 cloud-init status --wait >/dev/null
 apt-get update -q >/tmp/apt.log 2>&1
-apt-get install -y -q ./blocker-core_*.deb apparmor curl libglib2.0-bin dbus-user-session >>/tmp/apt.log 2>&1 ||
+apt-get install -y -q ./blocker-core_*.deb apparmor curl libglib2.0-bin dbus-user-session xdg-utils \
+    desktop-file-utils xdg-desktop-portal xdg-desktop-portal-gtk xvfb >>/tmp/apt.log 2>&1 ||
     { tail -20 /tmp/apt.log; exit 1; }
 dpkg-query -W blocker-core apparmor bubblewrap xdg-dbus-proxy
 sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone 2>&1

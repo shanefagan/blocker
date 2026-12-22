@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-22 22:29+0000\n"
+"POT-Creation-Date: 2026-12-22 23:14+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -173,11 +173,11 @@ msgstr ""
 msgid "listens for local network discovery ({services})"
 msgstr ""
 
-#: blocker/backends/sandbox_launch.py:254
+#: blocker/backends/sandbox_launch.py:256
 msgid "This system stops sandboxes. Run blockerctl apply once, and Bubblewrap may make them."
 msgstr ""
 
-#: blocker/backends/sandbox_launch.py:366
+#: blocker/backends/sandbox_launch.py:368
 #, python-brace-format
 msgid "{app}: sandbox started with limits"
 msgstr ""

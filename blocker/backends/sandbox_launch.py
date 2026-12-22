@@ -199,6 +199,8 @@ def start_dbus_proxy(profile: BwrapProfile, identity: portal_files.PortalIdentit
 def _start_identified_proxy(profile: BwrapProfile, warnings: list[str]) -> DbusProxy:
     """The proxy with a portal identity, or a plain one where that can't work."""
     if portal_files.documents_dir(profile.app_id) is None:
+        portal_files.start_documents()
+    if portal_files.documents_dir(profile.app_id) is None:
         return start_dbus_proxy(profile)
     identity = portal_files.PortalIdentity(profile)
     try:

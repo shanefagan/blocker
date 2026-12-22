@@ -28,7 +28,10 @@ if [ ! -s "$work/base.qcow2" ]; then
     *) echo "Don't know $distro"; exit 2 ;;
     esac
     echo "$base/$name"
-    curl -fsSL --retry 3 -o "$work/base.part" "$base/$name"
+    for _ in 1 2 3 4 5; do # mirrors drop connections: carry on where it stopped
+        curl -fsSL --retry 3 -C - -o "$work/base.part" "$base/$name" && break
+        sleep 5
+    done
     sum=$(curl -fsSL "$base/$list" | grep -F "$name" | grep -oE '[0-9a-f]{64,128}' | head -1)
     echo "$sum  $work/base.part" | $sums -c -
     mv "$work/base.part" "$work/base.qcow2"

@@ -7,8 +7,6 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 
 - [ ] **A second and third desktop.** Everything was tried on KDE. Run the app, the sandbox, the
       Wayland security context and the portals on GNOME and on Sway.
-- [ ] **A link clicked in a sandboxed app**, opening outside through the desktop's own portal, tried for
-      real.
 - [ ] **Formats that stay.** Write down what 1.x keeps stable (policy files, `blockerctl` output with
       `--json` and its exit codes, the D-Bus interface, the history database) and test it against
       files saved by older versions.
@@ -38,7 +36,7 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 
 - [x] Removing Blocker breaks nothing, and `blockerctl undo-all` puts everything back (0.33.0)
 - [x] Installed, used and removed on real Debian 13, Ubuntu 24.04 and 26.04 and Fedora in CI, with
-      sandboxed apps started from the menu and at login (0.33.0)
+      sandboxed apps started from the menu and at login, and a link clicked in one (0.33.0)
 - [x] A first start that explains itself, and the Review page (0.33.0)
 - [x] Sandboxes the desktop recognises, so apps have to ask before capturing the screen (0.31.0)
 - [x] SELinux as a kernel layer, tested on Fedora in CI (0.32.0)

@@ -39,6 +39,7 @@ polkit.addRule(function(action, subject) {
 });
 JS
     systemctl try-restart polkit
+    systemctl restart user@1000 # its session bus may have come with the packages
     sleep 2
 }
 
@@ -67,12 +68,38 @@ where() { # where COMMAND: "sandbox args:…" or "outside args:…"
 from_menu() { where "gio launch \$HOME/.local/share/applications/org.example.lab-where.desktop /etc/os-release || true; sleep 6"; }
 at_login() { # start what a desktop session starts at login, through systemd as KDE and GNOME do
     sudo -u tester mkdir -p /home/tester/.config/systemd/user
-    printf '[Unit]\nWants=xdg-desktop-autostart.target\nBefore=xdg-desktop-autostart.target\n' |
+    printf '[Unit]\nWants=graphical-session.target xdg-desktop-autostart.target\nBefore=xdg-desktop-autostart.target\n' |
         sudo -u tester tee /home/tester/.config/systemd/user/lab-session.target >/dev/null
     since=$(date +%s)
     as systemctl --user stop lab-session.target xdg-desktop-autostart.target
     where "systemctl --user set-environment XDG_CURRENT_DESKTOP=KDE; systemctl --user daemon-reload
         systemctl --user start lab-session.target; sleep 6; journalctl --user -o cat --since=@$since | grep -v '^here'"
+}
+
+# A link clicked in a sandboxed app has to open in the browser outside, through the desktop portal
+links() {
+    say "A link clicked in a sandboxed app"
+    # Without a display xdg-open looks for text browsers only, and the portal's dialogs don't start
+    runuser -u tester -- Xvfb :0 -nolisten tcp >/dev/null 2>&1 &
+    as systemctl --user set-environment DISPLAY=:0
+    printf '#!/bin/sh\nexport DISPLAY=:0\nxdg-open "https://example.org/clicked?a=1&b=2"; echo "lab-click $?"; sleep 4\n' > /usr/bin/lab-click
+    printf '#!/bin/sh\necho "$(readlink /proc/self/ns/mnt) $*" > "$HOME/clicked"\n' > /usr/bin/lab-browser
+    chmod 755 /usr/bin/lab-click /usr/bin/lab-browser
+    menu_entry lab-click
+    menu_entry lab-browser
+    echo 'MimeType=x-scheme-handler/https;x-scheme-handler/http;' >> /usr/share/applications/org.example.lab-browser.desktop
+    update-desktop-database -q
+    sudo -u tester sh -c 'mkdir -p ~/.config; printf "[Default Applications]\nx-scheme-handler/https=org.example.lab-browser.desktop\n" > ~/.config/mimeapps.list'
+    policy lab-click 'sandbox: every-launch'
+    want "apply" "Applied" as blockerctl apply --yes
+    want "the click is taken" "lab-click 0" \
+        as sh -c 'gio launch ~/.local/share/applications/org.example.lab-click.desktop; sleep 8'
+    want "the browser gets the link" "https://example.org/clicked.a=1&b=2" cat /home/tester/clicked
+    want "outside the sandbox" "$(readlink /proc/self/ns/mnt | tr -d '[]')" sh -c 'tr -d "[]" </home/tester/clicked'
+    if [ ! -s /home/tester/clicked ]; then
+        find /home/tester -name clicked -exec tail -n +1 {} +
+        journalctl _UID=1000 -b --no-pager -o cat | grep -i 'portal\|Xvfb' | tail -20
+    fi
 }
 
 sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real launch, at login too, and the way back
@@ -89,6 +116,8 @@ sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real laun
     as blockerctl probe org.example.lab-where | tee /tmp/probe.log >/dev/null
     want "the escape probe passes" "PASS" cat /tmp/probe.log
     want "in every check" "^0$" grep -c FAIL /tmp/probe.log
+
+    links
 
     say "Put everything back"
     want "undo-all lists it" "lab-where" as blockerctl undo-all

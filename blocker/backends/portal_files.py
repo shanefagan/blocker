@@ -53,6 +53,18 @@ def documents_dir(app_id: str) -> Path | None:
     return folder if folder.is_dir() else None
 
 
+def start_documents() -> None:
+    """Start the document portal and wait until its folder is there. The desktop starts it when an app
+    first asks, and the first app of a session may well be a sandboxed one that starts at login."""
+    from jeepney import DBusAddress, new_method_call
+    from jeepney.io.blocking import open_dbus_connection
+
+    name = "org.freedesktop.portal.Documents"
+    portal = DBusAddress("/org/freedesktop/portal/documents", bus_name=name, interface=name)
+    with contextlib.suppress(Exception), open_dbus_connection(bus="SESSION") as conn:  # no portal, or a slow one
+        conn.send_and_get_reply(new_method_call(portal, "GetMountPoint"), timeout=5)
+
+
 def flatpak_info(profile: BwrapProfile, instance: str) -> str:
     net = "shared=network;\n" if profile.share_net else ""
     return (

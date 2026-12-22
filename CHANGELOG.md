@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Removing Blocker no longer breaks apps.** Menu and login entries that start in a sandbox start the app directly once Blocker is gone. Entries from older versions are updated the first time you open Blocker or start one of the apps. Removing the package also takes its SELinux limits away.
 - **An app's extra menu actions, such as New Window, started it outside its sandbox.** They go through it now.
 - Sandboxing an app that has only a menu entry of your own deleted that entry when you took the sandbox away. It is put back now, and your changes to an entry are kept.
+- **Links and files didn't work in a sandboxed app that was the first of the session**, for example one that starts at login: the document portal wasn't running yet, so the desktop didn't recognise the sandbox. Blocker starts it first.
 - The background summary of AppArmor's log stopped until the next login when auditd rotated its log several times in a few seconds.
 - A sandbox that can't start says why on the desktop, also when it is started from the menu.
 

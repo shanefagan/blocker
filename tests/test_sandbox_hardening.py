@@ -435,3 +435,27 @@ def test_clearenv_preserves_wayland_only_and_dbus_env(monkeypatch):
     for name, value in bwrap.WAYLAND_ONLY_ENV:
         assert seen_after.get(name) == value
     assert seen_after.get("DBUS_SESSION_BUS_ADDRESS") == "unix:path=/run/user/4242/bus"
+
+
+def test_the_first_app_of_a_session_starts_the_document_portal(monkeypatch, tmp_path) -> None:
+    """Without its folder the sandbox gets no portal identity, and links and picked files don't work."""
+    from blocker.backends import portal_files
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    prof, started = _profile(app_id="org.example.First"), []
+
+    def portal_starts() -> None:
+        started.append(1)
+        (tmp_path / "doc" / "by-app" / "org.example.First").mkdir(parents=True)
+
+    monkeypatch.setattr(portal_files, "start_documents", portal_starts)
+    monkeypatch.setattr(sandbox_launch, "start_dbus_proxy", lambda _profile, identity=None: identity)
+    for _ in range(2):
+        identity = sandbox_launch._start_identified_proxy(prof, [])
+        assert identity is not None
+        identity.close()
+    assert started == [1]  # only when it isn't there yet
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "none"))
+    monkeypatch.setattr(portal_files, "start_documents", lambda: None)  # a desktop without portals
+    assert sandbox_launch._start_identified_proxy(prof, []) is None
