@@ -96,7 +96,10 @@ jobs:
       LC_ALL: C.UTF-8
     steps:
       - name: Install rpm tooling
-        run: dnf -y install git rpm-build rpmlint just dnf-plugins-core glibc-langpack-en
+        run: |
+          # Leave a crawling mirror for the next one instead of sitting out the job's time limit
+          printf 'minrate=500k\ntimeout=10\nretries=10\nmax_parallel_downloads=10\n' >> /etc/dnf/dnf.conf
+          dnf -y install git rpm-build rpmlint just dnf-plugins-core glibc-langpack-en
       - uses: actions/checkout@v7
       - name: Install the spec's BuildRequires
         run: dnf -y builddep packaging/rpm/blocker.spec
