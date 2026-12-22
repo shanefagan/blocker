@@ -238,3 +238,19 @@ def test_apparmor_page_banner_and_settings(monkeypatch):
     (act,) = page.queue.actions
     assert act.kind == "audit_retention" and act.argv == ["32", "10"] and act.old_content == "8 5"
     _ = app
+
+
+def test_loud_profiles_are_the_ones_filling_the_log():
+    now = time.mktime(time.strptime("2026-12-22 10:00", "%Y-%m-%d %H:%M"))
+    today, yesterday = log_digest._day(now), log_digest._day(now - 86400)
+    digest = log_digest.Digest()
+    digest.days[yesterday] = {
+        "ghostty": {"allowed": 140_000, "denied": 0},
+        "discord": {"allowed": 0, "denied": 80},
+    }
+    digest.days[today] = {"ghostty": {"allowed": 7_000, "denied": 0}, "makepkg": {"allowed": 30_000, "denied": 0}}
+    loud = log_digest.loud_profiles(digest, now)
+    assert [p for p, _, _ in loud] == ["ghostty"]
+    _, per_day, share = loud[0]
+    assert per_day == 73_500 and 0.82 < share < 0.84
+    assert log_digest.loud_profiles(log_digest.Digest(), now) == []

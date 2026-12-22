@@ -148,9 +148,15 @@ def test_recorded_modes_are_restored(aa_dir, tmp_path, monkeypatch):
     assert item.layer == "mode" and "complain mode now" in item.reason
     assert "flags=(complain)" not in item.actions[0].new_content
 
-    flags.write_text(apparmor.update_blocker_flags_conf_text("", "gone", AppArmorMode.ENFORCE))
-    p = plan.build_plan([], _profiles(aa_dir))
-    assert p.items == [] and "no such profile" in p.notes[0]
+    # a recorded mode for a profile that isn't installed any more is forgotten, once you apply it
+    text = apparmor.update_blocker_flags_conf_text("", "btop", AppArmorMode.COMPLAIN)
+    flags.write_text(apparmor.update_blocker_flags_conf_text(text, "gone", AppArmorMode.ENFORCE))
+    (item,) = plan.build_plan([], _profiles(aa_dir)).items
+    assert item.subject == "99-blocker.conf" and "gone" in item.change and "not installed" not in item.change
+    assert "no profile named gone is installed" in item.reason
+    assert "gone" not in item.actions[0].new_content and "btop complain" in item.actions[0].new_content
+    flags.write_text(item.actions[0].new_content)
+    assert plan.build_plan([], _profiles(aa_dir)).items == []
 
 
 def test_stale_copies_are_refreshed(aa_dir):

@@ -4,6 +4,16 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-22
+
+### Added
+- **Suggested AppArmor rules worth keeping.** A rule made from one log line named that exact path: your USB hub's place on the PCI bus, a Flatpak build's hash, one icon of thousands. Suggestions now use apparmor.d's variables for those parts (`@{pci}`, `@{int}`, `@{hex64}`; plain globs for reads where they aren't defined), swap in a stock abstraction where one covers the reads (USB device details become `include <abstractions/devices-usb-read>`), and fold five or more files in one folder into `folder/*`, never for a shallow folder such as your home, `~/.local/share`, `/etc` or the runtime folder, nor a sensitive one. On this machine, 104 rules for System Settings became one include. Blocker's summary folds a full day's rules instead of dropping new ones.
+- **Keep Blocked, Stop Logging.** Beside "Allow", each observed denial can get an explicit `deny` rule in `local/`: AppArmor blocks it without logging it, so the log keeps only what still needs a decision (Discord looking at your Steam library, curl reading `~/.ssh/known_hosts`).
+- **What fills the log.** `blockerctl status`, the AppArmor Log dialog and the lost-log banner name a profile that wrote at least a quarter of AppArmor's messages lately (and 5,000 a day), with a way to its page. A terminal in Complain mode logs everything you run in it: here Ghostty wrote 147,000 messages in two days and pushed 16 hours of everyone else's log out of auditd.
+
+### Changed
+- A recorded mode for a profile that isn't installed any more (removed, or renamed by an update) is now a plan item that forgets it, instead of a note on every `status`.
+
 ## [0.22.1] - 2026-12-21
 
 ### Fixed

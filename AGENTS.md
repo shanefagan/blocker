@@ -35,7 +35,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `audit_log.py` — Where AppArmor logs (journal or auditd's `/var/log/audit`), whether it's readable, auditd's settings and the typed `log_group` / `audit_retention` changes. `log_digest.py` — Blocker's incremental per-day summary of that log (inode + offset, journal cursor, watched spans, losses) and the optional background units in `packaging/systemd/`.
   - `net_intel.py`, `display_intel.py`, `flow_graph.py` — Network exposure, Wayland vs XWayland, the flow map.
   - `priv_intel.py`, `portal_intel.py`, `autostart_intel.py` — Privilege tiers, portal permission store (jeepney), login autostart.
-  - `log_tuner.py`, `enforce_advisor.py`, `profile_cloner.py` — Denials to rules, the Complain soak check, similar-profile suggestions.
+  - `log_tuner.py`, `enforce_advisor.py`, `profile_cloner.py` — Denials to rules, the Complain soak check, similar-profile suggestions. `rule_shapes.py` — makes suggested rules worth keeping: machine-specific segments to apparmor.d variables (globs only for reads where those aren't defined), stock abstractions for what they cover, `folder/*` for five or more files (never a shallow or sensitive folder), and the silent `deny` for Keep Blocked.
   - `sync_bundle.py` — Rule export and import. `system_posture.py` — read-only platform and kernel checks.
 - `blocker/helper/` — Run as root through `pkexec`: `privileged_apply.py` (the transactional, allowlisted helper) and `ebpf_monitor.py`.
 - `blocker/ui/` — The Qt6 app. `theme.py` holds every colour; `plan_dialog.py`, `diff_dialog.py` review changes before applying; `ebpf_client.py` drives the eBPF monitor helper over `QProcess`.

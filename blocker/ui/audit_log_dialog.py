@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import shutil
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -40,6 +40,7 @@ class LogInfo:
     background: bool = False
     growth_mb_day: float | None = None
     free_mb: float | None = None
+    loud: list[tuple[str, float, float]] = field(default_factory=list)  # (profile, a day, share)
 
 
 def free_space_mb() -> float | None:
@@ -80,6 +81,7 @@ def preset_fits(size: int, count: int, info: LogInfo) -> bool:
 
 class AuditLogDialog(QDialog):
     reviewRequested = Signal()
+    showProfile = Signal(str)  # the AppArmor page selects this profile
 
     def __init__(self, queue: ChangeQueue, info: LogInfo, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -113,6 +115,31 @@ class AuditLogDialog(QDialog):
         bg_note.setWordWrap(True)
         bg.body_layout.addWidget(bg_note)
         root.addWidget(bg)
+
+        if info.loud:
+            loud_box = PanelBox(tr("What fills the log"))
+            loud_note = QLabel(
+                tr(
+                    "One noisy profile pushes every other profile's messages out of auditd's log before Blocker "
+                    "reads them. On its page, allow what it needs or keep the rest blocked without logging; set "
+                    "it unconfined if it runs everything you start (a terminal or build tool)."
+                )
+            )
+            loud_note.setWordWrap(True)
+            loud_box.body_layout.addWidget(loud_note)
+            for prof, per_day, share in info.loud:
+                row = QHBoxLayout()
+                lbl = QLabel(
+                    tr("{profile}: {share} of the log, {n} messages a day").format(
+                        profile=prof, share=f"{share:.0%}", n=f"{per_day:,.0f}"
+                    )
+                )
+                row.addWidget(lbl, stretch=1)
+                show = QPushButton(tr("Show Profile"))
+                show.clicked.connect(lambda _=False, p=prof: self._show_profile(p))
+                row.addWidget(show)
+                loud_box.body_layout.addLayout(row)
+            root.addWidget(loud_box)
 
         self.size_combo: QComboBox | None = None
         if info.state.running:
@@ -191,6 +218,10 @@ class AuditLogDialog(QDialog):
         return " ".join(parts)
 
     # -- actions ------------------------------------------------------------
+    def _show_profile(self, profile: str) -> None:
+        self.showProfile.emit(profile)
+        self.accept()
+
     def _sync_size_btn(self) -> None:
         if self.size_combo is None:
             return

@@ -55,6 +55,7 @@ from blocker.backends.enforce_advisor import (
 )
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
+from blocker.backends.rule_shapes import deny_rule
 from blocker.i18n import tr, trn
 from blocker.models import (
     AppArmorManagedOverrides,
@@ -197,8 +198,12 @@ class AppArmorProfileEditor(QWidget):
 
         # Interactive Denial / Complaint Log Tuner Panel (shown only when journal events exist)
         self.log_tuner_panel = PanelBox(
-            tr("Observed Denials & Complaints (journalctl — Last 7 Days)"),
-            tr("Select an observed access below to append an allow rule into /etc/apparmor.d/local/<profile>"),
+            tr("Observed Denials & Complaints (Last 7 Days)"),
+            tr(
+                "Allow an observed access in /etc/apparmor.d/local/<profile>, or keep it blocked without "
+                "logging it. Rules cover a device's whole class, a folder of files or a stock abstraction "
+                "where they safely can."
+            ),
         )
         self.log_table = QTableWidget(0, 4)
         self.log_table.setHorizontalHeaderLabels(
@@ -210,6 +215,7 @@ class AppArmorProfileEditor(QWidget):
         self.log_table.setAlternatingRowColors(True)
         self.log_table.verticalHeader().setVisible(False)
         self.log_table.setMaximumHeight(130)
+        self.log_table.itemSelectionChanged.connect(self._update_log_buttons)
         lhdr = self.log_table.horizontalHeader()
         lhdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         lhdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -225,6 +231,15 @@ class AppArmorProfileEditor(QWidget):
         self.allow_log_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 4px 12px; }")
         self.allow_log_btn.clicked.connect(self._allow_selected_log_suggestion)
         lt_row.addWidget(self.allow_log_btn)
+        self.block_log_btn = QPushButton(tr("Keep Blocked, Stop Logging"))
+        self.block_log_btn.setToolTip(
+            tr(
+                "Adds an explicit deny rule to local/: AppArmor blocks this access without logging it, so the "
+                "log keeps only what still needs a decision. In Complain mode the access is blocked too."
+            )
+        )
+        self.block_log_btn.clicked.connect(self._block_selected_log_suggestion)
+        lt_row.addWidget(self.block_log_btn)
         self.log_tuner_panel.body_layout.addLayout(lt_row)
         self.log_tuner_panel.setVisible(False)
         self.vbox.addWidget(self.log_tuner_panel)
@@ -704,17 +719,24 @@ class AppArmorProfileEditor(QWidget):
             rule_item = QTableWidgetItem(sug.suggested_rule)
             rule_item.setFont(bold)
             self.log_table.setItem(r, 2, rule_item)
-            note = f"{sug.operation}" + (f" · ⚠ {sug.sensitive_warning}" if sug.sensitive_warning else "")
+            note = sug.operation
+            if sug.covers > 1:
+                note += " · " + trn("covers {n} logged path", "covers {n} logged paths", sug.covers).format(
+                    n=sug.covers
+                )
+            if sug.sensitive_warning:
+                note += f" · ⚠ {sug.sensitive_warning}"
             self.log_table.setItem(r, 3, QTableWidgetItem(note))
 
         self.log_table.selectRow(0)
         self.log_tuner_hint.setText(
             trn(
-                "{n} suggested rule. Select it, click '+ Allow Selected Rule in local/', then review the diff.",
-                "{n} suggested rules. Select one, click '+ Allow Selected Rule in local/', then review the diff.",
+                "{n} suggested rule. Allow it or keep it blocked, then review the diff.",
+                "{n} suggested rules. Select one, allow it or keep it blocked, then review the diff.",
                 len(items),
             ).format(n=len(items))
         )
+        self._update_log_buttons()
         self.log_tuner_panel.setVisible(True)
 
     def _allow_selected_log_suggestion(self) -> None:
@@ -732,11 +754,30 @@ class AppArmorProfileEditor(QWidget):
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return
+        self._append_extra_rule(sug.suggested_rule)
+
+    def _selected_log_suggestion(self) -> AppArmorLogSuggestion | None:
+        row = self.log_table.currentRow()
+        return self._current_suggestions[row] if 0 <= row < len(self._current_suggestions) else None
+
+    def _update_log_buttons(self) -> None:
+        sug = self._selected_log_suggestion()
+        self.allow_log_btn.setEnabled(sug is not None)
+        self.block_log_btn.setEnabled(sug is not None and deny_rule(sug.suggested_rule) is not None)
+
+    def _append_extra_rule(self, rule: str) -> None:
         cur_lines = [ln.strip() for ln in self.extra_raw_edit.toPlainText().splitlines() if ln.strip()]
-        if sug.suggested_rule not in cur_lines:
-            cur_lines.append(sug.suggested_rule)
+        if rule not in cur_lines:
+            cur_lines.append(rule)
             self.extra_raw_edit.setPlainText("\n".join(cur_lines) + "\n")
             self._refresh_live_preview()
+
+    def _block_selected_log_suggestion(self) -> None:
+        """Keep the selected access blocked with an explicit deny, which AppArmor doesn't log."""
+        sug = self._selected_log_suggestion()
+        rule = deny_rule(sug.suggested_rule) if sug is not None else None
+        if rule is not None:
+            self._append_extra_rule(rule)
 
     def _collect_overrides(self) -> AppArmorManagedOverrides:
         if self._profile is None:

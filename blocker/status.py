@@ -84,8 +84,14 @@ def status_report(
         audit = audit_log_state()
         report["health"]["apparmor_log"] = "unreadable" if audit.blind else "auditd" if audit.running else "journal"
         if audit.running and not audit.blind:  # reading it also extends Blocker's notes of it
+            from blocker.backends import log_digest
+
             watched = scan_complain_activity(7).watched_since or time.time()
             report["health"]["apparmor_log_watched_hours"] = round((time.time() - watched) / 3600, 1)
+            report["health"]["apparmor_log_loud"] = [
+                {"profile": prof, "per_day": round(per_day), "share": round(share, 2)}
+                for prof, per_day, share in log_digest.loud_profiles(log_digest.update())
+            ]
         report["layers"]["apparmor_profiles"] = {
             "enforce": modes.get(AppArmorMode.ENFORCE.value, 0),
             "complain": modes.get(AppArmorMode.COMPLAIN.value, 0),
@@ -167,6 +173,13 @@ def format_status(report: dict[str, Any]) -> str:
             lines.append(
                 f"           AppArmor's log watched for {hours:.0f} of the {7 * 24} hours the Enforce check wants "
                 "(auditd keeps only the newest part; run Blocker or this daily)"
+            )
+        for loud in health.get("apparmor_log_loud") or []:
+            lines.append(
+                f"           {loud['profile']} wrote {loud['share']:.0%} of AppArmor's log lately "
+                f"({loud['per_day']:,} messages a day), pushing other profiles' messages out before Blocker "
+                "reads them: allow or keep blocked what it's suggested on the AppArmor page, or set it "
+                "unconfined if it runs everything (a terminal or build tool)"
             )
         if health.get("apparmor_log") == "unreadable":
             lines.append(

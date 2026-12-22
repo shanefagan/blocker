@@ -165,6 +165,11 @@ class AppArmorPage(QWidget):
                 "auditd deleted AppArmor's log from {start} to {end} before Blocker read it, so the Enforce check "
                 "only counts from {end}."
             ).format(start=start, end=end)
+            if info.loud:
+                prof, _per_day, share = info.loud[0]
+                text += " " + tr("Most of the log came from {profile} ({share}); see Log Settings.").format(
+                    profile=prof, share=f"{share:.0%}"
+                )
             if not info.background:
                 text += " " + tr("Blocker can summarise the log in the background, whenever auditd rotates it.")
                 self._audit_fix = "background"
@@ -206,8 +211,15 @@ class AppArmorPage(QWidget):
     def open_log_settings(self) -> None:
         dlg = AuditLogDialog(self.queue, self._log_info, self)
         dlg.reviewRequested.connect(self.editor.reviewRequested.emit)
+        dlg.showProfile.connect(self._show_profile_named)
         dlg.exec()
         self.set_log_info(self._log_info)
+
+    def _show_profile_named(self, name: str) -> None:
+        """Select a profile by its name in AppArmor's log (which can differ from its file name)."""
+        match = next((p.filename for p in self._profiles if p.profile_name == name or p.filename == name), None)
+        if match is not None:
+            self.select_profile_by_filename(match)
 
     def select_profile_by_filename(self, filename: str) -> None:
         # Ensure filter allows finding it

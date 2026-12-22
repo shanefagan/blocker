@@ -335,10 +335,11 @@ def _mode_items(profiles: dict[str, AppArmorProfile], plan: Plan) -> None:
 
     entries = recorded_entries()
     _flags_name_item(entries, plan)
+    stale: list[str] = []
     for key, want in sorted(entries.items()):
         prof = _recorded_profile(key, profiles)
         if prof is None:
-            plan.notes.append(f"99-blocker.conf sets {key} to {want.value}, but no such profile is installed")
+            stale.append(key)
             continue
         fname = prof.filename
         if prof.is_disabled:
@@ -366,6 +367,49 @@ def _mode_items(profiles: dict[str, AppArmorProfile], plan: Plan) -> None:
                 actions=actions,
             )
         )
+    if stale:
+        _stale_entries_item(stale, plan)
+
+
+def _stale_entries_item(stale: list[str], plan: Plan) -> None:
+    """Forget recorded modes of profiles that aren't installed (removed, or renamed by an update).
+    Folded into the rename item when there is one: both rewrite the same file."""
+    from blocker.backends.apparmor import AA_INSTALL_FLAGS_FILE, update_blocker_flags_conf_text
+
+    names = ", ".join(stale)
+    rename = next((i for i in plan.items if i.layer == "mode" and i.subject == AA_INSTALL_FLAGS_FILE.name), None)
+    if rename is not None:
+        act = rename.actions[0]
+        text = act.new_content
+    else:
+        act = None
+        text = AA_INSTALL_FLAGS_FILE.read_text(encoding="utf-8", errors="replace")
+    new = text
+    for key in stale:
+        new = update_blocker_flags_conf_text(new, key, AppArmorMode.DISABLED)
+    if act is not None:
+        act.new_content = new
+        rename.change += f", and forget the modes of {names}"
+        rename.reason += f"; no profile named {names} is installed"
+        return
+    plan.items.append(
+        PlanItem(
+            "mode",
+            AA_INSTALL_FLAGS_FILE.name,
+            f"Forget the modes of {names} in {AA_INSTALL_FLAGS_FILE.name}",
+            f"no profile named {names} is installed (removed, or renamed by an update); "
+            "if one comes back it starts in its packaged mode",
+            actions=[
+                PrivilegedAction(
+                    kind="write_file",
+                    description=f"Forget the modes of {names} in {AA_INSTALL_FLAGS_FILE.name} (plan)",
+                    target_path=str(AA_INSTALL_FLAGS_FILE),
+                    old_content=text,
+                    new_content=new,
+                )
+            ],
+        )
+    )
 
 
 def _copy_items(profiles: dict[str, AppArmorProfile], plan: Plan) -> None:

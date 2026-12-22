@@ -109,6 +109,7 @@ def _log_info() -> LogInfo:
         background=log_digest.background_enabled(),
         growth_mb_day=log_digest.growth_per_day(),
         free_mb=free_space_mb(),
+        loud=log_digest.loud_profiles(digest, now),
     )
 
 

@@ -60,7 +60,7 @@ def _private_home_paths(tmp_path, monkeypatch):
 def _no_host_audit_log(tmp_path, monkeypatch):
     """Tests never see the machine's auditd or journal: no daemon, no log, nothing cached between tests."""
     from blocker import settings
-    from blocker.backends import audit_log, log_digest
+    from blocker.backends import audit_log, log_digest, rule_shapes
 
     monkeypatch.setattr(log_digest, "DIGEST_PATH", tmp_path / "home/.local/share/blocker/apparmor_digest.json")
     monkeypatch.setattr(log_digest, "_read_journal", lambda digest, days: [])
@@ -73,8 +73,12 @@ def _no_host_audit_log(tmp_path, monkeypatch):
     monkeypatch.setattr(audit_log, "auditd_running", lambda: False)
     monkeypatch.setattr(audit_log, "AUDITD_CONF", tmp_path / "auditd.conf")
     audit_log._cache.clear()
+    # suggested-rule shaping reads the host's tunables and abstractions: tests get an empty apparmor.d
+    monkeypatch.setattr(rule_shapes, "APPARMOR_ROOT", tmp_path / "etc-apparmor.d")
+    rule_shapes._defined_variables.cache_clear()
     yield
     audit_log._cache.clear()
+    rule_shapes._defined_variables.cache_clear()
 
 
 @pytest.fixture

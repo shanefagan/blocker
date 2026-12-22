@@ -41,6 +41,7 @@ class AppArmorLogSuggestion:
     count: int = 1
     last_ts: float = 0.0
     sensitive_warning: str = ""
+    covers: int = 1  # logged rules this suggestion stands for (after generalising and folding)
 
 
 # Characters with meaning in AppArmor path rules (globs, alternations, variables, comments, quoting)

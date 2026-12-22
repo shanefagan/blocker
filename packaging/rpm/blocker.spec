@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.22.1
+Version:        0.23.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -127,6 +127,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.23.0-1
+- Rules worth keeping, Keep Blocked, what fills the log
+
 * Mon Dec 21 2026 Shane Fagan <mail@shanefagan.com> - 0.22.1-1
 - Keep the audit log folder readable after reboots
 

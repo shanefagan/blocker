@@ -31,6 +31,9 @@ DIGEST_PATH = Path.home() / ".local" / "share" / "blocker" / "apparmor_digest.js
 KEEP_DAYS = 30
 GAP = 3600.0  # reads this far apart still count as watching without a break
 MAX_RULES = 200  # per profile and day
+LOUD_DAYS = 2  # a loud profile: in the last LOUD_DAYS days ...
+LOUD_SHARE = 0.25  # ... at least this share of AppArmor's messages ...
+LOUD_PER_DAY = 5000  # ... and at least this many a day
 MAX_SAMPLES = 5
 RECENT_IDS = 5000  # events remembered to drop the same message read from journal and audit log
 _EVENT_RE = re.compile(r'audit\((\d+(?:\.\d+)?):(\d+)\):.*?apparmor="(ALLOWED|DENIED)"(.*)$')
@@ -179,8 +182,25 @@ def _read_journal(digest: Digest, since_days: int) -> list[str]:
     return []
 
 
+def _compact(rules: dict[str, list]) -> None:
+    """Fold a full day's rules (FOLD_AT files in one folder -> folder/*) to make room."""
+    from blocker.backends.rule_shapes import fold_map
+
+    for rule, target in fold_map(list(rules)).items():
+        entry = rules.pop(rule)
+        cur = rules.get(target)
+        if cur is None:
+            rules[target] = [entry[0], entry[1], f"{entry[2]} (and more)", *entry[3:]]
+            continue
+        cur[0] = "DENIED" if "DENIED" in (cur[0], entry[0]) else cur[0]
+        cur[3] += entry[3]
+        cur[4] = max(cur[4], entry[4])
+        cur[5] = cur[5] or entry[5]
+
+
 def _add_event(digest: Digest, ts: float, verdict: str, tail: str) -> None:
     from blocker.backends.log_tuner import parse_audit_kv, suggest_rule_from_kv
+    from blocker.backends.rule_shapes import folded_into, generalise
 
     kv = parse_audit_kv(tail)
     profile = kv.get("profile", "").split("//", 1)[0].strip()
@@ -199,11 +219,20 @@ def _add_event(digest: Digest, ts: float, verdict: str, tail: str) -> None:
         )
     if not rule:
         return
-    hit = rec["rules"].get(rule)
+    rule = generalise(rule)
+    rules = rec["rules"]
+    hit = rules.get(rule)
+    if hit is None and (into := folded_into(rule, rules)) is not None:
+        hit = rules[into]
+    if hit is None and len(rules) >= MAX_RULES:
+        _compact(rules)
+        hit = rules.get(rule)
+        if hit is None and (into := folded_into(rule, rules)) is not None:
+            hit = rules[into]
     if hit is None:
-        if len(rec["rules"]) >= MAX_RULES:
+        if len(rules) >= MAX_RULES:
             return
-        rec["rules"][rule] = [verdict, op, target_disp, 1, ts, warn]
+        rules[rule] = [verdict, op, target_disp, 1, ts, warn]
     else:
         hit[0] = "DENIED" if "DENIED" in (hit[0], verdict) else hit[0]
         hit[3] += 1
@@ -341,12 +370,32 @@ def suggestions(digest: Digest, window_days: int = 7, now: float | None = None):
                     cur.last_ts = max(cur.last_ts, last)
                     if verdict == "DENIED":
                         cur.event_type = "DENIED"
+    from blocker.backends.rule_shapes import shape
+
     by_prof: dict[str, list[AppArmorLogSuggestion]] = {}
     for item in grouped.values():
         by_prof.setdefault(item.profile, []).append(item)
-    for lst in by_prof.values():
-        lst.sort(key=lambda x: (0 if x.event_type == "DENIED" else 1, -x.count, x.suggested_rule))
-    return by_prof
+    return {prof: shape(lst) for prof, lst in by_prof.items()}
+
+
+def loud_profiles(digest: Digest, now: float | None = None) -> list[tuple[str, float, float]]:
+    """[(profile, messages a day, share of all)] for profiles that fill most of AppArmor's log, loudest
+    first. One noisy profile (a terminal in Complain runs everything you type under its profile)
+    pushes every other profile's messages out of auditd's log before Blocker can read them."""
+    now = time.time() if now is None else now
+    totals: dict[str, int] = {}
+    for day in _window_days(LOUD_DAYS - 1, now):  # today and the days before it
+        for prof, rec in digest.days.get(day, {}).items():
+            totals[prof] = totals.get(prof, 0) + rec.get("allowed", 0) + rec.get("denied", 0)
+    everything = sum(totals.values())
+    if not everything:
+        return []
+    out = [
+        (prof, n / LOUD_DAYS, n / everything)
+        for prof, n in totals.items()
+        if n / everything >= LOUD_SHARE and n / LOUD_DAYS >= LOUD_PER_DAY
+    ]
+    return sorted(out, key=lambda x: -x[2])
 
 
 def growth_per_day() -> float | None:

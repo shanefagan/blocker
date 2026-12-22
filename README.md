@@ -92,7 +92,10 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   otherwise Blocker's own copy (`blocker.<name>`), which it flags when a package update changes
   the original. Where `aa-install` manages modes, choices are kept in
   `/etc/apparmor/flags.d/99-blocker.conf` so updates don't reset them.
-- Turns recent denials into `local/` allow rules, with warnings for sensitive paths, and suggests
+- Turns recent denials into `local/` allow rules, with warnings for sensitive paths, or keeps
+  them blocked with an explicit deny that AppArmor doesn't log. Suggested rules cover a device's
+  class rather than its USB port, a folder rather than each file in it, and a stock abstraction
+  where one fits (USB device details become `abstractions/devices-usb-read`). It suggests
   Enforce only after a profile has run quietly in Complain for 7 days. It reads the journal and,
   where auditd runs, `/var/log/audit/audit.log`. That file is root-only by default; until your
   admin group may read it (one reviewed change on the AppArmor page), Blocker says it can't see
@@ -103,7 +106,8 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   Enforce check outlive auditd's rotation. **AppArmor Log…** on the AppArmor page turns on a
   background summary (a systemd user timer and path unit that run `blockerctl digest` when
   auditd rotates its log and hourly, as you) and sets how much log auditd keeps, offering only
-  sizes that fit the disk. Blocker says when auditd deleted log before it was read.
+  sizes that fit the disk. Blocker says when auditd deleted log before it was read, and which
+  profile filled it (a terminal in Complain mode logs everything run in it).
 - For apps without a profile, suggests similar confined profiles to adapt, keeping the original
   copyright and licence header.
 - Checks every staged change with `apparmor_parser` before asking for your password.
