@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+"""Blocker's system service, started by systemd for com.performativenonsense.Blocker1."""
+
+from blocker.helper.service import main
+
+raise SystemExit(main())

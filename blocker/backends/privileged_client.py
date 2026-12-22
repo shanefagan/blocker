@@ -1,4 +1,8 @@
-"""Single client for the root helper (`/usr/lib/blocker/blocker-apply` via pkexec)."""
+"""Single client for Blocker's root changes: the system service, else the helper through pkexec.
+
+The service (com.performativenonsense.Blocker1) runs the same transactions but asks Polkit about
+the kind of change, so rules can allow some without a password. pkexec stays for machines without
+the service (another init system, a container) and for installing packages, which the service won't do."""
 
 from __future__ import annotations
 
@@ -8,12 +12,19 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 SYSTEM_HELPER_BIN = Path("/usr/lib/blocker/blocker-apply")
 LOCAL_HELPER_SCRIPT = Path(__file__).resolve().parents[1] / "helper" / "privileged_apply.py"
 DEV_HELPER_ENV = "BLOCKER_DEV_HELPER"
+SERVICE_NAME = "com.performativenonsense.Blocker1"
+SERVICE_FILE = Path(f"/usr/share/dbus-1/system-services/{SERVICE_NAME}.service")
+NO_SERVICE_ENV = "BLOCKER_NO_SERVICE"  # =1 goes back to pkexec
+AUTH_WAIT_S = 300
 TX_ROOT = Path("/var/lib/blocker/transactions")
 TXID_RE = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{8}$")
 
@@ -125,7 +136,122 @@ def _loaded(raw: object) -> dict[str, dict[str, str]]:
     }
 
 
+class _ServiceMissing(Exception):
+    """The service can't be reached and nothing was changed, so pkexec can be tried instead."""
+
+
+_bus_lock = threading.Lock()
+_bus = None  # one connection, opened at the first change
+
+
+@contextmanager
+def _text_agent() -> Iterator[None]:
+    """In a terminal, let Polkit ask there when no desktop prompt is available (as systemctl does)."""
+    agent = shutil.which("pkttyagent")
+    if not agent or not sys.stdin.isatty():
+        yield
+        return
+    ready, signal = os.pipe()
+    cmd = [agent, "--fallback", "--process", str(os.getpid()), "--notify-fd", str(signal)]
+    proc = subprocess.Popen(cmd, pass_fds=(signal,))
+    os.close(signal)
+    os.read(ready, 1)  # registered, or gone
+    os.close(ready)
+    try:
+        yield
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+def _call_service(payload: dict, timeout: int) -> dict:
+    """One call to the service. Raises _ServiceMissing only when it can't have started the change."""
+    global _bus
+    try:
+        from jeepney import DBusAddress, MessageFlag, MessageType, new_method_call
+        from jeepney.io.blocking import open_dbus_connection
+    except ImportError as exc:
+        raise _ServiceMissing from exc
+    actions = payload.get("actions", [])
+    addr = DBusAddress("/com/performativenonsense/Blocker1", bus_name=SERVICE_NAME, interface=SERVICE_NAME)
+    if len(actions) == 1 and actions[0].get("kind") == "rollback_transaction":
+        call = new_method_call(addr, "Rollback", "sb", (str(actions[0].get("txid", "")), bool(actions[0].get("force"))))
+    else:
+        call = new_method_call(addr, "Apply", "s", (json.dumps(payload),))
+    call.header.flags |= MessageFlag.allow_interactive_authorization
+    with _bus_lock:
+        try:
+            if _bus is None:
+                _bus = open_dbus_connection(bus="SYSTEM")
+        except (OSError, KeyError, ValueError) as exc:
+            raise _ServiceMissing from exc
+        try:
+            with _text_agent():
+                reply = _bus.send_and_get_reply(call, timeout=timeout + AUTH_WAIT_S)
+        except TimeoutError:
+            return {"ok": False, "error": "Timed out waiting for Polkit authentication or command completion."}
+        except OSError as exc:
+            _bus = None
+            return {"ok": False, "error": f"The connection to Blocker's service was lost ({exc}). Check History."}
+    if reply.header.message_type is MessageType.method_return:
+        parsed = json.loads(reply.body[0])
+        return parsed if isinstance(parsed, dict) else {"ok": False, "error": "The service gave no result"}
+    fields = {getattr(k, "name", k): v for k, v in reply.header.fields.items()}
+    name, text = fields.get("error_name", ""), str(reply.body[0]) if reply.body else ""
+    short = name.removeprefix("org.freedesktop.DBus.Error.")
+    if short in ("ServiceUnknown", "NameHasNoOwner") or short.startswith("Spawn."):
+        raise _ServiceMissing(text)
+    return {"ok": False, "error": text or name, "denied": short in ("AccessDenied", "InteractiveAuthorizationRequired")}
+
+
+def service_available() -> bool:
+    return SERVICE_FILE.is_file() and os.environ.get(NO_SERVICE_ENV) != "1"
+
+
+def _result(parsed: dict) -> HelperResult:
+    results = parsed.get("results", []) if isinstance(parsed.get("results"), list) else []
+    txid = parsed.get("txid") if isinstance(parsed.get("txid"), str) and TXID_RE.match(parsed["txid"]) else None
+    ok = bool(parsed.get("ok", False))
+    inactive = bool(parsed.get("apparmor_inactive", False))
+    details, restore = "", []
+    if ok:
+        msg = "All security changes applied and recorded in history."
+        if inactive:
+            msg = (
+                "Saved and recorded in history. AppArmor is off in the kernel you booted, so the "
+                "AppArmor rules take effect the next time you boot with it enabled."
+            )
+    else:
+        msg, details, restore = _failure_summary(parsed, results, txid)
+    return HelperResult(
+        ok=ok,
+        message=msg,
+        results=results,
+        txid=txid,
+        rolled_back=bool(parsed.get("rolled_back", False)),
+        drifted=[str(x) for x in parsed.get("drifted", []) if isinstance(x, str)],
+        details=details,
+        apparmor_inactive=inactive,
+        restore_errors=restore,
+        loaded=_loaded(parsed.get("loaded")),
+    )
+
+
 def run_helper(payload: dict, *, timeout: int = 180) -> HelperResult:
+    installs = any(a.get("kind") == "pacman_install" for a in payload.get("actions", []))
+    if service_available() and not installs:
+        try:
+            parsed = _call_service(payload, timeout)
+        except _ServiceMissing:
+            pass  # nothing has happened yet: ask through pkexec instead
+        else:
+            if parsed.get("denied"):
+                return HelperResult(False, str(parsed["error"]), cancelled=True)
+            return _result(parsed)
+    return _run_pkexec(payload, timeout=timeout)
+
+
+def _run_pkexec(payload: dict, *, timeout: int) -> HelperResult:
     try:
         cmd = helper_command()
     except HelperUnavailableError as exc:
@@ -151,32 +277,7 @@ def run_helper(payload: dict, *, timeout: int = 180) -> HelperResult:
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, dict):
-            results = parsed.get("results", []) if isinstance(parsed.get("results"), list) else []
-            txid = parsed.get("txid") if isinstance(parsed.get("txid"), str) and TXID_RE.match(parsed["txid"]) else None
-            ok = bool(parsed.get("ok", False))
-            inactive = bool(parsed.get("apparmor_inactive", False))
-            details, restore = "", []
-            if ok:
-                msg = "All security changes applied and recorded in history."
-                if inactive:
-                    msg = (
-                        "Saved and recorded in history. AppArmor is off in the kernel you booted, so the "
-                        "AppArmor rules take effect the next time you boot with it enabled."
-                    )
-            else:
-                msg, details, restore = _failure_summary(parsed, results, txid)
-            return HelperResult(
-                ok=ok,
-                message=msg,
-                results=results,
-                txid=txid,
-                rolled_back=bool(parsed.get("rolled_back", False)),
-                drifted=[str(x) for x in parsed.get("drifted", []) if isinstance(x, str)],
-                details=details,
-                apparmor_inactive=inactive,
-                restore_errors=restore,
-                loaded=_loaded(parsed.get("loaded")),
-            )
+            return _result(parsed)
     combined = "\n".join(x for x in (stdout, res.stderr.strip()) if x)
     if not combined:
         return HelperResult(False, f"The helper exited with status {res.returncode} without saying why.")

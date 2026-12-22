@@ -849,6 +849,15 @@ def rollback_transaction(txid: str, uid: str, *, force: bool = False, tx_root: P
     }
 
 
+@contextlib.contextmanager
+def locked():
+    """One transaction at a time, whether pkexec or the system service runs it."""
+    STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    with (STATE_DIR / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def main() -> int:
     os.environ["PATH"] = SAFE_PATH
     os.umask(0o022)
@@ -867,13 +876,11 @@ def main() -> int:
         return 1
 
     try:
-        STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
-        lock = (STATE_DIR / "lock").open("w")  # held until exit: one transaction at a time
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if len(actions) == 1 and actions[0].get("kind") == "rollback_transaction":
-            out = rollback_transaction(str(actions[0].get("txid", "")), uid, force=bool(actions[0].get("force")))
-        else:
-            out = apply_plan(actions, uid)
+        with locked():
+            if len(actions) == 1 and actions[0].get("kind") == "rollback_transaction":
+                out = rollback_transaction(str(actions[0].get("txid", "")), uid, force=bool(actions[0].get("force")))
+            else:
+                out = apply_plan(actions, uid)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         out = {"ok": False, "results": [], "error": str(exc)}
     print(json.dumps(out))

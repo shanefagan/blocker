@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.28.0
+Version:        0.29.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -65,6 +65,12 @@ suits servers and remote management; install blocker for the desktop app.
 %pyproject_save_files blocker
 install -Dpm0755 blocker/helper/privileged_apply.py %{buildroot}%{_prefix}/lib/blocker/blocker-apply
 install -Dpm0755 blocker/helper/ebpf_monitor.py %{buildroot}%{_prefix}/lib/blocker/blocker-ebpf-monitor
+install -Dpm0755 packaging/blockerd %{buildroot}%{_prefix}/lib/blocker/blockerd
+install -Dpm0644 packaging/systemd/blockerd.service %{buildroot}%{_unitdir}/blockerd.service
+install -Dpm0644 packaging/dbus/com.performativenonsense.Blocker1.service \
+    %{buildroot}%{_datadir}/dbus-1/system-services/com.performativenonsense.Blocker1.service
+install -Dpm0644 packaging/dbus/com.performativenonsense.Blocker1.conf \
+    %{buildroot}%{_datadir}/dbus-1/system.d/com.performativenonsense.Blocker1.conf
 install -Dpm0644 packaging/blocker.desktop %{buildroot}%{_datadir}/applications/blocker.desktop
 install -Dpm0644 packaging/com.performativenonsense.blocker.policy \
     %{buildroot}%{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
@@ -96,7 +102,7 @@ fi
 
 %files core -f %{pyproject_files}
 %license LICENSE
-%doc README.md docs/policy.md
+%doc README.md docs/policy.md docs/service.md
 %exclude %{python3_sitelib}/blocker/app.py
 %exclude %{python3_sitelib}/blocker/__pycache__/app.*
 %exclude %{python3_sitelib}/blocker/ui/
@@ -106,6 +112,10 @@ fi
 %{_bindir}/blocker-mcp
 %{_prefix}/lib/blocker/blocker-apply
 %{_prefix}/lib/blocker/blocker-ebpf-monitor
+%{_prefix}/lib/blocker/blockerd
+%{_unitdir}/blockerd.service
+%{_datadir}/dbus-1/system-services/com.performativenonsense.Blocker1.service
+%{_datadir}/dbus-1/system.d/com.performativenonsense.Blocker1.conf
 %{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
 %{_mandir}/man1/blocker-bwrap-exec.1*
 %{_mandir}/man1/blockerctl.1*
@@ -127,6 +137,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.29.0-1
+- A D-Bus system service with a Polkit action for each kind of change
+
 * Tue Dec 22 2026 Shane Fagan <mail@shanefagan.com> - 0.28.0-1
 - Links and files open outside the sandbox, settings copied on first run
 

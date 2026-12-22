@@ -52,6 +52,12 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 - **Protection** in the app list sums it up in plain words: None, Logging, On demand, Sandboxed,
   Kernel, Sandbox + kernel, or ⚠ Outside (a sandboxed app running without its sandbox).
 
+### Root changes
+- Root work goes through a small D-Bus service that starts on demand and exits when idle. Each plan is
+  checked again on the root side and applied as one transaction. Polkit has an action for each kind of
+  change, so changes that only make things stricter can be allowed without a password. See
+  [docs/service.md](docs/service.md).
+
 ### Policy files
 - Each app's permissions live in a small YAML file that says what the app may reach, not how a tool
   enforces it. Blocker renders it for Bubblewrap and, where you ask, as AppArmor deny rules: one

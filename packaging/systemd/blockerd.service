@@ -1,0 +1,22 @@
+[Unit]
+Description=Blocker's AppArmor and firewall changes
+Documentation=man:blockerctl(1) file:///usr/share/doc/blocker-core/service.md
+
+[Service]
+Type=dbus
+BusName=com.performativenonsense.Blocker1
+ExecStart=/usr/lib/blocker/blockerd
+# It ends by itself a minute after the last change. No restart: the next call starts it.
+TimeoutStopSec=60
+
+# What it changes is in /etc and the running kernel; the rest of the system is out of reach.
+# Not set on purpose: NoNewPrivileges (it would stop apparmor_parser and ufw entering their own
+# AppArmor profiles), ProtectKernelTunables and ProtectKernelModules (loading a profile writes to
+# /sys, and ufw loads netfilter modules), PrivateNetwork (the firewall is the host's).
+CapabilityBoundingSet=CAP_MAC_ADMIN CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_MODULE CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+ProtectSystem=true
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectControlGroups=true
+UMask=0022

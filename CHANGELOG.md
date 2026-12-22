@@ -4,6 +4,19 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-22
+
+Root changes go through a system service of Blocker's own.
+
+### Added
+- **A D-Bus system service**, `com.performativenonsense.Blocker1`, in blocker-core. systemd starts it for a change and it exits when idle. It is the base for a web interface and for managing other machines.
+- **A Polkit action for each kind of change**: profile modes, local rules, whole profiles, firewall, audit log, services and rollback. Administrators can allow or forbid each. See docs/service.md.
+- **Changes that only make things stricter have their own action**, `tighten`: more `deny` rules, Complain to Enforce, closing a port. After one password they don't ask again for a few minutes, and a rule can drop the password for them. The service works out itself whether a change is stricter.
+- The password prompt says what will change, in the service's words.
+
+### Changed
+- `pkexec` and the old helper are the fallback where the service can't run, and still install packages and start the network monitor.
+
 ## [0.28.0] - 2026-12-22
 
 Sandboxed apps work better together, from using them every day.

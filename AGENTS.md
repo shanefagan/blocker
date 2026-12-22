@@ -35,6 +35,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `audit_log.py` — Where AppArmor logs (journal or auditd's `/var/log/audit`), whether it's readable, auditd's settings and the typed `log_group` / `audit_retention` changes. `log_digest.py` — Blocker's incremental per-day summary of that log (inode + offset, journal cursor, watched spans, losses) and the optional background units in `packaging/systemd/`.
   - `net_intel.py`, `display_intel.py`, `flow_graph.py` — Network exposure, Wayland vs XWayland, the flow map.
   - `unused_apps.py` — Idle packages, Flatpaks and AppImages: activity from many sources, protected OS and boot packages, uninstall commands. `autostart_wrap.py` — sandboxes the login autostart entries of apps set to `every-launch`.
+  - `helper/service.py`, `helper/authz.py` — The D-Bus system service (`packaging/blockerd`) and which Polkit action a change needs.
   - `portal_files.py` — Portal identity for sandboxes, and files handed over through the document portal.
   - `priv_intel.py`, `portal_intel.py`, `autostart_intel.py` — Privilege tiers, portal permission store (jeepney), login autostart.
   - `log_tuner.py`, `enforce_advisor.py`, `profile_cloner.py` — Denials to rules, the Complain soak check, similar-profile suggestions. `rule_shapes.py` — makes suggested rules worth keeping: machine-specific segments to apparmor.d variables (globs only for reads where those aren't defined), stock abstractions for what they cover, `folder/*` for five or more files (never a shallow or sensitive folder), and the silent `deny` for Keep Blocked.
@@ -71,7 +72,8 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 18. **Recommendations are offers**: `data/apps/*.yaml` are presets with `for:`, never vendor policies, so shipping one can't change (or seem to change) an app until its user extends it. Edit `tools/flathub_recommend.py` and regenerate rather than editing the files. Blocker never wraps Flatpaks.
 19. **Portal identity stays with the proxy**: `/.flatpak-info` exists only in the root folder of the sandbox's `xdg-dbus-proxy`, never in the app's, and the sandbox gets `doc/by-app/<id>`, never `doc/`.
 20. **Nothing starts inside a sandbox that should start outside**: `blocker/backends/open_outside.py` hands links and files to the OpenURI portal. A nested `blocker-bwrap-exec` must never try to start a sandbox.
-21. **Good containment on a working system beats perfect containment**: when a limit breaks an app or needs a fix upstream, leave that limit out, or the app alone, rather than ship something fragile. Say plainly what isn't covered. Limits Blocker does claim must still hold (17).
+21. **The service decides for itself**: `blocker/helper/service.py` never trusts what a caller says a change is. `authz.py` derives the Polkit action from the change and the files on disk, again under the lock before applying, and writes the prompt's text. `tighten` is a short list of forms known to be stricter; when unsure, a change isn't. A new action kind needs its action in `authz.py`, the Polkit file and docs/service.md. pkexec is a fallback only while nothing can have been applied.
+22. **Good containment on a working system beats perfect containment**: when a limit breaks an app or needs a fix upstream, leave that limit out, or the app alone, rather than ship something fragile. Say plainly what isn't covered. Limits Blocker does claim must still hold (17).
 
 ## Standard Verification Commands
 

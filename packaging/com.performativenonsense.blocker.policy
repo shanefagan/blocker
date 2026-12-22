@@ -33,4 +33,79 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/blocker/blocker-ebpf-monitor</annotate>
     <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
   </action>
+  <!-- The system service (com.performativenonsense.Blocker1) asks about these, one for each kind of
+       change. A remembered password (auth_admin_keep) belongs to the one D-Bus connection that got
+       it, so other programs can't use it. docs/service.md has example rules. -->
+  <action id="com.performativenonsense.blocker.tighten">
+    <description>Make AppArmor or the firewall stricter</description>
+    <message>Authentication is required to make AppArmor or the firewall stricter.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+  <action id="com.performativenonsense.blocker.profile-modes">
+    <description>Change AppArmor profile modes</description>
+    <message>Authentication is required to turn AppArmor profiles off or let them only log.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="com.performativenonsense.blocker.profile-rules">
+    <description>Change local AppArmor rules</description>
+    <message>Authentication is required to change what an AppArmor profile allows.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="com.performativenonsense.blocker.profiles">
+    <description>Change whole AppArmor profiles</description>
+    <message>Authentication is required to change AppArmor profiles.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="com.performativenonsense.blocker.firewall">
+    <description>Change firewall rules</description>
+    <message>Authentication is required to change firewall rules.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="com.performativenonsense.blocker.audit-log">
+    <description>Change who reads the audit log and how much is kept</description>
+    <message>Authentication is required to change the audit log settings.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="com.performativenonsense.blocker.services">
+    <description>Start or stop the firewall and AppArmor</description>
+    <message>Authentication is required to start or stop the firewall or AppArmor.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="com.performativenonsense.blocker.rollback">
+    <description>Undo an earlier Blocker change</description>
+    <message>Authentication is required to undo an earlier change.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

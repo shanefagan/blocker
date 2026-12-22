@@ -6,3 +6,7 @@ packaging/com.performativenonsense.blocker.policy usr/share/polkit-1/actions
 packaging/systemd/blocker-log-digest.service usr/lib/systemd/user
 packaging/systemd/blocker-log-digest.timer usr/lib/systemd/user
 packaging/systemd/blocker-log-digest.path usr/lib/systemd/user
+packaging/blockerd usr/lib/blocker
+packaging/systemd/blockerd.service usr/lib/systemd/system
+packaging/dbus/com.performativenonsense.Blocker1.service usr/share/dbus-1/system-services
+packaging/dbus/com.performativenonsense.Blocker1.conf usr/share/dbus-1/system.d
