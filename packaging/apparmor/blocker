@@ -19,7 +19,7 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   include <abstractions/freedesktop.org>
   include <abstractions/dri-common>
   include <abstractions/mesa>
-  # AppArmor 5 has one OpenGL abstraction; AppArmor 4 (Debian 13, Ubuntu 24.04) only its parts
+  # Newer AppArmor has one OpenGL abstraction; 4.0 (Ubuntu 24.04) only has its parts
   include if exists <abstractions/opengl>
   include if exists <abstractions/nvidia>
   /etc/glvnd/egl_vendor.d/{,*.json} r,
