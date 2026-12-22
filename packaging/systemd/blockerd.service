@@ -1,5 +1,5 @@
 [Unit]
-Description=Blocker's AppArmor and firewall changes
+Description=Blocker system service
 Documentation=man:blockerctl(1) file:///usr/share/doc/blocker-core/service.md
 
 [Service]

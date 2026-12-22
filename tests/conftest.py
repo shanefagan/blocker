@@ -86,6 +86,12 @@ def _no_host_audit_log(tmp_path, monkeypatch):
     rule_shapes._defined_variables.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _no_real_service(monkeypatch):
+    """An installed Blocker must not get calls (or show password prompts) from the tests."""
+    monkeypatch.setenv("BLOCKER_NO_SERVICE", "1")
+
+
 @pytest.fixture
 def session_bus(tmp_path, monkeypatch):
     daemon = shutil.which("dbus-daemon")

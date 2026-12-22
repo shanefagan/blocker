@@ -203,6 +203,7 @@ def service(session_bus, aa, monkeypatch, tmp_path):
     threading.Thread(target=run, daemon=True).start()
     marker = tmp_path / "installed"
     marker.touch()
+    monkeypatch.delenv("BLOCKER_NO_SERVICE")
     monkeypatch.setattr(privileged_client, "SERVICE_FILE", marker)
     monkeypatch.setattr(privileged_client, "_bus", None)
     monkeypatch.setattr(privileged_client, "_run_pkexec", lambda *a, **k: pytest.fail("fell back to pkexec"))
@@ -314,6 +315,35 @@ def test_one_user_cannot_fill_the_queue(service, aa):
     assert refused == ["LimitsExceeded"] * 2 and out.count("") == 4
 
 
+def test_the_call_that_starts_it_is_answered(session_bus, aa):
+    """The bus may hand that call over before its answer about the name."""
+    from jeepney import new_method_return
+
+    class Bus:
+        def __init__(self) -> None:
+            self.sent, self.inbox = [], []
+
+        def send(self, msg) -> None:
+            self.sent.append(msg)
+            if msg.header.fields.get(3) == "RequestName":
+                from jeepney import DBusAddress, new_method_call
+
+                first = new_method_call(
+                    DBusAddress(svc.PATH, bus_name=svc.NAME, interface=svc.NAME), "ListTransactions", "u", (1,)
+                )
+                first.header.serial, msg.header.serial = 7, 1
+                self.inbox = [first, new_method_return(msg, "u", (1,))]
+
+        def receive(self, timeout):
+            if self.inbox:
+                return self.inbox.pop(0)
+            raise TimeoutError
+
+    bus = Bus()
+    svc.Service(connect=lambda: bus).run(idle_s=0)
+    assert ("[]",) in [m.body for m in bus.sent]
+
+
 def test_it_exits_when_idle(session_bus):
     from jeepney.io.blocking import open_dbus_connection
 
@@ -327,6 +357,7 @@ def test_no_service_falls_back_to_pkexec(session_bus, monkeypatch, tmp_path):
     from jeepney.io.blocking import open_dbus_connection as real
 
     (tmp_path / "f").touch()
+    monkeypatch.delenv("BLOCKER_NO_SERVICE")
     monkeypatch.setattr(privileged_client, "SERVICE_FILE", tmp_path / "f")
     monkeypatch.setattr(privileged_client, "_bus", None)
     monkeypatch.setattr("jeepney.io.blocking.open_dbus_connection", lambda bus="SESSION", **k: real(bus="SESSION", **k))

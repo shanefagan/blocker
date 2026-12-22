@@ -183,6 +183,7 @@ class Service:
         self._threads: list[threading.Thread] = []
         self._count = threading.Lock()
         self.last_used = time.monotonic()
+        self._name_ok: bool | None = None
 
     def _reply(self, msg) -> None:
         with self._send:
@@ -193,10 +194,14 @@ class Service:
         return bool(self._threads)
 
     def run(self, idle_s: float = IDLE_S) -> None:
-        call = new_method_call(_DBUS, "RequestName", "su", (NAME, 4))
-        reply = self.bus.send_and_get_reply(call, timeout=10)
-        if reply.header.message_type is not MessageType.method_return or reply.body[0] != 1:
-            raise RuntimeError(f"Could not get the name {NAME}: {reply.body}")
+        # The call that started the service can arrive before the answer about its name, so answer
+        # calls while waiting for it (send_and_get_reply would drop them)
+        self._reply(new_method_call(_DBUS, "RequestName", "su", (NAME, 4)))
+        deadline = time.monotonic() + 10
+        while self._name_ok is None and time.monotonic() < deadline:
+            self._step(1.0)
+        if not self._name_ok:
+            raise RuntimeError(f"Could not get the name {NAME}")
         while self.busy() or time.monotonic() - self.last_used < idle_s:
             self._step(1.0)
         # Give the name up first, so a call that comes now starts a new service, then answer
@@ -210,7 +215,10 @@ class Service:
             msg = self.bus.receive(timeout=timeout)
         except TimeoutError:
             return False
-        if msg.header.message_type is MessageType.method_call:
+        kind = msg.header.message_type
+        if self._name_ok is None and kind in (MessageType.method_return, MessageType.error):
+            self._name_ok = kind is MessageType.method_return and msg.body == (1,)
+        if kind is MessageType.method_call:
             self.last_used = time.monotonic()
             try:
                 self._dispatch(msg)

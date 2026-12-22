@@ -34,8 +34,8 @@
     <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
   </action>
   <!-- The system service (com.performativenonsense.Blocker1) asks about these, one for each kind of
-       change. A remembered password (auth_admin_keep) belongs to the one D-Bus connection that got
-       it, so other programs can't use it. docs/service.md has example rules. -->
+       change. A remembered password (auth_admin_keep) belongs to the one program that got it, so
+       other programs can't use it. docs/service.md has example rules. -->
   <action id="com.performativenonsense.blocker.tighten">
     <description>Make AppArmor or the firewall stricter</description>
     <message>Authentication is required to make AppArmor or the firewall stricter.</message>
