@@ -146,6 +146,10 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
   more), and login autostart entries and `systemd --user` services.
 
 ### Unused apps and surface cleanup
+- **Outdated & Duplicates** lists Flatpak runtimes and SDKs past their end of life, which Flatpak's own
+  clean-up skips when you installed them yourself, with the apps that still use them. It also lists apps
+  installed twice (a package or AppImage, and a Flatpak or Snap), runtimes installed for the system and
+  again for you, and old Snap revisions. Blocker shows the command and never removes anything.
 - Finds idle native packages, **Flatpaks** (system and `--user`, across branches), and **AppImages**
   (desktop-integrated and standalone) to reduce unused attack surface.
 - Tracks activity without relying on filesystem `atime` (which is off on `noatime` Btrfs setups):

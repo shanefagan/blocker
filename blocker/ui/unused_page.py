@@ -73,6 +73,7 @@ class UnusedAppsPage(QWidget):
                 (tr("OS && Desktop Defaults"), "protected"),
                 (tr("High / Medium Risk"), "risky"),
                 (tr("All Unused"), "all"),
+                (tr("Outdated && Duplicates"), "cleanup"),
                 (tr("Ignored"), "ignored"),
             ],
             self,
@@ -290,6 +291,8 @@ class UnusedAppsPage(QWidget):
         key = self._filter_key
         if key == "ignored":
             rows = self._report.ignored_groups()
+        elif key == "cleanup":
+            rows = self._report.cleanup()
         else:
             base = self._report.unused(self._threshold_days, now=now)
             if key == "removable":
@@ -341,6 +344,13 @@ class UnusedAppsPage(QWidget):
             return f"{when} ({', '.join(g.sources)})"
         return when
 
+    def _kind_label(self, g: UnusedGroup) -> str:
+        return {
+            "end-of-life": tr("End of life"),
+            "duplicate": tr("Installed twice"),
+            "old-revision": tr("Old revision"),
+        }.get(g.kind, "")
+
     def _populate(self) -> None:
         now = time.time()
         selected_key = self._selected_group().key if self._selected_group() is not None else ""
@@ -371,7 +381,7 @@ class UnusedAppsPage(QWidget):
             risk_item.setFont(bold)
             self.table.setItem(row, 1, risk_item)
 
-            last_txt = self._format_last_opened(g, now)
+            last_txt = self._format_last_opened(g, now) if g.kind == "unused" or g.last_seen else self._kind_label(g)
             self.table.setItem(row, 2, QTableWidgetItem(last_txt))
 
             if g.package is not None:
@@ -509,6 +519,10 @@ class UnusedAppsPage(QWidget):
             )
         )
 
+        if g.kind != "unused":  # not about use: say what it is and why it is here
+            self.sel_state_badge.set_badge(self._kind_label(g), "amber" if g.risk.score else "blue")
+            self.sel_apps_lbl.setText(g.note)
+            self.sel_usage_lbl.setText("")
         cmd = g.uninstall_cmd
         self.cmd_edit.setText(cmd)
         has_cmd = bool(cmd)

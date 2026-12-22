@@ -434,7 +434,7 @@ def test_unused_page_ui_offscreen(tmp_path: Path) -> None:
     assert unused_apps.load_ignored_keys(settings_path) == {"pacman:gimp"}
 
     # Switch to Ignored tab -> shows gimp and button says Stop Ignoring
-    page.filter_tabs.setCurrentIndex(4)
+    page.filter_tabs.setCurrentIndex(5)
     app.processEvents()
     assert page.table.rowCount() == 1
     assert page.ignore_btn.text() == "Stop Ignoring"

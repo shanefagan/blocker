@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2026-12-22
+
+### Added
+- **Outdated & Duplicates** on the Unused Apps page, and in `blockerctl unused`:
+  - Flatpak runtimes and SDKs that no longer get security fixes, with the apps that still use them. Flatpak never cleans up one you installed yourself, because that pins it.
+  - Apps installed twice, as a package or AppImage and as a Flatpak or Snap. Blocker suggests removing the one you use less.
+  - Runtimes installed for the system and again for you, and old Snap revisions.
+  Each comes with the command to remove it. Blocker runs none of them, and Ignore hides what you want to keep.
+
 ## [0.26.0] - 2026-12-22
 
 Common GNOME and KDE apps get a sandbox that fits them, and sandboxed apps can open the files you pick.

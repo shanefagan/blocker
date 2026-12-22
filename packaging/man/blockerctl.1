@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.26.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.27.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -60,7 +60,9 @@ days (default 30, or
 .BR never ),
 ordered by risk and size. Packages with active background daemons/services, Flatpak instances,
 mounted AppImages, or companion scripts are counted as active, and distro/desktop suite defaults
-or bootloader infrastructure are hidden from the default removal list. Add
+or bootloader infrastructure are hidden from the default removal list. Flatpak runtimes past
+their end of life, apps installed twice and old Snap revisions are listed after them, each with
+the command that removes it. Add
 .B \-\-all
 to list distro/desktop defaults and protected packages as well, or
 .B \-\-json

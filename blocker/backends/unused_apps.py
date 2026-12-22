@@ -272,6 +272,8 @@ class UnusedGroup:
     first_seen: float = 0.0
     sources: tuple[str, ...] = ()
     ignored: bool = False
+    kind: str = "unused"  # or what blocker.backends.leftovers found: end-of-life, duplicate, old-revision
+    note: str = ""
 
     @property
     def primary_app(self) -> DesktopApp:
@@ -322,6 +324,7 @@ class UnusedGroup:
         idle = self.idle_days(now)
         return {
             "key": self.key,
+            "kind": self.kind,
             "title": self.title,
             "app_ids": [a.app_id for a in self.apps],
             "package": (
@@ -356,6 +359,11 @@ class UnusedReport:
     watched_since: float | None = None
     sources_used: list[str] = field(default_factory=list)
     total_apps: int = 0
+    leftovers: list[UnusedGroup] = field(default_factory=list)
+
+    def cleanup(self) -> list[UnusedGroup]:
+        """End-of-life runtimes and duplicates you haven't chosen to ignore."""
+        return [g for g in self.leftovers if not g.ignored]
 
     def unused(
         self,
@@ -375,7 +383,7 @@ class UnusedReport:
 
     def ignored_groups(self) -> list[UnusedGroup]:
         """Groups the user explicitly chose to ignore."""
-        hits = [g for g in self.groups if g.ignored]
+        hits = [g for g in (*self.groups, *self.leftovers) if g.ignored]
         hits.sort(key=lambda g: (-g.risk.score, g.title.lower()))
         return hits
 
@@ -1617,4 +1625,11 @@ def analyze_unused_apps(
     groups.sort(
         key=lambda g: (g.ignored, not g.removable, g.is_distro_default, -g.risk.score, -g.size_bytes, g.title.lower())
     )
-    return UnusedReport(groups=groups, watched_since=watched, sources_used=sources_used, total_apps=len(all_apps))
+    report = UnusedReport(groups=groups, watched_since=watched, sources_used=sources_used, total_apps=len(all_apps))
+    if not synthetic:
+        from blocker.backends import leftovers
+
+        report.leftovers = leftovers.find(groups)
+        for g in report.leftovers:
+            g.ignored = g.key in ignored_set
+    return report

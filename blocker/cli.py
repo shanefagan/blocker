@@ -820,6 +820,7 @@ def _unused(days_arg: str, *, as_json: bool, show_all: bool = False) -> int:
                     "sources": report.sources_used,
                     "ignored_count": ignored_count,
                     "unused": [g.as_dict() for g in hits],
+                    "leftovers": [g.as_dict() for g in report.cleanup()],
                 },
                 indent=2,
             )
@@ -851,6 +852,12 @@ def _unused(days_arg: str, *, as_json: bool, show_all: bool = False) -> int:
         extras.append(f"{ignored_count} ignored")
     extra_txt = f" ({', '.join(extras)})" if extras else ""
     print(f"\n{len(actionable)} removable target(s) out of {len(report.groups)} total{extra_txt}.")
+    if rows := report.cleanup():
+        print("\nOutdated or installed twice:")
+        for g in rows:
+            print(f"  {g.title} [{g.package.name}, {format_size(g.size_bytes)}]")
+            print(f"      {g.note}")
+            print(f"      ->  {g.uninstall_cmd}")
     return 0
 
 

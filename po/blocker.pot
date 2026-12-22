@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-22 13:09+0000\n"
+"POT-Creation-Date: 2026-12-22 13:20+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -11,6 +11,68 @@ msgstr ""
 
 #: blocker/backends/flow_graph.py:159
 msgid "Not protected"
+msgstr ""
+
+#: blocker/backends/leftovers.py:183
+msgid "no longer gets security fixes, and something uses it"
+msgstr ""
+
+#: blocker/backends/leftovers.py:187
+msgid "Its publisher has stopped updating it."
+msgstr ""
+
+#: blocker/backends/leftovers.py:189
+#, python-brace-format
+msgid "It continues as {name}."
+msgstr ""
+
+#: blocker/backends/leftovers.py:192
+#, python-brace-format
+msgid "Used by {apps}. Update them first; if they stay on it, their publisher hasn't moved on yet."
+msgstr ""
+
+#: blocker/backends/leftovers.py:196
+msgid "Part of another runtime. Flatpak removes it once the runtimes that use it are gone."
+msgstr ""
+
+#: blocker/backends/leftovers.py:199
+msgid "No app uses it. It was installed by hand or for building, which pins it, so Flatpak's own clean-up skips it. Remove it unless you build something with it."
+msgstr ""
+
+#: blocker/backends/leftovers.py:205
+msgid "No app uses it."
+msgstr ""
+
+#: blocker/backends/leftovers.py:235
+msgid "Installed for the system and again for you. Your own Flatpaks can run on the system's copy. If Flatpak says an app needs this one, keep it."
+msgstr ""
+
+#: blocker/backends/leftovers.py:240
+msgid "Installed for the system and again for you. They are updated separately."
+msgstr ""
+
+#: blocker/backends/leftovers.py:317
+#, python-brace-format
+msgid "package {name}"
+msgstr ""
+
+#: blocker/backends/leftovers.py:319
+#, python-brace-format
+msgid "Installed as {a} and as {b}. Each has its own settings and updates."
+msgstr ""
+
+#: blocker/backends/leftovers.py:322
+#, python-brace-format
+msgid "You used the {kept} more recently."
+msgstr ""
+
+#: blocker/backends/leftovers.py:324
+#, python-brace-format
+msgid "To keep the other one instead: {command}"
+msgstr ""
+
+#: blocker/backends/leftovers.py:350
+msgid "An older revision Snap keeps to go back to."
 msgstr ""
 
 #: blocker/backends/risk.py:24
@@ -90,15 +152,15 @@ msgstr ""
 msgid "listens for local network discovery ({services})"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1276
+#: blocker/backends/unused_apps.py:1284
 msgid "reaches the network (Flatpak permission)"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1278
+#: blocker/backends/unused_apps.py:1286
 msgid "Flatpak has broad host or home filesystem access"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1280
+#: blocker/backends/unused_apps.py:1288
 msgid "uses X11 (window input isolation weaker)"
 msgstr ""
 
@@ -540,7 +602,7 @@ msgid "Protection"
 msgstr ""
 
 #: blocker/ui/app_page.py:186
-#: blocker/ui/unused_page.py:121
+#: blocker/ui/unused_page.py:122
 msgid "Risk"
 msgstr ""
 
@@ -3240,7 +3302,7 @@ msgid "Copy Summary"
 msgstr ""
 
 #: blocker/ui/posture_page.py:70
-#: blocker/ui/unused_page.py:111
+#: blocker/ui/unused_page.py:112
 msgid "↻ Re-Scan"
 msgstr ""
 
@@ -3764,220 +3826,236 @@ msgstr ""
 msgid "All Unused"
 msgstr ""
 
-#: blocker/ui/unused_page.py:90
+#: blocker/ui/unused_page.py:76
+msgid "Outdated && Duplicates"
+msgstr ""
+
+#: blocker/ui/unused_page.py:91
 msgid "Filter by app, package, or binary…"
 msgstr ""
 
-#: blocker/ui/unused_page.py:96
+#: blocker/ui/unused_page.py:97
 msgid "Idle 30+ days"
 msgstr ""
 
-#: blocker/ui/unused_page.py:97
+#: blocker/ui/unused_page.py:98
 msgid "Idle 60+ days"
 msgstr ""
 
-#: blocker/ui/unused_page.py:98
+#: blocker/ui/unused_page.py:99
 msgid "Idle 90+ days"
 msgstr ""
 
-#: blocker/ui/unused_page.py:99
+#: blocker/ui/unused_page.py:100
 msgid "Never opened"
 msgstr ""
 
-#: blocker/ui/unused_page.py:103
+#: blocker/ui/unused_page.py:104
 msgid "Copy Uninstall Command"
 msgstr ""
 
-#: blocker/ui/unused_page.py:107
-#: blocker/ui/unused_page.py:173
-#: blocker/ui/unused_page.py:518
-#: blocker/ui/unused_page.py:438
-#: blocker/ui/unused_page.py:439
+#: blocker/ui/unused_page.py:108
+#: blocker/ui/unused_page.py:174
+#: blocker/ui/unused_page.py:532
+#: blocker/ui/unused_page.py:448
+#: blocker/ui/unused_page.py:449
 msgid "Ignore"
 msgstr ""
 
-#: blocker/ui/unused_page.py:120
+#: blocker/ui/unused_page.py:121
 msgid "App / Group"
 msgstr ""
 
-#: blocker/ui/unused_page.py:122
+#: blocker/ui/unused_page.py:123
 msgid "Last Opened"
 msgstr ""
 
-#: blocker/ui/unused_page.py:123
+#: blocker/ui/unused_page.py:124
 msgid "Package"
 msgstr ""
 
-#: blocker/ui/unused_page.py:124
+#: blocker/ui/unused_page.py:125
 msgid "Size"
 msgstr ""
 
-#: blocker/ui/unused_page.py:125
+#: blocker/ui/unused_page.py:126
 msgid "Removal"
 msgstr ""
 
-#: blocker/ui/unused_page.py:150
+#: blocker/ui/unused_page.py:151
 msgid "Selected App & Package Details"
 msgstr ""
 
-#: blocker/ui/unused_page.py:151
+#: blocker/ui/unused_page.py:152
 msgid "Read-only audit: Blocker never removes system packages directly"
 msgstr ""
 
-#: blocker/ui/unused_page.py:156
+#: blocker/ui/unused_page.py:157
 msgid "Select an entry above to inspect details"
 msgstr ""
 
-#: blocker/ui/unused_page.py:169
+#: blocker/ui/unused_page.py:170
 msgid "Inspect in Applications"
 msgstr ""
 
-#: blocker/ui/unused_page.py:194
+#: blocker/ui/unused_page.py:195
 msgid "No automatic uninstall command for this entry"
 msgstr ""
 
-#: blocker/ui/unused_page.py:200
+#: blocker/ui/unused_page.py:201
 msgid "Copy"
 msgstr ""
 
-#: blocker/ui/unused_page.py:264
+#: blocker/ui/unused_page.py:265
 #, python-brace-format
 msgid "{r} removable · {p} meta/dep · {i} ignored"
 msgstr ""
 
-#: blocker/ui/unused_page.py:269
+#: blocker/ui/unused_page.py:270
 #, python-brace-format
 msgid "Across {n} removable package"
 msgid_plural "Across {n} removable packages"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/unused_page.py:276
+#: blocker/ui/unused_page.py:277
 #, python-brace-format
 msgid "{h} high · {m} medium exposure"
 msgstr ""
 
-#: blocker/ui/unused_page.py:284
+#: blocker/ui/unused_page.py:285
 msgid "< 1d"
 msgstr ""
 
-#: blocker/ui/unused_page.py:284
+#: blocker/ui/unused_page.py:285
 #, python-brace-format
 msgid "{d}d"
 msgstr ""
 
-#: blocker/ui/unused_page.py:285
+#: blocker/ui/unused_page.py:286
 msgid "None yet"
 msgstr ""
 
-#: blocker/ui/unused_page.py:337
+#: blocker/ui/unused_page.py:340
 msgid "Never observed"
 msgstr ""
 
-#: blocker/ui/unused_page.py:339
+#: blocker/ui/unused_page.py:342
 msgid "Today"
 msgstr ""
 
-#: blocker/ui/unused_page.py:339
+#: blocker/ui/unused_page.py:342
 #, python-brace-format
 msgid "{d}d ago"
 msgstr ""
 
-#: blocker/ui/unused_page.py:384
+#: blocker/ui/unused_page.py:349
+msgid "End of life"
+msgstr ""
+
+#: blocker/ui/unused_page.py:350
+msgid "Installed twice"
+msgstr ""
+
+#: blocker/ui/unused_page.py:351
+msgid "Old revision"
+msgstr ""
+
+#: blocker/ui/unused_page.py:394
 msgid "Local launcher"
 msgstr ""
 
-#: blocker/ui/unused_page.py:392
-#: blocker/ui/unused_page.py:451
-#: blocker/ui/unused_page.py:76
+#: blocker/ui/unused_page.py:402
+#: blocker/ui/unused_page.py:461
+#: blocker/ui/unused_page.py:77
 msgid "Ignored"
 msgstr ""
 
-#: blocker/ui/unused_page.py:400
+#: blocker/ui/unused_page.py:410
 #, python-brace-format
 msgid "Blocked: required by {deps}"
 msgstr ""
 
-#: blocker/ui/unused_page.py:402
+#: blocker/ui/unused_page.py:412
 msgid "Blocked: essential system package"
 msgstr ""
 
-#: blocker/ui/unused_page.py:404
+#: blocker/ui/unused_page.py:414
 msgid "Blocked: core desktop / meta-package"
 msgstr ""
 
-#: blocker/ui/unused_page.py:408
+#: blocker/ui/unused_page.py:418
 msgid "No package manager owner"
 msgstr ""
 
-#: blocker/ui/unused_page.py:427
+#: blocker/ui/unused_page.py:437
 msgid "No entries match this filter"
 msgstr ""
 
-#: blocker/ui/unused_page.py:447
+#: blocker/ui/unused_page.py:457
 #, python-brace-format
 msgid "{tier} risk ({score})"
 msgstr ""
 
-#: blocker/ui/unused_page.py:453
+#: blocker/ui/unused_page.py:463
 msgid "Meta / Dependency Locked"
 msgstr ""
 
-#: blocker/ui/unused_page.py:455
+#: blocker/ui/unused_page.py:465
 msgid "Distro Default (Removable)"
 msgstr ""
 
-#: blocker/ui/unused_page.py:457
+#: blocker/ui/unused_page.py:467
 msgid "Removable Package"
 msgstr ""
 
-#: blocker/ui/unused_page.py:459
+#: blocker/ui/unused_page.py:469
 msgid "Standalone Launcher"
-msgstr ""
-
-#: blocker/ui/unused_page.py:464
-#, python-brace-format
-msgid "Package: {name} {ver} ({mgr}, {sz})"
-msgstr ""
-
-#: blocker/ui/unused_page.py:472
-#, python-brace-format
-msgid "Required by: {deps}"
 msgstr ""
 
 #: blocker/ui/unused_page.py:474
 #, python-brace-format
+msgid "Package: {name} {ver} ({mgr}, {sz})"
+msgstr ""
+
+#: blocker/ui/unused_page.py:482
+#, python-brace-format
+msgid "Required by: {deps}"
+msgstr ""
+
+#: blocker/ui/unused_page.py:484
+#, python-brace-format
 msgid "Groups: {grps}"
 msgstr ""
 
-#: blocker/ui/unused_page.py:485
+#: blocker/ui/unused_page.py:495
 #, python-brace-format
 msgid "Standalone launcher (not owned by a distro package): {path}"
 msgstr ""
 
-#: blocker/ui/unused_page.py:491
+#: blocker/ui/unused_page.py:501
 #, python-brace-format
 msgid "{head} (+{n} more)"
 msgstr ""
 
-#: blocker/ui/unused_page.py:492
+#: blocker/ui/unused_page.py:502
 msgid "Standard desktop profile"
 msgstr ""
 
-#: blocker/ui/unused_page.py:494
+#: blocker/ui/unused_page.py:504
 #, python-brace-format
 msgid "Desktop entries: {entries}  ·  Exposure signals: {reasons}"
 msgstr ""
 
-#: blocker/ui/unused_page.py:503
+#: blocker/ui/unused_page.py:513
 #, python-brace-format
 msgid "Last observed: {last}  ·  Observation window: {days}d (absence only means unseen since tracking started)"
 msgstr ""
 
-#: blocker/ui/unused_page.py:518
+#: blocker/ui/unused_page.py:532
 msgid "Stop Ignoring"
 msgstr ""
 
-#: blocker/ui/unused_page.py:530
+#: blocker/ui/unused_page.py:544
 msgid "Flatpaks and unintegrated AppImages are not managed in Blocker's Applications tab"
 msgstr ""

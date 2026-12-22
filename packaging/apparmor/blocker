@@ -188,6 +188,13 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /var/lib/rpm/{,**} rk,
   /usr/bin/flatpak ix,
   /etc/flatpak/{,**} r,
+
+  # Snap, where it is installed: what is installed twice, and old revisions
+  /usr/bin/snap ix,
+  /var/lib/snapd/{snaps,desktop/applications}/{,**} r,
+  @{run}/snapd.socket rw,
+  @{run}/snapd-snap.socket rw,
+
   /var/lib/flatpak/{,**} r,
   /var/lib/blocker/transactions/{,**} r,
   /var/log/journal/{,**} r,
