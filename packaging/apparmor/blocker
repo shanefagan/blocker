@@ -178,6 +178,9 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /usr/bin/systemctl ix,
   /usr/bin/journalctl ix,
   /usr/bin/ss ix,
+  # What is recording right now, and through which program
+  /usr/bin/pw-dump ix,
+  /etc/pipewire/{,**} r,
   # ip -j addr/route/neigh: the networks this machine is on (netlink only)
   /usr/bin/ip ix,
   /usr/bin/update-desktop-database ix,

@@ -67,6 +67,7 @@ ACCESS: dict[str, tuple[str, ...]] = {
     "network": ("block", "internet-only", "allow"),
     "display.wayland": ("block", "allow"),
     "display.x11": ("block", "allow"),
+    "display.control": ("block", "allow"),
     "audio": ("block", "allow"),
     "camera": ("block", "allow"),
     "gpu": ("block", "allow"),
@@ -103,7 +104,7 @@ LAUNCHER_LISTS = ("launcher.args",)
 SANDBOX_MODES = ("every-launch", "on-demand", "off")
 ENFORCE_LAYERS = ("launcher", "kernel")
 GROUPS = {
-    "display": ("wayland", "x11"),
+    "display": ("wayland", "x11", "control"),
     "files": ("home", *XDG_KEYS, "keys", "private", "startup", "extra"),
     "session-bus": ("mode", "talk", "own"),
     "isolation": ("processes", "groups", "secrets", "syscalls"),

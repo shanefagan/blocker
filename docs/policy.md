@@ -37,7 +37,7 @@ sandbox: every-launch           # every-launch | on-demand | off
 
 permissions:
   network: block                # block | internet-only | allow
-  display: {wayland: allow, x11: block}
+  display: {wayland: allow, x11: block, control: block}  # control: see Screen, camera and microphone
   audio: block
   camera: block
   gpu: allow
@@ -226,6 +226,26 @@ With a separate sandbox home none of these exist in the first place.
 With `enforce: [launcher, kernel]` AppArmor holds it too, through its `private-files-strict`
 abstraction. `blockerctl probe APP_ID` checks from inside the sandbox that nothing on the list is
 readable.
+
+## Screen, camera and microphone
+
+Wayland keeps apps from seeing each other, but desktops offer extra interfaces for taskbars,
+screenshot tools and remote control: capturing any window or the screen, faking mouse and keyboard,
+listing windows and reading the clipboard's history. Sway and other wlroots desktops offer them to
+every app, and so does KDE since Plasma 6.8. The exception is an app in a sandbox the desktop knows
+about. `display.control: block` (the default) makes the sandbox known, the way Flatpak does (a
+Wayland *security context*), so the app has to ask through the desktop's own dialog. Copy and paste
+keep working. Use `allow` for an app that is itself a screenshot, remote control or clipboard tool.
+GNOME offers these interfaces to no app, so nothing changes there.
+
+`audio: allow` covers playing sound and the microphone, which PulseAudio's socket doesn't separate.
+`camera: allow` adds the camera devices and PipeWire's own socket, which offers every camera. An app
+without it can still get a camera or a screen you pick in a portal dialog. A program that only speaks
+PipeWire, and not PulseAudio, needs `camera: allow` to play sound.
+
+An app's Permissions tab says when it is recording, when it last did, and which screen or window a
+saved permission covers. `blockerctl probe APP_ID` checks from inside the sandbox what the desktop
+offers it.
 
 ## Start-up files
 

@@ -49,6 +49,10 @@ def mcp_without_apparmor(tmp_path, monkeypatch):
         is_bwrap_overridden=False,
         has_saved_bwrap=False,
         net_report=SimpleNamespace(uses_network=False, signals=[]),
+        records=[],
+        recorded={},
+        portal_grants=[],
+        desktop_powers=frozenset(),
     )
     monkeypatch.setattr(mcp_server, "_apps", lambda: [app])
     monkeypatch.setitem(mcp_server._cache, "apparmor", False)

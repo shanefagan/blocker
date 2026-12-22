@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.30.1
+Version:        0.31.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -149,6 +149,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.31.0-1
+- Sandboxed apps have to ask before capturing the screen or faking input; shows who records
+
 * Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.30.1-1
 - Much faster start: slow checks are kept until something they depend on changes
 

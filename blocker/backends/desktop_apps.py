@@ -11,6 +11,7 @@ import shutil
 import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
+from blocker.backends import media_intel, wayland_context
 from blocker.backends.autostart_intel import match_background_units_for_app, scan_background_units
 from blocker.backends.display_intel import scan_display_sessions_by_exe
 from blocker.backends.net_intel import (
@@ -369,6 +370,7 @@ def _attach_grants(app: DesktopApp, all_portal_grants: list, all_bg_units: list)
             app_id=g.app_id,
             permissions=list(g.permissions),
             sensitive=g.sensitive,
+            scope=g.scope,
         )
         for g in matched_portals
     ]
@@ -438,5 +440,9 @@ def discover_desktop_apps(
         _attach_grants(app, all_portal_grants, all_bg_units)
         apps.append(app)
 
+    media_intel.attach(apps)
+    desktop = wayland_context.look()
+    for app in apps:
+        app.desktop_powers = desktop.powers if desktop else frozenset()
     apps.sort(key=lambda a: a.name.lower())
     return apps

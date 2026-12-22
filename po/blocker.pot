@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-22 17:52+0000\n"
+"POT-Creation-Date: 2026-12-22 18:12+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -73,6 +73,23 @@ msgstr ""
 
 #: blocker/backends/leftovers.py:350
 msgid "An older revision Snap keeps to go back to."
+msgstr ""
+
+#: blocker/backends/media_intel.py:28
+msgid "the microphone"
+msgstr ""
+
+#: blocker/backends/media_intel.py:29
+msgid "a camera"
+msgstr ""
+
+#: blocker/backends/media_intel.py:30
+#: blocker/backends/system_posture.py:787
+msgid "the screen"
+msgstr ""
+
+#: blocker/backends/media_intel.py:31
+msgid "what other apps play"
 msgstr ""
 
 #: blocker/backends/risk.py:24
@@ -152,6 +169,70 @@ msgstr ""
 msgid "listens for local network discovery ({services})"
 msgstr ""
 
+#: blocker/backends/screen_grants.py:74
+msgid "the whole screen"
+msgstr ""
+
+#: blocker/backends/screen_grants.py:74
+msgid "part of the screen"
+msgstr ""
+
+#: blocker/backends/screen_grants.py:75
+#, python-brace-format
+msgid "the window “{title}”"
+msgstr ""
+
+#: blocker/backends/system_posture.py:760
+msgid "every X11 app"
+msgstr ""
+
+#: blocker/backends/system_posture.py:784
+#, python-brace-format
+msgid "Allowed to share the screen again without asking: {apps}."
+msgstr ""
+
+#: blocker/backends/system_posture.py:788
+#, python-brace-format
+msgid "A program your desktop couldn't name may capture {what}. To take that back, run: {command}"
+msgstr ""
+
+#: blocker/backends/system_posture.py:791
+#, python-brace-format
+msgid "May control mouse and keyboard without asking: {apps}."
+msgstr ""
+
+#: blocker/backends/system_posture.py:793
+msgid "Screen Capture & Fake Input"
+msgstr ""
+
+#: blocker/backends/system_posture.py:801
+msgid "On X11 every app can see all windows and read or fake all input."
+msgstr ""
+
+#: blocker/backends/system_posture.py:802
+msgid "A Wayland session keeps apps apart."
+msgstr ""
+
+#: blocker/backends/system_posture.py:806
+msgid "Your desktop offers screen capture and fake input to every app that isn't in a sandbox, without asking."
+msgstr ""
+
+#: blocker/backends/system_posture.py:810
+msgid "Flatpaks and apps in a Blocker sandbox have to ask."
+msgstr ""
+
+#: blocker/backends/system_posture.py:816
+msgid "Apps outside a sandbox don't have to ask"
+msgstr ""
+
+#: blocker/backends/system_posture.py:826
+msgid "Apps have to ask"
+msgstr ""
+
+#: blocker/backends/system_posture.py:828
+msgid "Your desktop asks you before an app may capture the screen or control input."
+msgstr ""
+
 #: blocker/backends/unused_apps.py:1301
 msgid "reaches the network (Flatpak permission)"
 msgstr ""
@@ -164,321 +245,359 @@ msgstr ""
 msgid "uses X11 (window input isolation weaker)"
 msgstr ""
 
-#: blocker/permissions.py:25
-#: blocker/permissions.py:101
+#: blocker/permissions.py:26
+#: blocker/permissions.py:152
 msgid "Network"
 msgstr ""
 
-#: blocker/permissions.py:26
-#: blocker/permissions.py:109
-#: blocker/permissions.py:112
+#: blocker/permissions.py:27
+#: blocker/permissions.py:160
+#: blocker/permissions.py:163
+#: blocker/permissions.py:169
 msgid "Display"
 msgstr ""
 
-#: blocker/permissions.py:27
-#: blocker/permissions.py:118
-#: blocker/permissions.py:123
+#: blocker/permissions.py:28
+#: blocker/permissions.py:179
+#: blocker/permissions.py:187
 msgid "Audio and video"
 msgstr ""
 
-#: blocker/permissions.py:28
-#: blocker/permissions.py:126
-#: blocker/permissions.py:127
+#: blocker/permissions.py:29
+#: blocker/permissions.py:195
+#: blocker/permissions.py:196
 msgid "Devices"
 msgstr ""
 
-#: blocker/permissions.py:29
-#: blocker/permissions.py:131
-#: blocker/permissions.py:140
-#: blocker/permissions.py:146
-#: blocker/permissions.py:150
-#: blocker/permissions.py:136
-#: blocker/permissions.py:155
+#: blocker/permissions.py:30
+#: blocker/permissions.py:200
+#: blocker/permissions.py:209
+#: blocker/permissions.py:215
+#: blocker/permissions.py:219
+#: blocker/permissions.py:205
+#: blocker/permissions.py:224
 msgid "Files"
 msgstr ""
 
-#: blocker/permissions.py:30
-#: blocker/permissions.py:168
-#: blocker/permissions.py:168
-#: blocker/permissions.py:169
+#: blocker/permissions.py:31
+#: blocker/permissions.py:237
+#: blocker/permissions.py:237
+#: blocker/permissions.py:238
 msgid "Session bus"
 msgstr ""
 
-#: blocker/permissions.py:31
-#: blocker/permissions.py:172
-#: blocker/permissions.py:174
-#: blocker/permissions.py:177
-#: blocker/permissions.py:180
+#: blocker/permissions.py:32
+#: blocker/permissions.py:241
+#: blocker/permissions.py:243
+#: blocker/permissions.py:246
+#: blocker/permissions.py:249
 msgid "Isolation"
 msgstr ""
 
-#: blocker/permissions.py:51
+#: blocker/permissions.py:52
 #: blocker/plan.py:37
 msgid "Launcher"
 msgstr ""
 
-#: blocker/permissions.py:51
-#: blocker/permissions.py:258
+#: blocker/permissions.py:52
+#: blocker/permissions.py:327
 msgid "Kernel"
 msgstr ""
 
-#: blocker/permissions.py:52
+#: blocker/permissions.py:53
 msgid "Nothing"
 msgstr ""
 
-#: blocker/permissions.py:71
+#: blocker/permissions.py:76
+#: blocker/permissions.py:173
 msgid "Allowed"
 msgstr ""
 
-#: blocker/permissions.py:97
-#: blocker/permissions.py:79
-#: blocker/permissions.py:109
-#: blocker/permissions.py:112
-#: blocker/permissions.py:120
+#: blocker/permissions.py:98
+msgid "recording now"
+msgstr ""
+
+#: blocker/permissions.py:104
+#, python-brace-format
+msgid "last recorded {date}"
+msgstr ""
+
+#: blocker/permissions.py:106
+msgid "has recorded"
+msgstr ""
+
+#: blocker/permissions.py:121
+#, python-brace-format
+msgid "may capture {what} again without asking"
+msgstr ""
+
 #: blocker/permissions.py:123
+msgid "may capture the screen again without asking"
+msgstr ""
+
 #: blocker/permissions.py:126
-#: blocker/permissions.py:127
+msgid "this desktop only asks for apps in a sandbox"
+msgstr ""
+
+#: blocker/permissions.py:148
+#: blocker/permissions.py:89
+#: blocker/permissions.py:160
 #: blocker/permissions.py:163
-#: blocker/permissions.py:169
-#: blocker/permissions.py:182
+#: blocker/permissions.py:171
+#: blocker/permissions.py:181
+#: blocker/permissions.py:189
+#: blocker/permissions.py:195
+#: blocker/permissions.py:196
+#: blocker/permissions.py:232
+#: blocker/permissions.py:238
+#: blocker/permissions.py:251
 #: blocker/ui/radar_page.py:131
 msgid "Blocked"
 msgstr ""
 
-#: blocker/permissions.py:97
+#: blocker/permissions.py:148
 msgid "Internet only"
 msgstr ""
 
-#: blocker/permissions.py:98
+#: blocker/permissions.py:149
 msgid "host services on localhost are hidden"
 msgstr ""
 
-#: blocker/permissions.py:102
+#: blocker/permissions.py:153
 msgid "Network access"
 msgstr ""
 
-#: blocker/permissions.py:109
+#: blocker/permissions.py:160
 msgid "Wayland"
 msgstr ""
 
-#: blocker/permissions.py:110
+#: blocker/permissions.py:161
 msgid "X11 apps can read other X11 windows and keystrokes"
 msgstr ""
 
-#: blocker/permissions.py:112
+#: blocker/permissions.py:163
 msgid "X11 (XWayland)"
 msgstr ""
 
-#: blocker/permissions.py:119
+#: blocker/permissions.py:166
+#: blocker/permissions.py:173
+msgid "Asks first"
+msgstr ""
+
+#: blocker/permissions.py:170
+msgid "Screen, other windows and fake input"
+msgstr ""
+
+#: blocker/permissions.py:180
 msgid "Audio playback and microphone"
 msgstr ""
 
-#: blocker/permissions.py:123
+#: blocker/permissions.py:188
 msgid "Camera"
 msgstr ""
 
-#: blocker/permissions.py:126
+#: blocker/permissions.py:195
 msgid "GPU acceleration"
 msgstr ""
 
-#: blocker/permissions.py:127
+#: blocker/permissions.py:196
 msgid "USB devices"
 msgstr ""
 
-#: blocker/permissions.py:130
+#: blocker/permissions.py:199
 msgid "Separate sandbox home"
 msgstr ""
 
-#: blocker/permissions.py:130
+#: blocker/permissions.py:199
 msgid "Empty, discarded on exit"
 msgstr ""
 
-#: blocker/permissions.py:130
-#: blocker/permissions.py:132
-#: blocker/permissions.py:145
-#: blocker/permissions.py:148
+#: blocker/permissions.py:199
+#: blocker/permissions.py:201
+#: blocker/permissions.py:214
+#: blocker/permissions.py:217
 msgid "Read-only"
 msgstr ""
 
-#: blocker/permissions.py:131
+#: blocker/permissions.py:200
 msgid "Home folder"
 msgstr ""
 
-#: blocker/permissions.py:132
-#: blocker/permissions.py:145
-#: blocker/permissions.py:148
-#: blocker/permissions.py:142
-#: blocker/permissions.py:172
-#: blocker/ui/app_page.py:876
+#: blocker/permissions.py:201
+#: blocker/permissions.py:214
+#: blocker/permissions.py:217
+#: blocker/permissions.py:211
+#: blocker/permissions.py:241
+#: blocker/ui/app_page.py:877
 msgid "Hidden"
 msgstr ""
 
-#: blocker/permissions.py:141
+#: blocker/permissions.py:210
 msgid "SSH, GPG and cloud keys"
 msgstr ""
 
-#: blocker/permissions.py:146
+#: blocker/permissions.py:215
 msgid "Browser profiles, mail and wallets"
 msgstr ""
 
-#: blocker/permissions.py:150
+#: blocker/permissions.py:219
 msgid "Shell start-up, autostart and launchers"
 msgstr ""
 
-#: blocker/permissions.py:157
+#: blocker/permissions.py:226
 msgid "Shared"
 msgstr ""
 
-#: blocker/permissions.py:158
+#: blocker/permissions.py:227
 msgid "mounted into the sandbox on purpose"
 msgstr ""
 
-#: blocker/permissions.py:165
+#: blocker/permissions.py:234
 msgid "unfiltered: it can start programs outside the sandbox through systemd"
 msgstr ""
 
-#: blocker/permissions.py:167
+#: blocker/permissions.py:236
 msgid "Filtered"
 msgstr ""
 
-#: blocker/permissions.py:169
+#: blocker/permissions.py:238
 msgid "System bus"
 msgstr ""
 
-#: blocker/permissions.py:172
+#: blocker/permissions.py:241
 msgid "Other apps' processes"
 msgstr ""
 
-#: blocker/permissions.py:174
+#: blocker/permissions.py:243
 msgid "Host groups and file capabilities"
 msgstr ""
 
-#: blocker/permissions.py:174
+#: blocker/permissions.py:243
 msgid "Dropped"
 msgstr ""
 
-#: blocker/permissions.py:176
+#: blocker/permissions.py:245
 msgid "Cleared"
 msgstr ""
 
-#: blocker/permissions.py:176
+#: blocker/permissions.py:245
 msgid "Removed"
 msgstr ""
 
-#: blocker/permissions.py:177
+#: blocker/permissions.py:246
 msgid "Tokens and agent sockets in the environment"
 msgstr ""
 
-#: blocker/permissions.py:181
+#: blocker/permissions.py:250
 msgid "Dangerous system calls"
 msgstr ""
 
-#: blocker/permissions.py:183
+#: blocker/permissions.py:252
 msgid "seccomp filter"
 msgstr ""
 
-#: blocker/permissions.py:191
+#: blocker/permissions.py:260
 #, python-brace-format
 msgid "Launcher limits apply every time {name} starts from its desktop launcher."
 msgstr ""
 
-#: blocker/permissions.py:192
+#: blocker/permissions.py:261
 #, python-brace-format
 msgid "Launcher limits apply only when {name} is started with \"Run in bwrap\"; its desktop launcher is not wrapped."
 msgstr ""
 
-#: blocker/permissions.py:196
+#: blocker/permissions.py:265
 #, python-brace-format
 msgid "{name} has no sandbox, so no launcher limits apply."
 msgstr ""
 
-#: blocker/permissions.py:201
+#: blocker/permissions.py:270
 #, python-brace-format
 msgid "AppArmor profile {profile} enforces its rules."
 msgstr ""
 
-#: blocker/permissions.py:202
+#: blocker/permissions.py:271
 #, python-brace-format
 msgid "AppArmor profile {profile} is in Complain mode: Blocker's deny rules still block, its other rules only log."
 msgstr ""
 
-#: blocker/permissions.py:206
+#: blocker/permissions.py:275
 #, python-brace-format
 msgid "AppArmor profile {profile} is a stub that confines nothing."
 msgstr ""
 
-#: blocker/permissions.py:207
+#: blocker/permissions.py:276
 #, python-brace-format
 msgid "AppArmor profile {profile} is disabled."
 msgstr ""
 
-#: blocker/permissions.py:213
+#: blocker/permissions.py:282
 #, python-brace-format
 msgid "{n} running instance is outside the sandbox right now."
 msgid_plural "{n} running instances are outside the sandbox right now."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/permissions.py:250
+#: blocker/permissions.py:319
 msgid "⚠ Outside"
 msgstr ""
 
-#: blocker/permissions.py:250
+#: blocker/permissions.py:319
 msgid "Running outside its sandbox right now, so the sandbox protects nothing."
 msgstr ""
 
-#: blocker/permissions.py:255
+#: blocker/permissions.py:324
 msgid "Sandbox + kernel"
 msgstr ""
 
-#: blocker/permissions.py:255
+#: blocker/permissions.py:324
 msgid "Sandboxed on every launch, and AppArmor enforces its profile."
 msgstr ""
 
-#: blocker/permissions.py:258
+#: blocker/permissions.py:327
 msgid "AppArmor enforces its profile however the app is started."
 msgstr ""
 
-#: blocker/permissions.py:260
+#: blocker/permissions.py:329
 #: blocker/ui/app_page.py:170
 msgid "Sandboxed"
 msgstr ""
 
-#: blocker/permissions.py:260
+#: blocker/permissions.py:329
 msgid "Every launch from its menu entry runs in its sandbox."
 msgstr ""
 
-#: blocker/permissions.py:262
+#: blocker/permissions.py:331
 msgid "On demand"
 msgstr ""
 
-#: blocker/permissions.py:262
+#: blocker/permissions.py:331
 msgid "Has a sandbox, used only when started with Run in bwrap."
 msgstr ""
 
-#: blocker/permissions.py:265
+#: blocker/permissions.py:334
 msgid "Logging"
 msgstr ""
 
-#: blocker/permissions.py:265
+#: blocker/permissions.py:334
 msgid "AppArmor logs what its profile would block; only explicit deny rules hold."
 msgstr ""
 
-#: blocker/permissions.py:268
+#: blocker/permissions.py:337
 msgid "Its AppArmor profile is a stub that allows everything."
 msgstr ""
 
-#: blocker/permissions.py:270
+#: blocker/permissions.py:339
 msgid "Its AppArmor profile is disabled."
 msgstr ""
 
-#: blocker/permissions.py:271
-#: blocker/permissions.py:268
-#: blocker/permissions.py:270
+#: blocker/permissions.py:340
+#: blocker/permissions.py:337
+#: blocker/permissions.py:339
 msgid "None"
 msgstr ""
 
-#: blocker/permissions.py:271
+#: blocker/permissions.py:340
 msgid "Nothing limits this app beyond your user account."
 msgstr ""
 
@@ -500,18 +619,18 @@ msgid "Firewall"
 msgstr ""
 
 #: blocker/ui/app_page.py:101
-#: blocker/ui/app_page.py:260
-#: blocker/ui/app_page.py:1469
+#: blocker/ui/app_page.py:261
+#: blocker/ui/app_page.py:1471
 msgid "Low risk"
 msgstr ""
 
 #: blocker/ui/app_page.py:101
-#: blocker/ui/app_page.py:1469
+#: blocker/ui/app_page.py:1471
 msgid "Medium risk"
 msgstr ""
 
 #: blocker/ui/app_page.py:101
-#: blocker/ui/app_page.py:1469
+#: blocker/ui/app_page.py:1471
 msgid "High risk"
 msgstr ""
 
@@ -557,234 +676,238 @@ msgid "Running under XWayland"
 msgstr ""
 
 #: blocker/ui/app_page.py:173
-msgid "✦ AI Suggestions to Review"
+msgid "Records Sound, Camera or Screen"
 msgstr ""
 
 #: blocker/ui/app_page.py:174
-msgid "Running Now"
+msgid "✦ AI Suggestions to Review"
 msgstr ""
 
 #: blocker/ui/app_page.py:175
-msgid "▲ Medium or High Risk"
+msgid "Running Now"
 msgstr ""
 
 #: blocker/ui/app_page.py:176
-msgid "Accepts Incoming Connections"
+msgid "▲ Medium or High Risk"
 msgstr ""
 
 #: blocker/ui/app_page.py:177
+msgid "Accepts Incoming Connections"
+msgstr ""
+
+#: blocker/ui/app_page.py:178
 msgid "⚠ Running Outside Its Sandbox"
 msgstr ""
 
-#: blocker/ui/app_page.py:181
+#: blocker/ui/app_page.py:182
 msgid "0 apps"
 msgstr ""
 
-#: blocker/ui/app_page.py:187
+#: blocker/ui/app_page.py:188
 #: blocker/ui/radar_page.py:147
 msgid "Application"
 msgstr ""
 
-#: blocker/ui/app_page.py:187
+#: blocker/ui/app_page.py:188
 msgid "Priv"
 msgstr ""
 
-#: blocker/ui/app_page.py:187
+#: blocker/ui/app_page.py:188
 msgid "Net"
 msgstr ""
 
-#: blocker/ui/app_page.py:187
+#: blocker/ui/app_page.py:188
 msgid "Protection"
 msgstr ""
 
-#: blocker/ui/app_page.py:187
+#: blocker/ui/app_page.py:188
 #: blocker/ui/unused_page.py:122
 msgid "Risk"
 msgstr ""
 
-#: blocker/ui/app_page.py:209
+#: blocker/ui/app_page.py:210
 msgid "▲ runs as root · ◆ extra privileges (capabilities, Polkit) · ○ your user · ● host groups dropped"
 msgstr ""
 
-#: blocker/ui/app_page.py:210
+#: blocker/ui/app_page.py:211
 msgid "● live connections · ◉ uses the network · ⊘ network cut · ○ no network seen"
 msgstr ""
 
-#: blocker/ui/app_page.py:211
+#: blocker/ui/app_page.py:212
 msgid "What confines the app: its sandbox, AppArmor, both, or nothing"
 msgstr ""
 
-#: blocker/ui/app_page.py:212
+#: blocker/ui/app_page.py:213
 msgid "Low, medium or high risk; hover a row for the reasons"
 msgstr ""
 
-#: blocker/ui/app_page.py:229
+#: blocker/ui/app_page.py:230
 msgid "Selected Application"
 msgstr ""
 
-#: blocker/ui/app_page.py:241
+#: blocker/ui/app_page.py:242
 msgid "Select an Application"
 msgstr ""
 
-#: blocker/ui/app_page.py:262
+#: blocker/ui/app_page.py:263
 msgid "User"
 msgstr ""
 
-#: blocker/ui/app_page.py:265
+#: blocker/ui/app_page.py:266
 #: blocker/ui/radar_page.py:187
 msgid "Local"
 msgstr ""
 
-#: blocker/ui/app_page.py:268
-#: blocker/ui/app_page.py:1526
+#: blocker/ui/app_page.py:269
+#: blocker/ui/app_page.py:1528
 msgid "No AppArmor"
 msgstr ""
 
-#: blocker/ui/app_page.py:271
+#: blocker/ui/app_page.py:272
 msgid "bwrap Off"
 msgstr ""
 
-#: blocker/ui/app_page.py:298
+#: blocker/ui/app_page.py:299
 msgid "▶ Run in bwrap"
 msgstr ""
 
-#: blocker/ui/app_page.py:303
-#: blocker/ui/app_page.py:1567
-#: blocker/ui/app_page.py:2166
+#: blocker/ui/app_page.py:304
+#: blocker/ui/app_page.py:1569
+#: blocker/ui/app_page.py:2169
 #: blocker/ui/radar_page.py:103
 msgid "⊘ Cut Network"
 msgstr ""
 
-#: blocker/ui/app_page.py:307
+#: blocker/ui/app_page.py:308
 msgid "🔒 Harden Access"
 msgstr ""
 
-#: blocker/ui/app_page.py:309
+#: blocker/ui/app_page.py:310
 msgid "Configure a strict bwrap container: strip host supplementary groups (--unshare-user), isolate $HOME, mask secrets, and restrict /dev & X11"
 msgstr ""
 
-#: blocker/ui/app_page.py:323
+#: blocker/ui/app_page.py:324
 msgid "↺ Revert Problematic Change"
 msgstr ""
 
-#: blocker/ui/app_page.py:331
+#: blocker/ui/app_page.py:332
 msgid "Refresh Sandboxed Launcher"
 msgstr ""
 
-#: blocker/ui/app_page.py:344
+#: blocker/ui/app_page.py:345
 msgid "Review Suggestion…"
 msgstr ""
 
-#: blocker/ui/app_page.py:353
+#: blocker/ui/app_page.py:354
 msgid "<b>⚠ XWayland Exposure:</b> This running app is connected to the legacy X11/XWayland socket, which weakens Wayland window &amp; input isolation."
 msgstr ""
 
-#: blocker/ui/app_page.py:359
+#: blocker/ui/app_page.py:360
 msgid "Force Wayland && Deny X11 (bwrap)"
 msgstr ""
 
-#: blocker/ui/app_page.py:361
+#: blocker/ui/app_page.py:362
 msgid "Saves a Bubblewrap profile with X11 disabled and Wayland native flags enabled (QT_QPA_PLATFORM=wayland, GDK_BACKEND=wayland, ELECTRON_OZONE_PLATFORM_HINT=wayland)"
 msgstr ""
 
-#: blocker/ui/app_page.py:408
+#: blocker/ui/app_page.py:409
 msgid "Review Kernel Rules"
 msgstr ""
 
-#: blocker/ui/app_page.py:414
+#: blocker/ui/app_page.py:415
 msgid "Permission"
 msgstr ""
 
-#: blocker/ui/app_page.py:414
+#: blocker/ui/app_page.py:415
 msgid "Access"
 msgstr ""
 
-#: blocker/ui/app_page.py:414
+#: blocker/ui/app_page.py:415
 msgid "Enforced by"
 msgstr ""
 
-#: blocker/ui/app_page.py:414
+#: blocker/ui/app_page.py:415
 msgid "Notes"
 msgstr ""
 
-#: blocker/ui/app_page.py:418
+#: blocker/ui/app_page.py:419
 msgid "Permissions of the selected app"
 msgstr ""
 
-#: blocker/ui/app_page.py:426
+#: blocker/ui/app_page.py:427
 msgid ""
 "Launcher: the Bubblewrap sandbox, for launches that go through it.\n"
 "Kernel: AppArmor deny rules Blocker manages (held in Enforce and Complain mode); a profile's own rules may restrict more.\n"
 "Nothing: no layer limits it."
 msgstr ""
 
-#: blocker/ui/app_page.py:438
+#: blocker/ui/app_page.py:439
 msgid "Revert"
 msgstr ""
 
-#: blocker/ui/app_page.py:440
+#: blocker/ui/app_page.py:441
 msgid "Apply Changes"
 msgstr ""
 
-#: blocker/ui/app_page.py:452
+#: blocker/ui/app_page.py:453
 msgid "Permissions"
 msgstr ""
 
-#: blocker/ui/app_page.py:485
+#: blocker/ui/app_page.py:486
 msgid "Apply saves launcher changes to this app's sandbox"
 msgstr ""
 
-#: blocker/ui/app_page.py:486
+#: blocker/ui/app_page.py:487
 msgid "; kernel changes open the review and ask for your password."
 msgstr ""
 
-#: blocker/ui/app_page.py:512
+#: blocker/ui/app_page.py:513
 #, python-brace-format
 msgid "Locked by {file}"
 msgstr ""
 
-#: blocker/ui/app_page.py:513
+#: blocker/ui/app_page.py:514
 msgid "Locked by your administrator's policy"
 msgstr ""
 
-#: blocker/ui/app_page.py:530
+#: blocker/ui/app_page.py:531
 #, python-brace-format
 msgid "Policy files could not be read: {exc}"
 msgstr ""
 
-#: blocker/ui/app_page.py:547
+#: blocker/ui/app_page.py:548
 msgid "This app's policy asks AppArmor to hold deny rules it doesn't have yet. Review them to apply (asks for your password)."
 msgstr ""
 
-#: blocker/ui/app_page.py:564
-#: blocker/ui/app_page.py:623
+#: blocker/ui/app_page.py:565
+#: blocker/ui/app_page.py:624
 msgid "AppArmor Change Not Staged"
 msgstr ""
 
-#: blocker/ui/app_page.py:573
+#: blocker/ui/app_page.py:574
 #, python-brace-format
 msgid "{label} access"
 msgstr ""
 
-#: blocker/ui/app_page.py:575
+#: blocker/ui/app_page.py:576
 #, python-brace-format
 msgid "{access} (set elsewhere)"
 msgstr ""
 
-#: blocker/ui/app_page.py:612
+#: blocker/ui/app_page.py:613
 msgid "This Weakens the Sandbox"
 msgstr ""
 
-#: blocker/ui/app_page.py:652
+#: blocker/ui/app_page.py:653
 msgid "Some Changes Don't Apply Here"
 msgstr ""
 
-#: blocker/ui/app_page.py:653
+#: blocker/ui/app_page.py:654
 msgid ""
 "A policy file sets these on this machine, so your choice is saved but not used:\n"
 msgstr ""
 
-#: blocker/ui/app_page.py:655
+#: blocker/ui/app_page.py:656
 #, python-brace-format
 msgid ""
 "\n"
@@ -792,615 +915,615 @@ msgid ""
 "blockerctl cat-policy {app_id} shows which file sets each one."
 msgstr ""
 
-#: blocker/ui/app_page.py:674
+#: blocker/ui/app_page.py:675
 msgid "Policy Not Updated"
 msgstr ""
 
-#: blocker/ui/app_page.py:675
+#: blocker/ui/app_page.py:676
 #, python-brace-format
 msgid "The kernel choices were not recorded in the policy: {exc}"
 msgstr ""
 
-#: blocker/ui/app_page.py:696
+#: blocker/ui/app_page.py:697
 msgid "Container Persistence & Menu Integration"
 msgstr ""
 
-#: blocker/ui/app_page.py:697
+#: blocker/ui/app_page.py:698
 msgid "Saved per-app in ~/.config/blocker/bwrap/"
 msgstr ""
 
-#: blocker/ui/app_page.py:701
+#: blocker/ui/app_page.py:702
 msgid "Wrap Desktop Launcher (~/.local/share/applications)"
 msgstr ""
 
-#: blocker/ui/app_page.py:703
+#: blocker/ui/app_page.py:704
 msgid "Automatically wraps desktop launches in bwrap and adds a right-click 'Launch Without Blocker Sandbox' action"
 msgstr ""
 
-#: blocker/ui/app_page.py:712
+#: blocker/ui/app_page.py:713
 msgid "Save Profile"
 msgstr ""
 
-#: blocker/ui/app_page.py:717
+#: blocker/ui/app_page.py:718
 msgid "Reset"
 msgstr ""
 
-#: blocker/ui/app_page.py:724
+#: blocker/ui/app_page.py:725
 msgid "Quick-Harden Preset:"
 msgstr ""
 
-#: blocker/ui/app_page.py:732
+#: blocker/ui/app_page.py:733
 msgid "Apply Preset"
 msgstr ""
 
-#: blocker/ui/app_page.py:734
+#: blocker/ui/app_page.py:735
 msgid "Populate toggles below from this preset (preview changes before clicking Save)"
 msgstr ""
 
-#: blocker/ui/app_page.py:750
+#: blocker/ui/app_page.py:751
 msgid "Namespaces, Groups & Environment"
 msgstr ""
 
-#: blocker/ui/app_page.py:750
+#: blocker/ui/app_page.py:751
 msgid "Kernel namespace & credential isolation"
 msgstr ""
 
-#: blocker/ui/app_page.py:752
+#: blocker/ui/app_page.py:753
 msgid "Allow Network (--share-net)"
 msgstr ""
 
-#: blocker/ui/app_page.py:753
+#: blocker/ui/app_page.py:754
 msgid "Uncheck for --unshare-net (loopback-only offline container)"
 msgstr ""
 
-#: blocker/ui/app_page.py:757
+#: blocker/ui/app_page.py:758
 msgid "Strip Host Groups & File Caps (--unshare-user)"
 msgstr ""
 
-#: blocker/ui/app_page.py:758
+#: blocker/ui/app_page.py:759
 msgid "Maps wheel, storage, i2c, uucp, etc. to nogroup (65534) & drops file caps"
 msgstr ""
 
-#: blocker/ui/app_page.py:762
+#: blocker/ui/app_page.py:763
 msgid "Isolate Process Tree (--unshare-pid)"
 msgstr ""
 
-#: blocker/ui/app_page.py:763
+#: blocker/ui/app_page.py:764
 msgid "Hide other host PIDs in /proc"
 msgstr ""
 
-#: blocker/ui/app_page.py:767
+#: blocker/ui/app_page.py:768
 msgid "Isolate Shared Memory (--unshare-ipc)"
 msgstr ""
 
-#: blocker/ui/app_page.py:768
+#: blocker/ui/app_page.py:769
 msgid "Separate SysV/POSIX IPC namespace"
 msgstr ""
 
-#: blocker/ui/app_page.py:772
+#: blocker/ui/app_page.py:773
 msgid "Sanitize Environment (--clearenv)"
 msgstr ""
 
-#: blocker/ui/app_page.py:773
+#: blocker/ui/app_page.py:774
 msgid "Strip shell tokens; pass only display/locale vars"
 msgstr ""
 
-#: blocker/ui/app_page.py:777
+#: blocker/ui/app_page.py:778
 msgid "Mount /opt Read-Only"
 msgstr ""
 
-#: blocker/ui/app_page.py:778
+#: blocker/ui/app_page.py:779
 msgid "Needed by binaries in /opt (Brave, Discord, Obsidian…)"
 msgstr ""
 
-#: blocker/ui/app_page.py:782
+#: blocker/ui/app_page.py:783
 msgid "Private Network Namespace (pasta)"
 msgstr ""
 
-#: blocker/ui/app_page.py:783
+#: blocker/ui/app_page.py:784
 msgid "Internet only: hides host localhost services and abstract sockets (needs passt)"
 msgstr ""
 
-#: blocker/ui/app_page.py:799
+#: blocker/ui/app_page.py:800
 msgid "Session & Hardware Access"
 msgstr ""
 
-#: blocker/ui/app_page.py:799
+#: blocker/ui/app_page.py:800
 msgid "Sockets in /run/user/$UID and /dev nodes"
 msgstr ""
 
-#: blocker/ui/app_page.py:800
+#: blocker/ui/app_page.py:801
 msgid "Wayland Socket"
 msgstr ""
 
-#: blocker/ui/app_page.py:800
+#: blocker/ui/app_page.py:801
 msgid "Bind $WAYLAND_DISPLAY"
 msgstr ""
 
-#: blocker/ui/app_page.py:802
+#: blocker/ui/app_page.py:803
 msgid "X11 / XWayland Socket"
 msgstr ""
 
-#: blocker/ui/app_page.py:803
+#: blocker/ui/app_page.py:804
 msgid "Bind /tmp/.X11-unix (leave off on native Wayland)"
 msgstr ""
 
-#: blocker/ui/app_page.py:807
+#: blocker/ui/app_page.py:808
 msgid "Audio (PipeWire & PulseAudio)"
 msgstr ""
 
-#: blocker/ui/app_page.py:808
+#: blocker/ui/app_page.py:809
 msgid "Playback AND microphone recording + /dev/snd; never the PipeWire manager socket"
 msgstr ""
 
-#: blocker/ui/app_page.py:812
+#: blocker/ui/app_page.py:813
 msgid "Session D-Bus (filtered)"
 msgstr ""
 
-#: blocker/ui/app_page.py:813
+#: blocker/ui/app_page.py:814
 msgid "Via xdg-dbus-proxy: portals, tray, notifications only"
 msgstr ""
 
-#: blocker/ui/app_page.py:817
+#: blocker/ui/app_page.py:818
 msgid "System D-Bus"
 msgstr ""
 
-#: blocker/ui/app_page.py:820
+#: blocker/ui/app_page.py:821
 msgid "3D GPU (/dev/dri & /dev/nvidia*)"
 msgstr ""
 
-#: blocker/ui/app_page.py:821
+#: blocker/ui/app_page.py:822
 msgid "Hardware Vulkan/OpenGL rendering"
 msgstr ""
 
-#: blocker/ui/app_page.py:825
+#: blocker/ui/app_page.py:826
 msgid "Webcams (/dev/video*)"
 msgstr ""
 
-#: blocker/ui/app_page.py:825
+#: blocker/ui/app_page.py:826
 msgid "Video4Linux capture nodes"
 msgstr ""
 
-#: blocker/ui/app_page.py:828
+#: blocker/ui/app_page.py:829
 msgid "Raw USB (/dev/bus/usb)"
 msgstr ""
 
-#: blocker/ui/app_page.py:828
+#: blocker/ui/app_page.py:829
 msgid "Direct USB device access"
 msgstr ""
 
-#: blocker/ui/app_page.py:844
+#: blocker/ui/app_page.py:845
 msgid "Home Isolation & User Folders"
 msgstr ""
 
-#: blocker/ui/app_page.py:844
+#: blocker/ui/app_page.py:845
 msgid "KDE/GTK themes pass through read-only"
 msgstr ""
 
-#: blocker/ui/app_page.py:846
+#: blocker/ui/app_page.py:847
 msgid "Home Mode:"
 msgstr ""
 
-#: blocker/ui/app_page.py:848
+#: blocker/ui/app_page.py:849
 msgid "Persistent Sandbox (~/.local/share/blocker/homes/)"
 msgstr ""
 
-#: blocker/ui/app_page.py:849
+#: blocker/ui/app_page.py:850
 msgid "Ephemeral RAM Home (tmpfs — wiped on exit)"
 msgstr ""
 
-#: blocker/ui/app_page.py:850
+#: blocker/ui/app_page.py:851
 msgid "Real Home (Read-Only)"
 msgstr ""
 
-#: blocker/ui/app_page.py:851
+#: blocker/ui/app_page.py:852
 msgid "Real Home (Read & Write)"
 msgstr ""
 
-#: blocker/ui/app_page.py:865
+#: blocker/ui/app_page.py:866
 msgid "Mask ~/.ssh, ~/.gnupg, ~/.aws, ~/.kube"
 msgstr ""
 
-#: blocker/ui/app_page.py:866
+#: blocker/ui/app_page.py:867
 msgid "Mounts empty tmpfs over credential dirs in Real Home modes"
 msgstr ""
 
-#: blocker/ui/app_page.py:877
+#: blocker/ui/app_page.py:878
 #: blocker/ui/apparmor_editor.py:441
 msgid "Read-Only"
 msgstr ""
 
-#: blocker/ui/app_page.py:878
+#: blocker/ui/app_page.py:879
 #: blocker/ui/apparmor_editor.py:440
 msgid "Read/Write"
 msgstr ""
 
-#: blocker/ui/app_page.py:887
+#: blocker/ui/app_page.py:888
 msgid "Extra Folder Mounts"
 msgstr ""
 
-#: blocker/ui/app_page.py:887
+#: blocker/ui/app_page.py:888
 msgid "Bind specific project directories or drives"
 msgstr ""
 
-#: blocker/ui/app_page.py:897
+#: blocker/ui/app_page.py:898
 msgid "ro"
 msgstr ""
 
-#: blocker/ui/app_page.py:898
+#: blocker/ui/app_page.py:899
 msgid "rw"
 msgstr ""
 
-#: blocker/ui/app_page.py:899
+#: blocker/ui/app_page.py:900
 msgid "tmpfs"
 msgstr ""
 
-#: blocker/ui/app_page.py:901
+#: blocker/ui/app_page.py:902
 msgid "+ Bind"
 msgstr ""
 
-#: blocker/ui/app_page.py:904
+#: blocker/ui/app_page.py:905
 msgid "Remove"
 msgstr ""
 
-#: blocker/ui/app_page.py:913
+#: blocker/ui/app_page.py:914
 msgid "Session D-Bus names this app may talk to (comma-separated, filtered by xdg-dbus-proxy):"
 msgstr ""
 
-#: blocker/ui/app_page.py:918
+#: blocker/ui/app_page.py:919
 msgid "Session D-Bus names this app may talk to"
 msgstr ""
 
-#: blocker/ui/app_page.py:927
+#: blocker/ui/app_page.py:928
 msgid "Generated Bubblewrap Invocation"
 msgstr ""
 
-#: blocker/ui/app_page.py:938
+#: blocker/ui/app_page.py:939
 msgid "✓ Verify Sandbox"
 msgstr ""
 
-#: blocker/ui/app_page.py:940
+#: blocker/ui/app_page.py:941
 msgid "Runs a small probe inside this sandbox and checks each promise: session bus, X11, PipeWire, seccomp, ~/.ssh, network, secrets"
 msgstr ""
 
-#: blocker/ui/app_page.py:950
+#: blocker/ui/app_page.py:951
 #: blocker/ui/history_page.py:120
 msgid "Bubblewrap"
 msgstr ""
 
-#: blocker/ui/app_page.py:965
+#: blocker/ui/app_page.py:966
 msgid "<b>Matched Profile:</b>"
 msgstr ""
 
-#: blocker/ui/app_page.py:970
+#: blocker/ui/app_page.py:971
 msgid "⇄ Clone / Adapt from Similar App…"
 msgstr ""
 
-#: blocker/ui/app_page.py:972
+#: blocker/ui/app_page.py:973
 msgid "Generate or replace this app's AppArmor profile by adapting a similar confined app's profile or using the Blocker baseline template"
 msgstr ""
 
-#: blocker/ui/app_page.py:993
+#: blocker/ui/app_page.py:994
 msgid "Generate or Clone AppArmor Confinement"
 msgstr ""
 
-#: blocker/ui/app_page.py:994
+#: blocker/ui/app_page.py:995
 msgid "Pick a suggested similar app profile to adapt (preserving license headers) or use the Blocker template"
 msgstr ""
 
-#: blocker/ui/app_page.py:1000
+#: blocker/ui/app_page.py:1001
 msgid "<b>Starting Policy:</b>"
 msgstr ""
 
-#: blocker/ui/app_page.py:1016
+#: blocker/ui/app_page.py:1017
 msgid "← Back to Active Profile"
 msgstr ""
 
-#: blocker/ui/app_page.py:1022
+#: blocker/ui/app_page.py:1023
 msgid "Starts safely in <b>Complain</b> mode (7-day soak). You can edit rules above before staging."
 msgstr ""
 
-#: blocker/ui/app_page.py:1028
+#: blocker/ui/app_page.py:1029
 msgid "Validate && Stage in Complain Mode…"
 msgstr ""
 
-#: blocker/ui/app_page.py:1041
+#: blocker/ui/app_page.py:1042
 #: blocker/ui/history_page.py:121
 msgid "AppArmor"
 msgstr ""
 
-#: blocker/ui/app_page.py:1063
+#: blocker/ui/app_page.py:1064
 msgid "Execution Account, File Capabilities & Privilege Escalation"
 msgstr ""
 
-#: blocker/ui/app_page.py:1064
+#: blocker/ui/app_page.py:1065
 msgid "Apps with root escalation, file capabilities, or sensitive groups warrant stronger containerization"
 msgstr ""
 
-#: blocker/ui/app_page.py:1072
+#: blocker/ui/app_page.py:1073
 msgid "Login Autostart & systemd --user Background Helpers"
 msgstr ""
 
-#: blocker/ui/app_page.py:1073
+#: blocker/ui/app_page.py:1074
 msgid "Detects autostart entries and systemd --user services that may bypass launcher sandboxes"
 msgstr ""
 
-#: blocker/ui/app_page.py:1077
+#: blocker/ui/app_page.py:1078
 msgid "Type"
 msgstr ""
 
-#: blocker/ui/app_page.py:1077
+#: blocker/ui/app_page.py:1078
 msgid "Unit / Entry"
 msgstr ""
 
-#: blocker/ui/app_page.py:1077
+#: blocker/ui/app_page.py:1078
 msgid "Login Status"
 msgstr ""
 
-#: blocker/ui/app_page.py:1077
+#: blocker/ui/app_page.py:1078
 msgid "Exec Command"
 msgstr ""
 
-#: blocker/ui/app_page.py:1093
-#: blocker/ui/app_page.py:1722
+#: blocker/ui/app_page.py:1094
+#: blocker/ui/app_page.py:1725
 msgid "No login autostart entries or enabled systemd --user services detected."
 msgstr ""
 
-#: blocker/ui/app_page.py:1097
+#: blocker/ui/app_page.py:1098
 msgid "Toggle Login Autostart"
 msgstr ""
 
-#: blocker/ui/app_page.py:1105
+#: blocker/ui/app_page.py:1106
 msgid "XDG Desktop Portal Permissions (Wayland / Session Store)"
 msgstr ""
 
-#: blocker/ui/app_page.py:1106
+#: blocker/ui/app_page.py:1107
 msgid "Persisted ScreenCast, Camera, Microphone, Remote Desktop, and Background grants"
 msgstr ""
 
-#: blocker/ui/app_page.py:1109
+#: blocker/ui/app_page.py:1110
 msgid "Portal Scope"
 msgstr ""
 
-#: blocker/ui/app_page.py:1109
+#: blocker/ui/app_page.py:1110
 msgid "App ID"
 msgstr ""
 
-#: blocker/ui/app_page.py:1109
+#: blocker/ui/app_page.py:1110
 msgid "Granted Permission"
 msgstr ""
 
-#: blocker/ui/app_page.py:1123
-#: blocker/ui/app_page.py:1674
+#: blocker/ui/app_page.py:1124
+#: blocker/ui/app_page.py:1677
 msgid "No persisted XDG Desktop Portal permissions recorded for this app."
 msgstr ""
 
-#: blocker/ui/app_page.py:1126
+#: blocker/ui/app_page.py:1127
 msgid "Revoke Selected Portal Grant"
 msgstr ""
 
-#: blocker/ui/app_page.py:1134
+#: blocker/ui/app_page.py:1135
 msgid "Inherited User Account & Supplementary Groups"
 msgstr ""
 
-#: blocker/ui/app_page.py:1135
+#: blocker/ui/app_page.py:1136
 msgid "Unsandboxed user-level apps inherit all supplementary groups of your login session"
 msgstr ""
 
-#: blocker/ui/app_page.py:1139
+#: blocker/ui/app_page.py:1140
 msgid "Group"
 msgstr ""
 
-#: blocker/ui/app_page.py:1139
+#: blocker/ui/app_page.py:1140
 msgid "Access / Device Scope Granted"
 msgstr ""
 
-#: blocker/ui/app_page.py:1139
+#: blocker/ui/app_page.py:1140
 msgid "Container Status"
 msgstr ""
 
-#: blocker/ui/app_page.py:1153
+#: blocker/ui/app_page.py:1154
 msgid "Privileges && Portals"
 msgstr ""
 
-#: blocker/ui/app_page.py:1165
+#: blocker/ui/app_page.py:1166
 msgid "Detected Network Footprint"
 msgstr ""
 
-#: blocker/ui/app_page.py:1166
+#: blocker/ui/app_page.py:1167
 msgid "Signals collected from live eBPF, /proc/net, ELF DT_NEEDED, .desktop metadata and installed policy"
 msgstr ""
 
-#: blocker/ui/app_page.py:1174
+#: blocker/ui/app_page.py:1175
 msgid "Incoming Connections"
 msgstr ""
 
-#: blocker/ui/app_page.py:1175
+#: blocker/ui/app_page.py:1176
 msgid "Ports this app listens on, what they are usually for, and whether the firewall lets other machines in"
 msgstr ""
 
-#: blocker/ui/app_page.py:1183
+#: blocker/ui/app_page.py:1184
 msgid "Inbound UFW Port Presets (/etc/ufw/applications.d)"
 msgstr ""
 
-#: blocker/ui/app_page.py:1184
+#: blocker/ui/app_page.py:1185
 msgid "Stage incoming host port rules for LAN discovery or P2P services"
 msgstr ""
 
-#: blocker/ui/app_page.py:1192
+#: blocker/ui/app_page.py:1193
 msgid "Network && Firewall"
 msgstr ""
 
-#: blocker/ui/app_page.py:1348
+#: blocker/ui/app_page.py:1350
 msgid "No matching applications"
 msgstr ""
 
-#: blocker/ui/app_page.py:1355
+#: blocker/ui/app_page.py:1357
 msgid "✦ AI suggestion"
 msgstr ""
 
-#: blocker/ui/app_page.py:1358
+#: blocker/ui/app_page.py:1360
 msgid "An assistant suggested confinement changes; select the app to review the diff"
 msgstr ""
 
-#: blocker/ui/app_page.py:1371
+#: blocker/ui/app_page.py:1373
 msgid "Runs as root"
 msgstr ""
 
-#: blocker/ui/app_page.py:1373
+#: blocker/ui/app_page.py:1375
 msgid "File capabilities"
 msgstr ""
 
-#: blocker/ui/app_page.py:1373
+#: blocker/ui/app_page.py:1375
 msgid "Polkit helper"
 msgstr ""
 
-#: blocker/ui/app_page.py:1376
+#: blocker/ui/app_page.py:1378
 msgid "Your user, host groups dropped"
 msgstr ""
 
-#: blocker/ui/app_page.py:1379
+#: blocker/ui/app_page.py:1381
 #, python-brace-format
 msgid "Runs as {user}"
 msgstr ""
 
-#: blocker/ui/app_page.py:1389
+#: blocker/ui/app_page.py:1391
 msgid "Live connections"
 msgstr ""
 
-#: blocker/ui/app_page.py:1390
+#: blocker/ui/app_page.py:1392
 msgid "Uses the network"
 msgstr ""
 
-#: blocker/ui/app_page.py:1391
+#: blocker/ui/app_page.py:1393
 msgid "Network cut"
 msgstr ""
 
-#: blocker/ui/app_page.py:1392
+#: blocker/ui/app_page.py:1394
 msgid "No network use seen"
 msgstr ""
 
-#: blocker/ui/app_page.py:1476
+#: blocker/ui/app_page.py:1478
 msgid "Root Level"
 msgstr ""
 
-#: blocker/ui/app_page.py:1486
+#: blocker/ui/app_page.py:1488
 #, python-brace-format
 msgid "User: {run_user} (Groups Stripped)"
 msgstr ""
 
-#: blocker/ui/app_page.py:1489
+#: blocker/ui/app_page.py:1491
 #, python-brace-format
 msgid "User: {run_user} ({n_supplementary_groups} groups)"
 msgstr ""
 
-#: blocker/ui/app_page.py:1495
+#: blocker/ui/app_page.py:1497
 msgid "<b>Privilege & groups:</b> "
 msgstr ""
 
-#: blocker/ui/app_page.py:1508
+#: blocker/ui/app_page.py:1510
 msgid "<b>Network signals:</b> "
 msgstr ""
 
-#: blocker/ui/app_page.py:1511
+#: blocker/ui/app_page.py:1513
 msgid "<b>Network signals:</b> None detected (no network libs, sockets, or URI handlers)"
 msgstr ""
 
-#: blocker/ui/app_page.py:1529
+#: blocker/ui/app_page.py:1531
 msgid "Sandboxed at launch"
 msgstr ""
 
-#: blocker/ui/app_page.py:1531
+#: blocker/ui/app_page.py:1533
 msgid "Sandbox on demand"
 msgstr ""
 
-#: blocker/ui/app_page.py:1533
+#: blocker/ui/app_page.py:1535
 msgid "Not sandboxed"
 msgstr ""
 
-#: blocker/ui/app_page.py:1538
+#: blocker/ui/app_page.py:1540
 #, python-brace-format
 msgid "{n_running_pids} PID ({labels})"
 msgstr ""
 
-#: blocker/ui/app_page.py:1546
+#: blocker/ui/app_page.py:1548
 msgid "Wayland Native"
 msgstr ""
 
-#: blocker/ui/app_page.py:1547
+#: blocker/ui/app_page.py:1549
 msgid "Connected directly to Wayland compositor (isolated input/windows)"
 msgstr ""
 
-#: blocker/ui/app_page.py:1551
+#: blocker/ui/app_page.py:1553
 msgid "⚠ XWayland (X11)"
 msgstr ""
 
-#: blocker/ui/app_page.py:1553
+#: blocker/ui/app_page.py:1555
 msgid "Connected to XWayland (/tmp/.X11-unix) — can observe other XWayland windows/keystrokes"
 msgstr ""
 
-#: blocker/ui/app_page.py:1559
+#: blocker/ui/app_page.py:1561
 msgid "Connected to X11 display server"
 msgstr ""
 
-#: blocker/ui/app_page.py:1567
-#: blocker/ui/app_page.py:2166
+#: blocker/ui/app_page.py:1569
+#: blocker/ui/app_page.py:2169
 msgid "Allow Network"
 msgstr ""
 
-#: blocker/ui/app_page.py:1601
+#: blocker/ui/app_page.py:1603
 #, python-brace-format
 msgid "• Execution Level: {value}  (Account: {run_user}, UID: {run_uid}, Primary Group: {primary_group})"
 msgstr ""
 
-#: blocker/ui/app_page.py:1611
+#: blocker/ui/app_page.py:1613
 msgid "• Note: Root-escalating apps bypass unprivileged bwrap user namespaces"
 msgstr ""
 
-#: blocker/ui/app_page.py:1612
+#: blocker/ui/app_page.py:1614
 msgid "; enforce AppArmor MAC rules for root daemons/helpers."
 msgstr ""
 
-#: blocker/ui/app_page.py:1667
+#: blocker/ui/app_page.py:1670
 #, python-brace-format
 msgid "{n} saved portal permission. Revoking it makes the app ask again next time."
 msgid_plural "{n} saved portal permissions. Revoking one makes the app ask again next time."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/app_page.py:1711
+#: blocker/ui/app_page.py:1714
 msgid "⚠ Autostart runs this app unsandboxed at login even if the desktop launcher uses bwrap."
 msgstr ""
 
-#: blocker/ui/app_page.py:1715
+#: blocker/ui/app_page.py:1718
 #, python-brace-format
 msgid "{n} autostart entry or service starts with your session."
 msgid_plural "{n} autostart entries or services start with your session."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/app_page.py:1734
+#: blocker/ui/app_page.py:1737
 msgid "systemd --user Service"
 msgstr ""
 
-#: blocker/ui/app_page.py:1735
+#: blocker/ui/app_page.py:1738
 #, python-brace-format
 msgid "'{name}' is managed by systemd (`systemctl --user enable/disable {name}`)."
 msgstr ""
 
-#: blocker/ui/app_page.py:1750
+#: blocker/ui/app_page.py:1753
 msgid "Autostart Updated"
 msgstr ""
 
-#: blocker/ui/app_page.py:1752
+#: blocker/ui/app_page.py:1755
 msgid "Autostart Update Failed"
 msgstr ""
 
-#: blocker/ui/app_page.py:1763
+#: blocker/ui/app_page.py:1766
 msgid "Revoke XDG Portal Permission?"
 msgstr ""
 
-#: blocker/ui/app_page.py:1764
+#: blocker/ui/app_page.py:1767
 #, python-brace-format
 msgid ""
 "Revoke '{table_label}' permission for {app_id}?\n"
@@ -1408,92 +1531,92 @@ msgid ""
 "The app will have to ask for user permission again via the desktop portal."
 msgstr ""
 
-#: blocker/ui/app_page.py:1774
+#: blocker/ui/app_page.py:1777
 msgid "Portal Permission Revoked"
 msgstr ""
 
-#: blocker/ui/app_page.py:1776
+#: blocker/ui/app_page.py:1779
 msgid "Revoke Failed"
 msgstr ""
 
-#: blocker/ui/app_page.py:1805
+#: blocker/ui/app_page.py:1808
 #, python-brace-format
 msgid "<b>✦ AI suggestion{more}:</b> an assistant proposed confinement changes for this app. Review the diff and accept or dismiss it; nothing has changed yet."
 msgstr ""
 
-#: blocker/ui/app_page.py:1834
+#: blocker/ui/app_page.py:1837
 msgid "Suggestion Cannot Be Applied"
 msgstr ""
 
-#: blocker/ui/app_page.py:1838
+#: blocker/ui/app_page.py:1841
 #, python-brace-format
 msgid "AI Suggestion for {name}"
 msgstr ""
 
-#: blocker/ui/app_page.py:1849
+#: blocker/ui/app_page.py:1852
 msgid "Exactly what accepting this suggestion changes:"
 msgstr ""
 
-#: blocker/ui/app_page.py:1857
+#: blocker/ui/app_page.py:1860
 msgid "Accepting applies only this suggestion. Bubblewrap changes are saved now"
 msgstr ""
 
-#: blocker/ui/app_page.py:1858
+#: blocker/ui/app_page.py:1861
 msgid "; AppArmor changes ask for your password"
 msgstr ""
 
-#: blocker/ui/app_page.py:1859
+#: blocker/ui/app_page.py:1862
 msgid ". Everything appears in History & Rollback."
 msgstr ""
 
-#: blocker/ui/app_page.py:1895
+#: blocker/ui/app_page.py:1898
 msgid "AppArmor Part Not Applied"
 msgstr ""
 
-#: blocker/ui/app_page.py:1901
+#: blocker/ui/app_page.py:1904
 msgid "Suggestion Accepted"
 msgstr ""
 
-#: blocker/ui/app_page.py:1912
+#: blocker/ui/app_page.py:1915
 #, python-brace-format
 msgid "<b>{name}'s system launcher changed</b>, probably in a package update, but its {where} still starts the old command. Refresh it so the sandbox starts <code>{launcher_stale}</code>."
 msgstr ""
 
-#: blocker/ui/app_page.py:1932
+#: blocker/ui/app_page.py:1935
 msgid "Could Not Refresh Launcher"
 msgstr ""
 
-#: blocker/ui/app_page.py:1945
+#: blocker/ui/app_page.py:1948
 #, python-brace-format
 msgid "<b>⚠ {n} running instance{value} of {name} {value2} outside its sandbox</b>, started from {escape} (PID {pids}). Close {value3} and start {name} from its launcher so the sandbox applies."
 msgstr ""
 
-#: blocker/ui/app_page.py:1973
+#: blocker/ui/app_page.py:1976
 #, python-brace-format
 msgid "<b>⚠ Problematic change #{id}:</b> {title}<br><i>{reason}</i>"
 msgstr ""
 
-#: blocker/ui/app_page.py:1987
+#: blocker/ui/app_page.py:1990
 #: blocker/ui/history_page.py:123
 #: blocker/ui/history_page.py:418
 msgid "Reverted"
 msgstr ""
 
-#: blocker/ui/app_page.py:1989
+#: blocker/ui/app_page.py:1992
 #: blocker/ui/history_page.py:430
 msgid "Rollback Failed"
 msgstr ""
 
-#: blocker/ui/app_page.py:1999
+#: blocker/ui/app_page.py:2002
 #, python-brace-format
 msgid "★ Recommended for {name}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2064
+#: blocker/ui/app_page.py:2067
 msgid "Wayland-Only Sandbox Saved"
 msgstr ""
 
-#: blocker/ui/app_page.py:2065
+#: blocker/ui/app_page.py:2068
 #, python-brace-format
 msgid ""
 "Saved Bubblewrap profile for {name} with X11 disabled and Wayland native flags enabled.\n"
@@ -1501,16 +1624,16 @@ msgid ""
 "Relaunch the app via '▶ Run in bwrap' (or enable Wrap Desktop Launcher) to run without XWayland."
 msgstr ""
 
-#: blocker/ui/app_page.py:2202
+#: blocker/ui/app_page.py:2205
 msgid "Select Folder to Bind"
 msgstr ""
 
-#: blocker/ui/app_page.py:2236
-#: blocker/ui/app_page.py:2246
+#: blocker/ui/app_page.py:2239
+#: blocker/ui/app_page.py:2249
 msgid "Copy Current Settings?"
 msgstr ""
 
-#: blocker/ui/app_page.py:2237
+#: blocker/ui/app_page.py:2240
 #, python-brace-format
 msgid ""
 "{name} will have a home of its own and starts with fresh settings there.\n"
@@ -1519,22 +1642,22 @@ msgid ""
 "{names}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2263
+#: blocker/ui/app_page.py:2266
 msgid "Saved"
 msgstr ""
 
-#: blocker/ui/app_page.py:2263
+#: blocker/ui/app_page.py:2266
 #, python-brace-format
 msgid ""
 "Saved Bubblewrap profile:\n"
 "{path}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2272
+#: blocker/ui/app_page.py:2275
 msgid "Root-Level Application"
 msgstr ""
 
-#: blocker/ui/app_page.py:2273
+#: blocker/ui/app_page.py:2276
 #, python-brace-format
 msgid ""
 "{name} escalates to root ({esc_cmd}).\n"
@@ -1542,15 +1665,15 @@ msgid ""
 "Unprivileged Bubblewrap containers cannot wrap pkexec/setuid-root binaries"
 msgstr ""
 
-#: blocker/ui/app_page.py:2277
+#: blocker/ui/app_page.py:2280
 msgid "; use the AppArmor tab to confine root-level binaries."
 msgstr ""
 
-#: blocker/ui/app_page.py:2305
+#: blocker/ui/app_page.py:2308
 msgid "Hardened Container Saved"
 msgstr ""
 
-#: blocker/ui/app_page.py:2306
+#: blocker/ui/app_page.py:2309
 #, python-brace-format
 msgid ""
 "Applied hardened Bubblewrap container for {name}:\n"
@@ -1559,186 +1682,186 @@ msgid ""
 "• Isolated sandbox $HOME, sanitized environment, and X11/USB/System-DBus disabled."
 msgstr ""
 
-#: blocker/ui/app_page.py:2352
+#: blocker/ui/app_page.py:2355
 msgid "Desktop Launcher Wrapped"
 msgstr ""
 
-#: blocker/ui/app_page.py:2353
+#: blocker/ui/app_page.py:2356
 #, python-brace-format
 msgid ""
 "Installed sandboxed .desktop override at:\n"
 "{dest}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2374
+#: blocker/ui/app_page.py:2377
 #, python-brace-format
 msgid "{n} promise broken"
 msgid_plural "{n} promises broken"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/app_page.py:2376
+#: blocker/ui/app_page.py:2379
 msgid "Every promised limit holds"
 msgstr ""
 
-#: blocker/ui/app_page.py:2379
+#: blocker/ui/app_page.py:2382
 msgid "The probe could not run"
 msgstr ""
 
-#: blocker/ui/app_page.py:2383
+#: blocker/ui/app_page.py:2386
 #, python-brace-format
 msgid "Sandbox Verification — {title}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2405
+#: blocker/ui/app_page.py:2408
 msgid "Launch Failed"
 msgstr ""
 
-#: blocker/ui/app_page.py:2405
+#: blocker/ui/app_page.py:2408
 #, python-brace-format
 msgid ""
 "Failed to start the sandbox runner:\n"
 "{exc}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2419
+#: blocker/ui/app_page.py:2422
 msgid "Sandboxed Process Exited — Revert?"
 msgstr ""
 
-#: blocker/ui/app_page.py:2420
+#: blocker/ui/app_page.py:2423
 #, python-brace-format
 msgid "Process exited quickly with status {rc}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2423
+#: blocker/ui/app_page.py:2426
 msgid ""
 "\n"
 "\n"
 "Blocker flagged this sandbox change as problematic in History. Revert it now?"
 msgstr ""
 
-#: blocker/ui/app_page.py:2471
+#: blocker/ui/app_page.py:2474
 #, python-brace-format
 msgid "<b>Replace / Adapt Profile for {name}:</b> Detected categories: <code>{cats_str}</code> · Target file: <code>{target_file}</code> (previous file is backed up &amp; reversible in History)."
 msgstr ""
 
-#: blocker/ui/app_page.py:2480
+#: blocker/ui/app_page.py:2483
 #, python-brace-format
 msgid "Found <b>{n}</b> similar confined profile on this machine."
 msgid_plural "Found <b>{n}</b> similar confined profiles on this machine."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/app_page.py:2486
+#: blocker/ui/app_page.py:2489
 msgid "No similar profile found, so Blocker's basic desktop template is offered."
 msgstr ""
 
-#: blocker/ui/app_page.py:2489
+#: blocker/ui/app_page.py:2492
 #, python-brace-format
 msgid "<b>No AppArmor profile matched <code>{value}</code></b> (Categories: <code>{cats_str}</code>). {rec_note}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2504
+#: blocker/ui/app_page.py:2507
 msgid "Blocker Desktop Baseline Template (Standalone / Core Abstractions)"
 msgstr ""
 
-#: blocker/ui/app_page.py:2513
+#: blocker/ui/app_page.py:2516
 #, python-brace-format
 msgid "Clone from: {filename} [{value} · {value2}]"
 msgstr ""
 
-#: blocker/ui/app_page.py:2569
+#: blocker/ui/app_page.py:2572
 msgid "Binary Path Needed"
 msgstr ""
 
-#: blocker/ui/app_page.py:2570
+#: blocker/ui/app_page.py:2573
 #, python-brace-format
 msgid "Could not resolve an absolute executable path from '{exec_line}'."
 msgstr ""
 
-#: blocker/ui/app_page.py:2583
+#: blocker/ui/app_page.py:2586
 msgid "Validation Error"
 msgstr ""
 
-#: blocker/ui/app_page.py:2583
+#: blocker/ui/app_page.py:2586
 #, python-brace-format
 msgid ""
 "Generated profile failed validation:\n"
 "{err}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2646
+#: blocker/ui/app_page.py:2649
 msgid "• No network sockets, networking libraries, or URI handlers detected."
 msgstr ""
 
-#: blocker/ui/app_page.py:2655
+#: blocker/ui/app_page.py:2658
 msgid "No inbound port preset in <code>/etc/ufw/applications.d/</code> matched this app."
 msgstr ""
 
-#: blocker/ui/app_page.py:2665
+#: blocker/ui/app_page.py:2668
 #, python-brace-format
 msgid "<b>{name}</b> (<code>{ports}</code>) — {description}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2687
+#: blocker/ui/app_page.py:2690
 msgid "Not listening for connections right now. Ports show up here while the app runs."
 msgstr ""
 
-#: blocker/ui/app_page.py:2692
+#: blocker/ui/app_page.py:2695
 msgid "Firewall lets it in"
 msgstr ""
 
-#: blocker/ui/app_page.py:2693
+#: blocker/ui/app_page.py:2696
 msgid "No firewall rule needed: the firewall is off"
 msgstr ""
 
-#: blocker/ui/app_page.py:2694
+#: blocker/ui/app_page.py:2697
 msgid "Firewall can't be read"
 msgstr ""
 
-#: blocker/ui/app_page.py:2695
+#: blocker/ui/app_page.py:2698
 msgid "Firewall blocks it"
 msgstr ""
 
-#: blocker/ui/app_page.py:2696
+#: blocker/ui/app_page.py:2699
 msgid "This machine only"
 msgstr ""
 
-#: blocker/ui/app_page.py:2702
+#: blocker/ui/app_page.py:2705
 msgid "this machine only"
 msgstr ""
 
-#: blocker/ui/app_page.py:2702
-msgid "every network"
-msgstr ""
-
 #: blocker/ui/app_page.py:2705
-#, python-brace-format
-msgid " · usually {service}"
-msgstr ""
-
-#: blocker/ui/app_page.py:2707
-msgid " <i>(not what this app usually runs)</i>"
+msgid "every network"
 msgstr ""
 
 #: blocker/ui/app_page.py:2708
 #, python-brace-format
+msgid " · usually {service}"
+msgstr ""
+
+#: blocker/ui/app_page.py:2710
+msgid " <i>(not what this app usually runs)</i>"
+msgstr ""
+
+#: blocker/ui/app_page.py:2711
+#, python-brace-format
 msgid "<b>{port}/{proto}</b> on {where}{usual}"
 msgstr ""
 
-#: blocker/ui/app_page.py:2718
+#: blocker/ui/app_page.py:2721
 msgid "In policy"
 msgstr ""
 
-#: blocker/ui/app_page.py:2720
+#: blocker/ui/app_page.py:2723
 msgid "Allow in Policy"
 msgstr ""
 
-#: blocker/ui/app_page.py:2721
+#: blocker/ui/app_page.py:2724
 msgid "Adds this port to the app's policy; the plan then opens it in the firewall if needed"
 msgstr ""
 
-#: blocker/ui/app_page.py:2733
+#: blocker/ui/app_page.py:2736
 msgid "Couldn't Change the Policy"
 msgstr ""
 

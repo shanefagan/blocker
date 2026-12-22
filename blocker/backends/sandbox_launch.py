@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.backends import landlock, portal_files, seccomp_filter
+from blocker.backends import landlock, portal_files, seccomp_filter, wayland_context
 from blocker.models import BwrapProfile
 
 PROXY_READY_TIMEOUT_S = 5.0
@@ -169,6 +169,7 @@ def start_dbus_proxy(profile: BwrapProfile, identity: portal_files.PortalIdentit
     sock_dir = Path(runtime) / "blocker" / "dbus-proxy"
     try:
         sock_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        wayland_context.sweep_sockets(sock_dir)
     except OSError as exc:
         raise RuntimeError(f"cannot create {sock_dir}: {exc.strerror}") from exc
     safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", profile.app_id)[:64] or "app"
@@ -249,6 +250,7 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
 
     warnings: list[str] = []
     proxy: DbusProxy | None = None
+    context: wayland_context.SecurityContext | None = None
     seccomp_fd: int | None = None
     slot, slot_fd = 0, -1
     try:
@@ -263,6 +265,13 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
                     proxy = _start_identified_proxy(profile, warnings)
                 except (OSError, RuntimeError) as exc:
                     warnings.append(f"D-Bus proxy failed ({exc}): session D-Bus access was removed.")
+        if profile.wayland and not profile.wayland_control:
+            try:
+                context = wayland_context.SecurityContext(profile.app_id)
+            except LookupError:
+                pass  # no Wayland, or a desktop (GNOME) that offers no app anything to hold back
+            except wayland_context.WaylandError as exc:
+                warnings.append(f"The app may capture the screen without asking: no Wayland security context ({exc}).")
         if profile.seccomp:
             seccomp_fd = seccomp_filter.filter_memfd()
             if seccomp_fd is None:
@@ -304,6 +313,7 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             seccomp_fd=seccomp_fd,
             documents_dir=str(documents) if documents else None,
             links=links,
+            wayland_socket=context.socket_path if context else None,
         )
         if slot:
             # Use up `slot` process IDs, then run the app as the next one (without the last `exit`
@@ -323,6 +333,8 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             os.close(slot_fd)
         if proxy is not None:
             proxy.close()
+        if context is not None:
+            context.close()
 
 
 def _notify(app: str, warnings: list[str]) -> None:

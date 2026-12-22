@@ -28,6 +28,7 @@ XDG_FOLDERS = {k: k.capitalize() for k in policy.XDG_KEYS}  # policy key -> Bloc
 _BOOL_FIELDS: dict[str, tuple[str, Any]] = {  # policy key -> (BwrapProfile field, value that sets it True)
     "display.wayland": ("wayland", "allow"),
     "display.x11": ("x11", "allow"),
+    "display.control": ("wayland_control", "allow"),
     "audio": ("audio_pipewire", "allow"),
     "camera": ("camera", "allow"),
     "gpu": ("gpu_dri", "allow"),
@@ -160,6 +161,7 @@ ROW_TO_POLICY = {
     "network": "network",
     "wayland": "display.wayland",
     "x11": "display.x11",
+    "screen": "display.control",
     "audio": "audio",
     "camera": "camera",
     "gpu": "gpu",

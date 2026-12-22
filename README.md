@@ -89,8 +89,10 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 - The session bus goes through `xdg-dbus-proxy` (portals, notifications, tray and screensaver
   only). A seccomp filter blocks `TIOCSTI`, nested user namespaces, keyrings and `bpf`. Landlock
   (Linux 6.12+) keeps apps away from Xwayland's abstract socket and other processes' signals. The
-  PipeWire manager socket is never shared, secrets are removed from the environment, and DNS works
-  on systemd-resolved hosts. Per-app private networking through `pasta` is optional.
+  desktop knows each sandbox as one (a Wayland security context), so apps in it can't capture the
+  screen, fake input or read clipboard history without asking. Cameras are off unless allowed, also
+  through PipeWire. Secrets are removed from the environment, and DNS works on systemd-resolved
+  hosts. Per-app private networking through `pasta` is optional.
 - Each app runs in its own systemd scope with its log in `~/.local/state/blocker/logs/`.
 - **Verify Sandbox** (or `blockerctl probe APP_ID`) runs a probe inside the sandbox and checks
   every limit it promises.
@@ -149,8 +151,12 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 - Sorts apps into root, elevated (file capabilities, setgid, Polkit helpers) and user level,
   listing the host groups a user-level app inherits. **Harden Access** drops those groups with
   `bwrap --unshare-user`.
-- Lists and revokes saved portal permissions (screen sharing, camera, microphone, background and
-  more), and login autostart entries and `systemd --user` services.
+- Shows which apps are recording the microphone, a camera or the screen, and which did before (from
+  PipeWire and WirePlumber).
+- Says whether your desktop makes apps ask before they capture the screen or fake input, and who
+  doesn't have to.
+- Lists and revokes saved portal permissions (screen sharing and what it covers, camera, microphone,
+  background and more), and login autostart entries and `systemd --user` services.
 
 ### Unused apps and surface cleanup
 - **Outdated & Duplicates** lists Flatpak runtimes and SDKs past their end of life, which Flatpak's own

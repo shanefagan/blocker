@@ -285,6 +285,9 @@ class BwrapProfile:
 
     wayland: bool = True
     x11: bool = False
+    # Screen capture, fake input, window lists and clipboard history without asking, where the
+    # desktop offers them to every app outside a sandbox (see backends/wayland_context.py)
+    wayland_control: bool = False
     audio_pipewire: bool = True  # playback AND recording (PulseAudio/PipeWire clients can capture)
     dbus_session: bool = True  # filtered through xdg-dbus-proxy unless dbus_unfiltered
     dbus_unfiltered: bool = False  # raw session bus: allows escapes via systemd --user, keep off
@@ -460,6 +463,7 @@ class PortalGrantEntry:
     app_id: str
     permissions: list[str] = field(default_factory=list)
     sensitive: bool = False
+    scope: list[tuple[str, str]] = field(default_factory=list)  # what a screen grant covers (screen_grants)
 
 
 @dataclass
@@ -516,6 +520,10 @@ class DesktopApp:
     portal_grants: list[PortalGrantEntry] = field(default_factory=list)
     background_helpers: list[BackgroundHelperEntry] = field(default_factory=list)
     display_session: str = ""  # "", "wayland", "xwayland", "x11"
+    records: list[str] = field(default_factory=list)  # microphone, camera, screen... right now (media_intel)
+    recorded: dict[str, float] = field(default_factory=dict)  # the same before: {what: last time, 0 if unknown}
+    # What the desktop lets any app outside a sandbox do unasked (wayland_context.Desktop.powers)
+    desktop_powers: frozenset[str] = frozenset()
 
 
 @dataclass

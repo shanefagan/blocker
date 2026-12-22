@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blocker"
-version = "0.30.1"
+version = "0.31.0"
 description = "Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 readme = "README.md"
 license = "MIT"

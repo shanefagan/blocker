@@ -12,7 +12,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from blocker.backends import landlock, seccomp_filter
+from blocker.backends import landlock, seccomp_filter, wayland_context
 from blocker.backends.bwrap import private_paths_for, startup_paths
 from blocker.backends.sandbox_launch import prepare_launch
 from blocker.models import BwrapProfile
@@ -21,7 +21,7 @@ PROBE_PYTHON = "/usr/bin/python3"
 MARKER = "BLOCKER-PROBE:"
 
 PROBE_CODE = r"""
-import ctypes, errno, fcntl, json, os, re, shutil, socket, subprocess
+import ctypes, errno, fcntl, json, os, re, shutil, socket, struct, subprocess, sys
 r = {}
 def err(e):
     return errno.errorcode.get(e, str(e))
@@ -49,6 +49,24 @@ for n in range(3):
 r["x11_abstract"] = "reachable" if hit else "blocked"
 rt = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
 r["pipewire_manager"] = "reachable" if os.path.exists(rt + "/pipewire-0-manager") else "blocked"
+r["pipewire_cameras"] = "reachable" if os.path.exists(rt + "/pipewire-0") else "blocked"
+# What the compositor offers this sandbox: its registry lists the interfaces by name (argv[3]: which)
+found, data = [], b""
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(2)
+try:
+    s.connect(os.path.join(rt, os.environ["WAYLAND_DISPLAY"]))
+    s.sendall(struct.pack("=6I", 1, 12 << 16 | 1, 2, 1, 12 << 16, 3))  # get_registry, sync
+    while struct.pack("=II", 3, 12 << 16) not in data:  # the answer to sync comes last
+        more = s.recv(65536)
+        if not more:
+            break
+        data += more
+    found = [n for n in (json.loads(sys.argv[3]) if len(sys.argv) > 3 else []) if n.encode() + b"\0" in data]
+except (OSError, KeyError):
+    pass
+s.close()
+r["screen_and_input"] = ",".join(found) if found else "withheld"
 f = os.open("/dev/null", os.O_RDWR)
 try:
     fcntl.ioctl(f, 0x5412, b"x")
@@ -66,7 +84,6 @@ try:
 except OSError:
     r["ssh_keys"] = "blocked"
 # Private files (browser profiles, wallets, history) that should be hidden: argv[1] lists them
-import sys
 seen = []
 for rel in (json.loads(sys.argv[1]) if len(sys.argv) > 1 else []):
     p = os.path.join(home, rel)
@@ -97,6 +114,8 @@ print("BLOCKER-PROBE:" + json.dumps(r))
 SAFE_VALUES = {
     "session_bus_systemd": "blocked",
     "pipewire_manager": "blocked",
+    "pipewire_cameras": "blocked",
+    "screen_and_input": "withheld",
     "ssh_keys": "blocked",
     "private_files": "hidden",
     "startup_files": "protected",
@@ -131,6 +150,12 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
             "raw session bus runs commands outside the sandbox",
         ),
         "pipewire_manager": (True, "fail", "manager socket grants unrestricted PipeWire"),
+        "pipewire_cameras": (not profile.camera, "fail", "PipeWire's own socket offers every camera"),
+        "screen_and_input": (
+            not (profile.wayland and profile.wayland_control),
+            "fail" if wayland_context.can_tag() else "warn",
+            "the app can capture the screen or fake input without asking",
+        ),
         "ssh_keys": (profile.home_mode in ("sandbox", "tmpfs") or profile.hide_ssh_gpg, "fail", ""),
         "private_files": (profile.home_mode in ("sandbox", "tmpfs") or profile.hide_private, "fail", ""),
         "startup_files": (
@@ -196,7 +221,15 @@ def observe(profile: BwrapProfile, timeout: int = 30) -> dict[str, str]:
         home = Path.home()
         private = [str(p.relative_to(home)) for p in private_paths_for(profile, home)]
     with prepare_launch(
-        probe_prof, ["-I", "-c", PROBE_CODE, json.dumps(private), json.dumps(startup_paths(profile))]
+        probe_prof,
+        [
+            "-I",
+            "-c",
+            PROBE_CODE,
+            json.dumps(private),
+            json.dumps(startup_paths(profile)),
+            json.dumps(list(wayland_context.POWERS)),
+        ],
     ) as launch:
         res = subprocess.run(
             launch.argv,

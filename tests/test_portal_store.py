@@ -32,7 +32,7 @@ class FakeStore:
         return list(self.tables[table])
 
     def lookup(self, table, rid):
-        return self.tables[table][rid]
+        return self.tables[table][rid], ("y", 0)
 
     def delete(self, table, rid, app):
         self.deleted.append((table, rid, app))

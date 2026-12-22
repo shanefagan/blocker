@@ -31,7 +31,7 @@ def _isolated_policy_layers(tmp_path, monkeypatch):
 def _private_home_paths(tmp_path, monkeypatch):
     """Nothing a test does may write to the real home folder (sandboxes, launchers, ledgers, history)."""
     from blocker import scan_cache, suggestions
-    from blocker.backends import bwrap, enforce_advisor, net_intel, sync_bundle, unused_apps
+    from blocker.backends import bwrap, enforce_advisor, media_intel, net_intel, sync_bundle, unused_apps
 
     home = tmp_path / "home"
     monkeypatch.setattr(bwrap, "CONFIG_DIR", home / ".config/blocker/bwrap")
@@ -50,6 +50,10 @@ def _private_home_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(unused_apps, "MOUNTS_PATH", home / "proc-mounts")
     monkeypatch.setattr(unused_apps, "discover_flatpaks", list)
     monkeypatch.setattr(unused_apps, "scan_active_flatpaks", set)
+    monkeypatch.setattr(media_intel, "SEEN_PATH", home / ".local/share/blocker/media_seen.json")
+    monkeypatch.setattr(media_intel, "WIREPLUMBER_STREAMS", home / ".local/state/wireplumber/stream-properties")
+    monkeypatch.setattr(media_intel, "_pw_dump", list)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)  # nor may it talk to the real desktop
     monkeypatch.setattr(sync_bundle, "SYNC_CONFIG_PATH", home / ".config/blocker/sync.json")
     monkeypatch.setattr(suggestions, "INBOX_DIR", home / ".local/share/blocker/suggestions")
     monkeypatch.setattr(suggestions, "AI_CONFIG_PATH", home / ".config/blocker/ai.json")

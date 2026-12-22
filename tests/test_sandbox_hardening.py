@@ -82,7 +82,10 @@ def test_pipewire_manager_socket_is_never_bound(monkeypatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/4242")
     argv = build_bwrap_argv(_profile(audio_pipewire=True))
     assert not any("pipewire-0-manager" in tok for tok in argv)
-    assert "/run/user/4242/pipewire-0" in argv
+    # PipeWire's normal socket offers every camera, so it takes the camera permission
+    assert "/run/user/4242/pulse" in argv
+    assert "/run/user/4242/pipewire-0" not in argv
+    assert "/run/user/4242/pipewire-0" in build_bwrap_argv(_profile(audio_pipewire=True, camera=True))
 
 
 def test_secrets_are_scrubbed_from_the_environment(monkeypatch) -> None:

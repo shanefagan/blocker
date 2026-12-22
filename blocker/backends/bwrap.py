@@ -687,11 +687,14 @@ def _device_args(profile: BwrapProfile) -> list[str]:
     return argv
 
 
-def _display_args(profile: BwrapProfile, runtime_dir: str) -> list[str]:
+def _display_args(profile: BwrapProfile, runtime_dir: str, wayland_socket: str | None = None) -> list[str]:
     argv: list[str] = []
     if profile.wayland:
         wl_sock = f"{runtime_dir}/{os.environ.get('WAYLAND_DISPLAY', 'wayland-0')}"
-        argv += _bind("--bind-try", wl_sock)
+        if wayland_socket:  # the sandbox's own way in, by which the compositor knows it is one
+            argv += _bind("--bind", wayland_socket, wl_sock)
+        else:
+            argv += _bind("--bind-try", wl_sock)
         if Path(f"{wl_sock}.lock").exists():
             argv += _bind("--bind-try", f"{wl_sock}.lock")
     else:
@@ -715,9 +718,13 @@ def _session_socket_args(profile: BwrapProfile, runtime_dir: str, dbus_proxy_soc
 
     argv: list[str] = []
     if profile.audio_pipewire:
-        # Never pipewire-0-manager: that socket is "unrestricted" (all mics, cameras, screencasts)
-        for pw_sock in ("pipewire-0", "pulse"):
-            argv += _bind("--bind-try", f"{runtime_dir}/{pw_sock}")
+        # Never pipewire-0-manager: that socket is "unrestricted" (all mics, cameras, screencasts).
+        # pipewire-0 offers cameras and running screencasts too, so it takes the camera permission;
+        # sound and the microphone work over PulseAudio's socket. (A camera or screen you pick in a
+        # portal dialog comes with a connection of its own.)
+        argv += _bind("--bind-try", f"{runtime_dir}/pulse")
+        if profile.camera:
+            argv += _bind("--bind-try", f"{runtime_dir}/pipewire-0")
         argv += _bind("--dev-bind-try", "/dev/snd")
     bus_dst = f"{runtime_dir}/bus"
     if profile.dbus_session and profile.dbus_unfiltered:
@@ -827,6 +834,7 @@ def build_bwrap_argv(
     seccomp_fd: int | None = None,
     documents_dir: str | None = None,
     links: Sequence[tuple[str, str]] = (),
+    wayland_socket: str | None = None,
 ) -> list[str]:
     """Construct complete bwrap command argv for usrmerge layouts.
 
@@ -839,7 +847,7 @@ def build_bwrap_argv(
     argv += _namespace_args(profile)
     argv += _device_args(profile)
     argv += _env_args(profile)
-    argv += _display_args(profile, runtime_dir)
+    argv += _display_args(profile, runtime_dir, wayland_socket)
     argv += _session_socket_args(profile, runtime_dir, dbus_proxy_socket)
     argv += ["--setenv", open_outside.MARKER, "1"]
     if documents_dir:

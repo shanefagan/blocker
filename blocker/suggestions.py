@@ -45,10 +45,20 @@ BWRAP_BOOL_KEYS = (
     "gpu_dri",
     "camera",
     "usb_devices",
+    "wayland_control",
 )
 BWRAP_ENUM_KEYS = {"home_mode": ("sandbox", "tmpfs", "real_ro"), "network_isolation": ("host", "pasta")}
 # Keys where True grants *more* access (shown as "loosens" in the review dialog)
-BWRAP_LOOSENING_TRUE = ("share_net", "x11", "audio_pipewire", "dbus_session", "gpu_dri", "camera", "usb_devices")
+BWRAP_LOOSENING_TRUE = (
+    "share_net",
+    "x11",
+    "audio_pipewire",
+    "dbus_session",
+    "gpu_dri",
+    "camera",
+    "usb_devices",
+    "wayland_control",
+)
 
 AA_BOOL_KEYS = (
     "deny_network_ipv4",

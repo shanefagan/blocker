@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import configparser
 import contextlib
+import os
 import platform
 import re
 import shutil
@@ -10,7 +12,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.i18n import count
+from blocker.i18n import count, tr
 
 EFI_VARS_DIR = Path("/sys/firmware/efi/efivars")
 SECURE_BOOT_VAR = EFI_VARS_DIR / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
@@ -21,6 +23,7 @@ TPM_CLASS_DIR = Path("/sys/class/tpm")
 IOMMU_GROUPS_DIR = Path("/sys/kernel/iommu_groups")
 CPU_VULN_DIR = Path("/sys/devices/system/cpu/vulnerabilities")
 SYS_BLOCK_DIR = Path("/sys/block")
+KWINRC = Path.home() / ".config" / "kwinrc"
 
 
 @dataclass
@@ -748,6 +751,87 @@ def _check_kernel_security_audit() -> PostureCheck:
     )
 
 
+def _kwin_unasked_input(kwinrc: Path) -> list[str]:
+    """Programs KWin lets control the mouse and keyboard without asking (System Settings, Legacy X11 Apps)."""
+    cfg = configparser.ConfigParser(strict=False, interpolation=None, delimiters=("=",))
+    with contextlib.suppress(OSError, configparser.Error):
+        cfg.read(kwinrc, encoding="utf-8")
+    if cfg.get("Xwayland", "XwaylandEisNoPrompt", fallback="").lower() == "true":
+        return [tr("every X11 app")]
+    return [n.strip() for n in cfg.get("Xwayland", "XwaylandEisNoPromptApps", fallback="").split(",") if n.strip()]
+
+
+def _forget_command(table: str, resource_id: str) -> str:
+    """The command that deletes one entry of the portal permission store."""
+    if shutil.which("flatpak"):
+        return f"flatpak permission-remove {table} {resource_id}"
+    iface = "org.freedesktop.impl.portal.PermissionStore"
+    return f"busctl --user call {iface} /{iface.replace('.', '/')} {iface} Delete ss {table} {resource_id}"
+
+
+def _check_screen_access(kwinrc: Path = KWINRC) -> list[PostureCheck]:
+    """Whether the desktop lets apps capture the screen or fake input without asking, and who else may."""
+    from blocker.backends import screen_grants, wayland_context
+    from blocker.backends.portal_intel import scan_all_portal_grants
+
+    session = os.environ.get("XDG_SESSION_TYPE", "").lower()
+    desktop = wayland_context.look()
+    if desktop is None and session != "x11":
+        return []  # no desktop here to say anything about
+    grants = [g for g in scan_all_portal_grants() if g.table == "screencast"]
+    notes = []
+    if names := sorted({g.app_id for g in grants if g.app_id}, key=str.lower):
+        notes.append(tr("Allowed to share the screen again without asking: {apps}.").format(apps=", ".join(names)))
+    guidance = ""
+    if unnamed := [g for g in grants if not g.app_id]:
+        what = screen_grants.describe(unnamed[0].scope) or tr("the screen")
+        guidance = tr("A program your desktop couldn't name may capture {what}. To take that back, run: {command}")
+        guidance = guidance.format(what=what, command=_forget_command("screencast", unnamed[0].resource_id))
+    if desktop is not None and (free := _kwin_unasked_input(kwinrc)):
+        notes.append(tr("May control mouse and keyboard without asking: {apps}.").format(apps=", ".join(free)))
+    extra = " ".join(notes)
+    common = {"check_id": "screen_access", "category": "platform", "name": tr("Screen Capture & Fake Input")}
+    if desktop is None:
+        return [
+            PostureCheck(
+                **common,
+                status_label="Open",
+                variant="amber",
+                value="X11 session",
+                summary=tr("On X11 every app can see all windows and read or fake all input."),
+                guidance=tr("A Wayland session keeps apps apart."),
+            )
+        ]
+    if desktop.powers & {wayland_context.CAPTURE, wayland_context.INPUT}:
+        summary = tr(
+            "Your desktop offers screen capture and fake input to every app that isn't in a sandbox, without asking."
+        )
+        if desktop.can_tag:
+            summary += " " + tr("Flatpaks and apps in a Blocker sandbox have to ask.")
+        return [
+            PostureCheck(
+                **common,
+                status_label="Open",
+                variant="amber",
+                value=tr("Apps outside a sandbox don't have to ask"),
+                summary=f"{summary} {extra}".strip(),
+                guidance=guidance,
+            )
+        ]
+    return [
+        PostureCheck(
+            **common,
+            status_label="Asks First",
+            variant="green",
+            value=tr("Apps have to ask"),
+            summary=" ".join(
+                [tr("Your desktop asks you before an app may capture the screen or control input."), *notes]
+            ),
+            guidance=guidance,
+        )
+    ]
+
+
 def collect_system_posture() -> SystemPostureReport:
     """Scan host UEFI, TPM2, Kernel Lockdown, IOMMU, LSMs, LUKS, sysctls, and CPU mitigations."""
     sb_chk, boot_mode, sb_state, sb_var = _check_secure_boot()
@@ -776,6 +860,7 @@ def collect_system_posture() -> SystemPostureReport:
         *mem_chks,
         audit_chk,
         cpu_chk,
+        *_check_screen_access(),
     ]
     return SystemPostureReport(
         kernel_release=platform.release(),

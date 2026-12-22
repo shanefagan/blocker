@@ -8,8 +8,10 @@ and callers run it off the GUI thread.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from blocker.backends import screen_grants
 
 PORTAL_DEST = "org.freedesktop.impl.portal.PermissionStore"
 PORTAL_PATH = "/org/freedesktop/impl/portal/PermissionStore"
@@ -39,6 +41,7 @@ class PortalGrant:
     app_id: str
     permissions: list[str]
     sensitive: bool = False
+    scope: list[tuple[str, str]] = field(default_factory=list)  # screencast: see screen_grants
 
     @property
     def is_allowed(self) -> bool:
@@ -52,7 +55,7 @@ class PortalGrant:
         if self.resource_id and self.resource_id != self.table and len(self.resource_id) <= 18:
             return f"{self.table_label} ({self.resource_id})"
         if self.table == "screencast":
-            return f"{self.table_label} (saved session token)"
+            return f"{self.table_label}: {screen_grants.describe(self.scope) or 'without asking again'}"
         return self.table_label
 
 
@@ -94,9 +97,10 @@ class PermissionStore:
     def list_ids(self, table: str) -> list[str]:
         return [str(x) for x in self._call("List", "s", table)[0] if x]
 
-    def lookup(self, table: str, resource_id: str) -> dict[str, list[str]]:
-        perms = self._call("Lookup", "ss", table, resource_id)[0]
-        return {str(app): [str(v) for v in vals] for app, vals in perms.items() if app}
+    def lookup(self, table: str, resource_id: str) -> tuple[dict[str, list[str]], Any]:
+        """({app ID: permissions}, the entry's data). An app the portal couldn't name has the ID ''."""
+        perms, data = self._call("Lookup", "ss", table, resource_id)
+        return {str(app): [str(v) for v in vals] for app, vals in perms.items()}, data
 
     def delete(self, table: str, resource_id: str, app_id: str) -> None:
         self._call("DeletePermission", "sss", table, resource_id, app_id)
@@ -123,7 +127,7 @@ def scan_all_portal_grants(store: Callable[[], PermissionStore] = PermissionStor
                     continue  # a table this store does not have
                 for rid in ids[:40]:
                     try:
-                        app_map = ps.lookup(table, rid)
+                        app_map, data = ps.lookup(table, rid)
                     except dbus_error:
                         continue
                     grants.extend(
@@ -134,6 +138,7 @@ def scan_all_portal_grants(store: Callable[[], PermissionStore] = PermissionStor
                             app_id=app_key,
                             permissions=perms,
                             sensitive=sensitive,
+                            scope=screen_grants.scope(data) if table == "screencast" else [],
                         )
                         for app_key, perms in app_map.items()
                     )
@@ -161,7 +166,7 @@ def match_portal_grants_for_app(
     for g in all_grants:
         gk = g.app_id.lower()
         gk_tail = gk.rsplit(".", 1)[-1]
-        if gk in candidates or (len(gk_tail) >= 4 and gk_tail in candidates):
+        if (gk and gk in candidates) or (len(gk_tail) >= 4 and gk_tail in candidates):
             matched.append(g)
     return matched
 
@@ -170,7 +175,7 @@ def revoke_portal_grant(
     table: str, resource_id: str, app_id: str, store: Callable[[], PermissionStore] = PermissionStore
 ) -> tuple[bool, str]:
     """Delete a saved portal permission, so the app has to ask again."""
-    if not table or not resource_id or not app_id:
+    if not table or not resource_id:
         return False, "Invalid portal permission identifier."
     try:
         with store() as ps:

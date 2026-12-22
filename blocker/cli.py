@@ -592,7 +592,7 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
         return 1
     launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
     aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))], app)
-    rows = permission_rows(load_bwrap_profile(app), launch, aa)
+    rows = permission_rows(load_bwrap_profile(app), launch, aa, app)
     summary = launch_summary(app.name, launch, aa, len(app.outside_sandbox))
     if as_json:
         from blocker.backends.inbound import load_firewall_view

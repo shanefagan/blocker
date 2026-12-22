@@ -4,6 +4,18 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2026-12-22
+
+### Security
+- **Apps in a sandbox can no longer capture the screen or fake input without asking.** KDE since Plasma 6.8, Sway and other wlroots desktops offer screen capture, fake mouse and keyboard input, window lists and clipboard history to every app they don't know to be in a sandbox, and Blocker didn't tell them. Now it does, the way Flatpak does. Restart sandboxed apps that are open. `display.control: allow` brings it back for an app that needs it, such as a screenshot tool.
+- **A sandbox without the camera permission can't reach cameras through PipeWire.** The camera devices were hidden, but PipeWire's socket came with the sound permission. Sound now goes through PulseAudio's socket only.
+- `blockerctl probe` checks both from inside the sandbox.
+
+### Added
+- An app's Permissions tab says when it is recording with the microphone, a camera or the screen, and when it last did. The app list has a filter for apps that record.
+- The new **Screen, other windows and fake input** permission shows whether an app has to ask, and which screen or window a saved permission covers (on KDE and GNOME).
+- System Security says whether your desktop makes apps ask, and lists who doesn't have to, including programs the desktop couldn't name.
+
 ## [0.30.1] - 2026-12-22
 
 ### Changed

@@ -162,7 +162,7 @@ def get_app_confinement(app_id: str) -> dict:
         "mime_types": app.mime_types[:20],
         "network_signals": app.net_report.signals[:10],
         "permissions_summary": launch_summary(app.name, launch, aa_target),
-        "permissions": as_dicts(permission_rows(bw_profile, launch, aa_target)),
+        "permissions": as_dicts(permission_rows(bw_profile, launch, aa_target, app)),
         "bubblewrap": bw,
         "suggestable_settings": settings,
     }

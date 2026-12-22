@@ -1,3 +1,10 @@
+blocker (0.31.0-1) unstable; urgency=medium
+
+  * Sandboxed apps have to ask before capturing the screen or faking input;
+    shows who records
+
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 18:12:44 +0000
+
 blocker (0.30.1-1) unstable; urgency=medium
 
   * Much faster start: slow checks are kept until something they depend on

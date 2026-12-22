@@ -11,10 +11,11 @@ the list go through permission_edit.py, which maps each choice back onto the sam
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 from blocker.i18n import N_, tr, trn
-from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile
+from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, DesktopApp
 
 LAUNCH_WRAPPED = "wrapped"  # the desktop launcher always starts the app in its sandbox
 LAUNCH_ON_DEMAND = "on_demand"  # a saved sandbox, used only through "Run in bwrap"
@@ -64,11 +65,20 @@ class _Builder:
         self.rows: list[Permission] = []
 
     def add(
-        self, key: str, group: str, label: str, launcher: str | None, kernel: bool = False, *, note: str = ""
+        self,
+        key: str,
+        group: str,
+        label: str,
+        launcher: str | None,
+        kernel: bool = False,
+        *,
+        note: str = "",
+        otherwise: str = N_("Allowed"),
     ) -> None:
-        """launcher = the limit the sandbox sets (None: none); kernel = a Blocker deny rule covers it."""
+        """launcher = the limit the sandbox sets (None: none); kernel = a Blocker deny rule covers it;
+        otherwise = what applies without either."""
         by: list[str] = []
-        access = N_("Allowed")
+        access = otherwise
         notes = [note] if note else []
         if self.launcher and launcher:  # on-demand sandboxes: launch_summary says when these apply
             by.append(LAUNCHER)
@@ -80,8 +90,49 @@ class _Builder:
         self.rows.append(Permission(group, label, access, tuple(by), "; ".join(notes), key))
 
 
-def permission_rows(bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = None) -> list[Permission]:
+def _use_note(app: DesktopApp | None, *uses: str) -> str:
+    """Whether the app is recording with one of these now, or did before."""
+    if app is None:
+        return ""
+    if any(use in app.records for use in uses):
+        return tr("recording now")
+    times = [app.recorded[use] for use in uses if use in app.recorded]
+    if not times:
+        return ""
+    last = max(times)
+    return (
+        tr("last recorded {date}").format(date=time.strftime("%x", time.localtime(last)))
+        if last
+        else tr("has recorded")
+    )
+
+
+def _screen_note(app: DesktopApp | None, limited: bool) -> str:
+    """Saved grants to see the screen, and a desktop that doesn't ask at all."""
+    from blocker.backends import screen_grants
+
+    if app is None:
+        return ""
+    notes = [_use_note(app, "screen")]
+    saved = [g for g in app.portal_grants if g.table == "screencast"]
+    if saved:
+        what = screen_grants.describe(list(dict.fromkeys(s for g in saved for s in g.scope)))
+        notes.append(
+            tr("may capture {what} again without asking").format(what=what)
+            if what
+            else tr("may capture the screen again without asking")
+        )
+    if not limited and app.desktop_powers:
+        notes.append(tr("this desktop only asks for apps in a sandbox"))
+    return "; ".join(n for n in notes if n)
+
+
+def permission_rows(
+    bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = None, app: DesktopApp | None = None
+) -> list[Permission]:
     """The app's permissions, given its Bubblewrap profile, how it launches and its AppArmor profile.
+
+    With `app`, notes say what it uses and what the desktop granted it.
 
     `aa` is the profile that actually confines the app, or None when AppArmor is not usable or no
     profile matches. The kernel column only counts Blocker's own deny rules; a profile's built-in
@@ -112,6 +163,16 @@ def permission_rows(bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = 
         "x11", N_("Display"), N_("X11 (XWayland)"), None if bw.x11 else N_("Blocked"), deny("deny_x11"), note=x11_note
     )
 
+    control = None if bw.wayland_control else N_("Asks first")
+    b.add(
+        "screen",
+        N_("Display"),
+        N_("Screen, other windows and fake input"),
+        control if bw.wayland else N_("Blocked"),
+        note=_screen_note(app, b.launcher and control is not None),
+        otherwise=N_("Asks first") if app is not None and not app.desktop_powers else N_("Allowed"),
+    )
+
     # Audio and video
     b.add(
         "audio",
@@ -119,8 +180,16 @@ def permission_rows(bw: BwrapProfile, launch: str, aa: AppArmorProfile | None = 
         N_("Audio playback and microphone"),
         None if bw.audio_pipewire else N_("Blocked"),
         deny("deny_audio"),
+        note=_use_note(app, "microphone", "system-sound"),
     )
-    b.add("camera", N_("Audio and video"), N_("Camera"), None if bw.camera else N_("Blocked"), deny("deny_camera"))
+    b.add(
+        "camera",
+        N_("Audio and video"),
+        N_("Camera"),
+        None if bw.camera else N_("Blocked"),
+        deny("deny_camera"),
+        note=_use_note(app, "camera"),
+    )
 
     # Devices
     b.add("gpu", N_("Devices"), N_("GPU acceleration"), None if bw.gpu_dri else N_("Blocked"))

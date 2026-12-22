@@ -170,6 +170,7 @@ class ApplicationsPage(QWidget):
         self.filter_cb.addItem(tr("Sandboxed"), "bwrap")
         self.filter_cb.addItem(tr("Has Autostart / Background Helper"), "autostart")
         self.filter_cb.addItem(tr("Running under XWayland"), "xwayland")
+        self.filter_cb.addItem(tr("Records Sound, Camera or Screen"), "records")
         self.filter_cb.addItem(tr("✦ AI Suggestions to Review"), "ai")
         self.filter_cb.addItem(tr("Running Now"), "running")
         self.filter_cb.addItem(tr("▲ Medium or High Risk"), "risk")
@@ -470,7 +471,7 @@ class ApplicationsPage(QWidget):
                 [self._profiles_by_file[f] for f in app.matched_apparmor if f in self._profiles_by_file], app
             )
         bw = load_bwrap_profile(app)
-        rows = permission_rows(bw, launch, aa)
+        rows = permission_rows(bw, launch, aa, app)
         kernel = kernel_capable(aa)
         ov = aa.managed_overrides if kernel and aa is not None else None
         self._perm_aa = aa if kernel else None
@@ -1292,6 +1293,7 @@ class ApplicationsPage(QWidget):
             "autostart": lambda: bool(app.background_helpers),
             "ai": lambda: app.app_id in ai_pending,
             "xwayland": lambda: app.display_session == "xwayland",
+            "records": lambda: bool(app.records or app.recorded),
             "running": lambda: bool(app.running_pids),
             "outside": lambda: bool(app.outside_sandbox),
             "risk": lambda: self._risk(app)[0].level != "low",
@@ -1653,6 +1655,7 @@ class ApplicationsPage(QWidget):
             if pg.sensitive:
                 sc_item.setFont(bold)
             self.portal_table.setItem(prow, 0, sc_item)
+            sc_item.setToolTip(pg.table_label)
             self.portal_table.setItem(prow, 1, QTableWidgetItem(pg.app_id))
             perm_str = ", ".join(pg.permissions) if pg.permissions else "yes"
             p_item = QTableWidgetItem(perm_str)
