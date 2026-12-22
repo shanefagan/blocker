@@ -4,6 +4,12 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.1] - 2026-12-22
+
+### Changed
+- **Blocker starts much faster**: on a desktop with 98 apps and 825 AppArmor profiles, the first refresh went from 12 seconds to under 2. AppArmor profiles you changed were compiled again at every refresh to see if they are still valid. Now that happens only when a profile, a file it includes, AppArmor or the kernel changed.
+- What Blocker asks the package manager is kept between starts, and asked again after a package was installed, updated or removed. An update of Blocker starts fresh. The answers are in `~/.cache/blocker`, which is always safe to delete.
+
 ## [0.30.0] - 2026-12-22
 
 ### Added

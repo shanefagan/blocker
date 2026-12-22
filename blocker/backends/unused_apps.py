@@ -21,12 +21,12 @@ import shutil
 import sqlite3
 import subprocess
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from blocker import settings
+from blocker import scan_cache, settings
 from blocker.backends import autostart_intel, coverage
 from blocker.models import DesktopApp
 
@@ -1159,13 +1159,24 @@ def lookup_packages_for_apps(apps: list[DesktopApp]) -> dict[str, PackageMeta]:
         return {}
 
     unique_paths = sorted(set(probe_paths.values()), key=str)
-    by_path: dict[str, PackageMeta] = {}
-    if shutil.which("pacman"):
-        by_path = _pacman_lookup(unique_paths)
-    elif shutil.which("dpkg-query"):
-        by_path = _dpkg_lookup(unique_paths)
-    elif shutil.which("rpm"):
-        by_path = _rpm_lookup(unique_paths)
+
+    def ask() -> dict[str, dict]:
+        found: dict[str, PackageMeta] = {}
+        if shutil.which("pacman"):
+            found = _pacman_lookup(unique_paths)
+        elif shutil.which("dpkg-query"):
+            found = _dpkg_lookup(unique_paths)
+        elif shutil.which("rpm"):
+            found = _rpm_lookup(unique_paths)
+        return {path: asdict(meta) for path, meta in found.items()}
+
+    # Same programs, same package database: same answer
+    stamp = scan_cache.packages_stamp()
+    stamp = stamp and f"{stamp} {scan_cache.file_stamp(unique_paths)}"
+    by_path = {
+        path: PackageMeta(**{k: tuple(v) if isinstance(v, list) else v for k, v in meta.items()})
+        for path, meta in scan_cache.remember("packages", "apps", stamp, ask).items()
+    }
     return {aid: by_path[str(p)] for aid, p in probe_paths.items() if str(p) in by_path}
 
 

@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import APP_NAME, __version__
+from blocker import APP_NAME, __version__, policy_render
 from blocker.backends import log_digest, netmon_client
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
@@ -132,6 +132,10 @@ class _StateRefreshWorker(QThread):
         self._ebpf_traffic = ebpf_traffic
 
     def run(self) -> None:
+        with policy_render.steady_store():
+            self._collect()
+
+    def _collect(self) -> None:
         worker_db = HistoryDB(self._db_path)
         worker_db.scan_system_for_problematic_changes()
 

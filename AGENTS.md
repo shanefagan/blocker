@@ -20,6 +20,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 - `blocker/permissions.py` / `blocker/permission_edit.py` — The per-app permission list, protection labels, and turning row choices into sandbox and AppArmor changes.
 - `blocker/plan.py` — Desired state: builds the plan, applies it (root changes first, one transaction), verifies loaded modes. `blocker/status.py` — `status` summary.
 - `blocker/cli.py` — Qt-free argparse CLI (`blockerctl`, and `blocker <command>`).
+- `blocker/scan_cache.py` — Answers from slow checks, kept in `~/.cache/blocker` with a stamp of what they depend on (Blocker's version, the package database, included files). Use it for a slow question whose answer rarely changes, never for live state such as running programs or loaded profiles.
 - `blocker/settings.py` — Blocker's own preferences (`~/.config/blocker/settings.json`).
 - `blocker/i18n.py` — gettext (`tr`, `trn`, `N_`); templates in `po/`, compiled catalogues in `blocker/locale/`.
 - `blocker/suggestions.py` / `blocker/suggestion_apply.py` / `blocker/mcp_server.py` — Opt-in AI suggestion inbox, per-suggestion diff and accept, and the `blocker-mcp` server.

@@ -955,18 +955,20 @@ class HistoryDB:
                 aa_by_subject.setdefault(stem, c)
 
         # 1. Check modified AppArmor profiles for syntax/include breakage
-        from blocker.backends.apparmor import APPARMOR_DIR, validate_profile_text
+        from blocker.backends.apparmor import APPARMOR_DIR, check_installed_profiles
 
-        for subj, chg in list(aa_by_subject.items()):
+        texts: dict[str, str] = {}
+        for subj in aa_by_subject:
             pfile = APPARMOR_DIR / subj
             if pfile.is_file():
                 with contextlib.suppress(OSError):
-                    valid, err = validate_profile_text(pfile.read_text(encoding="utf-8", errors="replace"))
-                    if not valid:
-                        err_head = err.splitlines()[0] if err else "syntax error"
-                        msg = f"Profile {subj} fails apparmor_parser validation: {err_head}"
-                        self.record_incident("profile_invalid", subj, msg, change_id=chg.id)
-                        findings.append(msg)
+                    texts[subj] = pfile.read_text(encoding="utf-8", errors="replace")
+        for subj, (valid, err) in check_installed_profiles(texts).items():
+            if not valid:
+                err_head = err.splitlines()[0] if err else "syntax error"
+                msg = f"Profile {subj} fails apparmor_parser validation: {err_head}"
+                self.record_incident("profile_invalid", subj, msg, change_id=aa_by_subject[subj].id)
+                findings.append(msg)
 
         # 2. Scan journalctl for AppArmor DENIED events occurring after a change was applied
         if shutil.which("journalctl") and aa_by_subject:

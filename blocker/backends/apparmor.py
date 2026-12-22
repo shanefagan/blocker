@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 import re
 import shutil
 import subprocess
 import tempfile
-import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from blocker import scan_cache
 from blocker.models import (
     AppArmorManagedOverrides,
     AppArmorMode,
@@ -95,7 +97,18 @@ def _dpkg_owned_profiles() -> set[str]:
 
 
 def get_repo_owned_profiles() -> tuple[set[str], set[str]]:
-    """Return (core_apparmor_files, apparmor_d_files) in /etc/apparmor.d owned by pacman."""
+    """(core_apparmor_files, apparmor_d_files) in /etc/apparmor.d owned by packages; asked again
+    only after a package changed."""
+
+    def ask() -> list[list[str]]:
+        found = [sorted(names) for names in _query_repo_owned_profiles()]
+        return found if any(found) else []
+
+    core, aa_d = scan_cache.remember("packages", "apparmor-files", scan_cache.packages_stamp(), ask) or ([], [])
+    return set(core), set(aa_d)
+
+
+def _query_repo_owned_profiles() -> tuple[set[str], set[str]]:
     core_owned: set[str] = set()
     aa_d_owned: set[str] = set()
     if not shutil.which("pacman"):
@@ -200,22 +213,24 @@ def is_apparmor_d_installed() -> bool:
     return False
 
 
-_in_repos: tuple[float, bool] | None = None
+PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
 
 
-def is_apparmor_d_in_repos(max_age: float = 3600.0) -> bool:
-    """Whether a pacman repository offers apparmor.d (asked at most hourly: `pacman -Si` starts
-    GPGME and probes the network, which Blocker's own profile refuses and logs)."""
-    global _in_repos
-    if _in_repos is not None and time.monotonic() - _in_repos[0] < max_age:
-        return _in_repos[1]
-    found = False
-    if shutil.which("pacman"):
+def is_apparmor_d_in_repos() -> bool:
+    """Whether a pacman repository offers apparmor.d. Asked again only after the repositories were
+    synced: `pacman -Si` starts GPGME and probes the network, which Blocker's own profile refuses
+    and logs."""
+    if not shutil.which("pacman"):
+        return False
+
+    def ask() -> str:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             res = subprocess.run(["pacman", "-Si", "apparmor.d"], capture_output=True, timeout=4, check=False)
-            found = res.returncode == 0
-    _in_repos = (time.monotonic(), found)
-    return found
+            return "yes" if res.returncode == 0 else "no"
+        return ""
+
+    stamp = scan_cache.file_stamp([PACMAN_SYNC_DIR, Path("/etc/pacman.conf")])
+    return scan_cache.remember("packages", "apparmor.d-in-repos", stamp, ask) == "yes"
 
 
 def is_apparmor_lsm_enabled() -> bool:
@@ -1004,6 +1019,57 @@ def validate_profile_text(
             return res.returncode == 0, "\n".join(clean_lines).strip()
         except (OSError, subprocess.SubprocessError) as exc:
             return False, str(exc)
+
+
+_ANY_INCLUDE_RE = re.compile(r'^\s*#?include\s+(?:if\s+exists\s+)?[<"]([^>"]+)[>"]', re.MULTILINE)
+
+
+def _included_files(profile_text: str) -> list[Path]:
+    """Every file and folder a profile includes, directly or not; also those that don't exist (yet)."""
+    seen: dict[Path, None] = {}
+    todo = [profile_text]
+    while todo:
+        for rel in _ANY_INCLUDE_RE.findall(todo.pop()):
+            path = APPARMOR_DIR / rel  # an absolute path stays itself
+            found = [path]
+            if path.is_dir():
+                with contextlib.suppress(OSError):
+                    found += sorted(path.iterdir())
+            for item in found:
+                if item in seen:
+                    continue
+                seen[item] = None
+                if item.is_file():
+                    with contextlib.suppress(OSError):
+                        todo.append(item.read_text(encoding="utf-8", errors="replace"))
+    return sorted(seen)
+
+
+def check_installed_profiles(texts: dict[str, str]) -> dict[str, tuple[bool, str]]:
+    """validate_profile_text for installed profiles, as {name: (valid, error)}.
+
+    Compiling takes most of a second each, so a profile that passed isn't compiled again until it,
+    a file it includes, apparmor_parser or the kernel changes. Failures are always checked again.
+    """
+    parser = shutil.which("apparmor_parser")
+    if not parser:
+        return {name: validate_profile_text(text) for name, text in texts.items()}
+    base = [Path(parser), Path("/etc/apparmor/parser.conf")]
+    release = os.uname().release
+
+    def check(item: tuple[str, str]) -> tuple[str, tuple[bool, str]]:
+        name, text = item
+        content = hashlib.sha256(text.encode()).hexdigest()
+        stamp = f"{release} {content} {scan_cache.file_stamp(base + _included_files(text))}"
+        if scan_cache.get("profile-checks", name, stamp):
+            return name, (True, "")
+        result = validate_profile_text(text)
+        if result[0]:
+            scan_cache.put("profile-checks", name, stamp, True)
+        return name, result
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        return dict(pool.map(check, texts.items()))
 
 
 def label_profile(label: str) -> str:

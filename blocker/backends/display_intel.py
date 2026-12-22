@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import shutil
 import subprocess
-from pathlib import Path
+
+from blocker.backends.proc_sockets import process_sockets
 
 
 def parse_ss_display_inodes(lines: list[str]) -> tuple[set[int], set[int]]:
@@ -63,36 +63,12 @@ def scan_display_sessions_by_exe() -> dict[str, str]:
         os.environ.get("WAYLAND_DISPLAY")
     )
     exe_flags: dict[str, tuple[bool, bool]] = {}
-    proc = Path("/proc")
-    with contextlib.suppress(OSError):
-        for entry in proc.iterdir():
-            if not entry.name.isdigit():
-                continue
-            try:
-                exe_real = str((entry / "exe").readlink()).removesuffix(" (deleted)")
-                fds = list((entry / "fd").iterdir())
-            except OSError:
-                continue
-
-            has_wl = False
-            has_x11 = False
-            for fd in fds:
-                try:
-                    target = str(fd.readlink())
-                except OSError:
-                    continue
-                if not (target.startswith("socket:[") and target.endswith("]")):
-                    continue
-                with contextlib.suppress(ValueError):
-                    ino = int(target[8:-1])
-                    if ino in wl_inodes:
-                        has_wl = True
-                    if ino in x11_inodes:
-                        has_x11 = True
-
-            if has_wl or has_x11:
-                prev_wl, prev_x11 = exe_flags.get(exe_real, (False, False))
-                exe_flags[exe_real] = (prev_wl or has_wl, prev_x11 or has_x11)
+    for _pid, exe_real, open_inodes in process_sockets():
+        has_wl = not wl_inodes.isdisjoint(open_inodes)
+        has_x11 = not x11_inodes.isdisjoint(open_inodes)
+        if has_wl or has_x11:
+            prev_wl, prev_x11 = exe_flags.get(exe_real, (False, False))
+            exe_flags[exe_real] = (prev_wl or has_wl, prev_x11 or has_x11)
 
     out: dict[str, str] = {}
     for exe, (has_wl, has_x11) in exe_flags.items():

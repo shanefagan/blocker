@@ -8,9 +8,12 @@ renderer covers the ones it can deny in the kernel, and only for keys whose poli
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -198,8 +201,25 @@ def _signature() -> tuple:
     return tuple(sig)
 
 
+_steady = threading.local()
+
+
+@contextlib.contextmanager
+def steady_store() -> Iterator[None]:
+    """Look for changed policy files once, not at every get_store() in this thread: for a scan that
+    asks about every app and writes no policy."""
+    get_store()
+    _steady.on = True
+    try:
+        yield
+    finally:
+        _steady.on = False
+
+
 def get_store() -> policy.PolicyStore:
-    """Every policy file, re-read only when one changed (cheap enough to call per launch or refresh)."""
+    """Every policy file, re-read only when one changed (cheap enough to call per launch)."""
+    if getattr(_steady, "on", False) and _cache["store"] is not None:
+        return _cache["store"]
     sig = _signature()
     if _cache["store"] is None or _cache["sig"] != sig:
         _cache["store"] = policy.load_store()

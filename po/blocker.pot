@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-22 14:38+0000\n"
+"POT-Creation-Date: 2026-12-22 17:52+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -152,15 +152,15 @@ msgstr ""
 msgid "listens for local network discovery ({services})"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1290
+#: blocker/backends/unused_apps.py:1301
 msgid "reaches the network (Flatpak permission)"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1292
+#: blocker/backends/unused_apps.py:1303
 msgid "Flatpak has broad host or home filesystem access"
 msgstr ""
 
-#: blocker/backends/unused_apps.py:1294
+#: blocker/backends/unused_apps.py:1305
 msgid "uses X11 (window input isolation weaker)"
 msgstr ""
 
@@ -2796,7 +2796,7 @@ msgid "⚠ Problematic"
 msgstr ""
 
 #: blocker/ui/history_page.py:119
-#: blocker/ui/main_window.py:560
+#: blocker/ui/main_window.py:564
 msgid "Active"
 msgstr ""
 
@@ -2965,265 +2965,265 @@ msgid_plural "Roll back the {n} flagged changes, newest first?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:240
+#: blocker/ui/main_window.py:244
 #, python-brace-format
 msgid "{app_name} — App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:301
+#: blocker/ui/main_window.py:305
 #, python-brace-format
 msgid "v{version} · App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:349
+#: blocker/ui/main_window.py:353
 msgid "AppArmor: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:350
+#: blocker/ui/main_window.py:354
 msgid "UFW: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:351
+#: blocker/ui/main_window.py:355
 msgid "bwrap: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:352
+#: blocker/ui/main_window.py:356
 msgid "Platform: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:353
-#: blocker/ui/main_window.py:550
+#: blocker/ui/main_window.py:357
+#: blocker/ui/main_window.py:554
 msgid "○ Live Monitor: Idle"
 msgstr ""
 
-#: blocker/ui/main_window.py:354
+#: blocker/ui/main_window.py:358
 msgid "Policy: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:373
-#: blocker/ui/main_window.py:551
+#: blocker/ui/main_window.py:377
+#: blocker/ui/main_window.py:555
 #: blocker/ui/radar_page.py:85
 #: blocker/ui/radar_page.py:236
 msgid "▶ Start eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:374
+#: blocker/ui/main_window.py:378
 msgid "Start or stop the live eBPF network monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:375
+#: blocker/ui/main_window.py:379
 msgid "Counts traffic per program, always or only while Blocker is open"
 msgstr ""
 
-#: blocker/ui/main_window.py:381
+#: blocker/ui/main_window.py:385
 msgid "Enable MCP"
 msgstr ""
 
-#: blocker/ui/main_window.py:382
+#: blocker/ui/main_window.py:386
 msgid "Enable the blocker-mcp server for AI suggestions"
 msgstr ""
 
-#: blocker/ui/main_window.py:384
+#: blocker/ui/main_window.py:388
 msgid ""
 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
 "Its suggestions show up as \"✦ AI suggestion\" in the Applications list. You review each\n"
 "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
 msgstr ""
 
-#: blocker/ui/main_window.py:394
-#: blocker/ui/main_window.py:684
+#: blocker/ui/main_window.py:398
+#: blocker/ui/main_window.py:688
 msgid "↻ Refresh State (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:395
+#: blocker/ui/main_window.py:399
 msgid "Refresh system state"
 msgstr ""
 
-#: blocker/ui/main_window.py:416
+#: blocker/ui/main_window.py:420
 msgid "0 privileged changes staged"
 msgstr ""
 
-#: blocker/ui/main_window.py:419
+#: blocker/ui/main_window.py:423
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:423
+#: blocker/ui/main_window.py:427
 msgid "Review && Apply…"
 msgstr ""
 
-#: blocker/ui/main_window.py:465
+#: blocker/ui/main_window.py:469
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:495
+#: blocker/ui/main_window.py:499
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:497
+#: blocker/ui/main_window.py:501
 msgid "MCP suggestions enabled, but optional 'mcp' package isn't installed (install python-mcp or blocker[mcp])"
 msgstr ""
 
-#: blocker/ui/main_window.py:502
+#: blocker/ui/main_window.py:506
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:511
+#: blocker/ui/main_window.py:515
 msgid "Turn Off the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:512
+#: blocker/ui/main_window.py:516
 msgid "It stops counting traffic per app, now and after a restart. The daily totals so far are kept."
 msgstr ""
 
-#: blocker/ui/main_window.py:513
+#: blocker/ui/main_window.py:517
 msgid "Turn Off"
 msgstr ""
 
-#: blocker/ui/main_window.py:522
+#: blocker/ui/main_window.py:526
 msgid "Start the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:523
+#: blocker/ui/main_window.py:527
 msgid ""
 "It counts how much each program sends and receives, never what or to whom.\n"
 "\n"
 "Kept on, it runs as a small system service, remembers daily totals for 90 days, and Blocker knows which apps use the network even when it is closed."
 msgstr ""
 
-#: blocker/ui/main_window.py:528
+#: blocker/ui/main_window.py:532
 msgid "Keep It On"
 msgstr ""
 
-#: blocker/ui/main_window.py:528
+#: blocker/ui/main_window.py:532
 msgid "Only While Blocker Is Open"
 msgstr ""
 
-#: blocker/ui/main_window.py:547
+#: blocker/ui/main_window.py:551
 msgid "● Live Monitor: Active"
 msgstr ""
 
-#: blocker/ui/main_window.py:548
+#: blocker/ui/main_window.py:552
 #: blocker/ui/radar_page.py:229
 msgid "■ Stop eBPF Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:558
+#: blocker/ui/main_window.py:562
 #, python-brace-format
 msgid "● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s"
 msgstr ""
 
-#: blocker/ui/main_window.py:560
+#: blocker/ui/main_window.py:564
 msgid "Always on"
 msgstr ""
 
-#: blocker/ui/main_window.py:670
+#: blocker/ui/main_window.py:674
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:671
+#: blocker/ui/main_window.py:675
 msgid "Refreshing AppArmor, UFW, privileges, and history…"
 msgstr ""
 
-#: blocker/ui/main_window.py:706
+#: blocker/ui/main_window.py:710
 #, python-brace-format
 msgid "● AppArmor: {value} ({repo_n} repo)"
 msgstr ""
 
-#: blocker/ui/main_window.py:709
+#: blocker/ui/main_window.py:713
 #, python-brace-format
 msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
 msgstr ""
 
-#: blocker/ui/main_window.py:717
+#: blocker/ui/main_window.py:721
 #, python-brace-format
 msgid "● firewalld: {default_zone}"
 msgstr ""
 
-#: blocker/ui/main_window.py:720
+#: blocker/ui/main_window.py:724
 #, python-brace-format
 msgid "● UFW: {value} ({n_rules} rules)"
 msgstr ""
 
-#: blocker/ui/main_window.py:724
+#: blocker/ui/main_window.py:728
 #, python-brace-format
 msgid "● bwrap: {value}"
 msgstr ""
 
-#: blocker/ui/main_window.py:727
+#: blocker/ui/main_window.py:731
 #, python-brace-format
 msgid "{sb_dot} SB: {secure_boot_state} · {tpm_state}"
 msgstr ""
 
-#: blocker/ui/main_window.py:732
+#: blocker/ui/main_window.py:736
 #, python-brace-format
 msgid "Lockdown: {lockdown_state} · Boot: {boot_mode}"
 msgstr ""
 
-#: blocker/ui/main_window.py:741
+#: blocker/ui/main_window.py:745
 #, python-brace-format
 msgid "  History && Rollback ({prob_n}⚠)"
 msgstr ""
 
-#: blocker/ui/main_window.py:743
+#: blocker/ui/main_window.py:747
 msgid "  History && Rollback"
 msgstr ""
 
-#: blocker/ui/main_window.py:776
+#: blocker/ui/main_window.py:780
 #, python-brace-format
 msgid "{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · "
 msgstr ""
 
-#: blocker/ui/main_window.py:779
+#: blocker/ui/main_window.py:783
 #, python-brace-format
 msgid "{n_profiles} AppArmor profiles · "
 msgstr ""
 
-#: blocker/ui/main_window.py:781
+#: blocker/ui/main_window.py:785
 #, python-brace-format
 msgid "firewalld zone {default_zone} · "
 msgstr ""
 
-#: blocker/ui/main_window.py:783
+#: blocker/ui/main_window.py:787
 #, python-brace-format
 msgid "{n_rules} UFW rules · "
 msgstr ""
 
-#: blocker/ui/main_window.py:785
+#: blocker/ui/main_window.py:789
 #, python-brace-format
 msgid "{n_changes} DB history entries"
 msgstr ""
 
-#: blocker/ui/main_window.py:793
+#: blocker/ui/main_window.py:797
 #, python-brace-format
 msgid "⚡ {count} change to system files is staged. Review it and apply with your password."
 msgid_plural "⚡ {count} changes to system files are staged. Review them and apply with your password."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:802
+#: blocker/ui/main_window.py:806
 msgid "○ Policy: could not check"
 msgstr ""
 
-#: blocker/ui/main_window.py:803
+#: blocker/ui/main_window.py:807
 msgid "Working out the plan failed; see the log."
 msgstr ""
 
-#: blocker/ui/main_window.py:805
+#: blocker/ui/main_window.py:809
 msgid "● Policy: in sync"
 msgstr ""
 
-#: blocker/ui/main_window.py:806
+#: blocker/ui/main_window.py:810
 msgid "The system matches its policy files and Blocker's records."
 msgstr ""
 
-#: blocker/ui/main_window.py:809
+#: blocker/ui/main_window.py:813
 #, python-brace-format
 msgid "▲ Policy: {n} change · <a href=\"plan\">Review</a>"
 msgid_plural "▲ Policy: {n} changes · <a href=\"plan\">Review</a>"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:817
+#: blocker/ui/main_window.py:821
 #, python-brace-format
 msgid "Changes that bring the system in line with policy: {layers}"
 msgstr ""

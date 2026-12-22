@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from blocker.backends.proc_sockets import process_sockets
 from blocker.models import (
     AppArmorMode,
     AppArmorProfile,
@@ -338,29 +339,8 @@ def scan_live_sockets_by_exe() -> dict[str, LiveExeSockets]:
 
     by_exe: dict[str, LiveExeSockets] = {}
     seen_ep_keys: dict[str, set[tuple[str, str, int, str, int]]] = {}
-    proc = Path("/proc")
-    for entry in proc.iterdir():
-        if not entry.name.isdigit():
-            continue
-        pid = int(entry.name)
-        fd_dir = entry / "fd"
-        try:
-            exe_real = str((entry / "exe").readlink()).removesuffix(" (deleted)")
-            fd_entries = list(fd_dir.iterdir())
-        except OSError:
-            continue
-
-        for fd in fd_entries:
-            try:
-                target = str(fd.readlink())
-            except OSError:
-                continue
-            if not (target.startswith("socket:[") and target.endswith("]")):
-                continue
-            try:
-                ino = int(target[8:-1])
-            except ValueError:
-                continue
+    for pid, exe_real, open_inodes in process_sockets():
+        for ino in open_inodes:
             sock = inodes.get(ino)
             if sock is None:
                 continue

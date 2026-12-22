@@ -1,3 +1,10 @@
+blocker (0.30.1-1) unstable; urgency=medium
+
+  * Much faster start: slow checks are kept until something they depend on
+    changes
+
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 17:52:15 +0000
+
 blocker (0.30.0-1) unstable; urgency=medium
 
   * The network monitor can stay on, with traffic per program
