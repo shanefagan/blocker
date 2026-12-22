@@ -72,8 +72,12 @@ def restrict_self(scopes: int = LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | LANDLOCK_S
         os.close(rs_fd)
 
 
-def scope_preexec() -> Callable[[], None] | None:
-    """`preexec_fn` that scopes the child, or None when the kernel lacks Landlock ABI 6."""
+def scope_preexec(*, x11: bool = False) -> Callable[[], None] | None:
+    """`preexec_fn` that scopes the child, or None when the kernel lacks Landlock ABI 6.
+
+    An app allowed to use X11 keeps abstract sockets: libxcb tries that one first and gives up
+    when it is refused, so the socket file in /tmp/.X11-unix is never reached.
+    """
     if not scope_supported():
         return None
-    return restrict_self
+    return functools.partial(restrict_self, LANDLOCK_SCOPE_SIGNAL) if x11 else restrict_self

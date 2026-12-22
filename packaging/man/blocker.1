@@ -1,4 +1,4 @@
-.TH BLOCKER 1 "2026-12" "blocker 0.25.0"
+.TH BLOCKER 1 "2026-12" "blocker 0.26.0"
 .SH NAME
 blocker \- per-app permissions for native Linux apps
 .SH SYNOPSIS
@@ -102,6 +102,9 @@ See /usr/share/doc/blocker/policy.md or docs/policy.md in the source.
 .IR /etc/blocker/policy.d/ ", " /etc/blocker/presets/
 Administrator policies and presets. They apply before the user's and can lock keys so user
 files cannot loosen them.
+.TP
+.IR /etc/blocker/apps/ ", " /usr/share/blocker/apps/
+Recommended sandboxes for single apps, used only once an app's policy extends them.
 .TP
 .I /usr/share/blocker/
 Distribution presets and policies (vendor layer).

@@ -55,6 +55,7 @@ CLI_COMMANDS = frozenset(
         "unused",
         "risk",
         "permissions",
+        "recommend",
         "coverage",
         "probe",
         "lint-bwrap",
@@ -177,6 +178,10 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_perm = _cmd("permissions", "list an app's permissions and what enforces each")
     sp_perm.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
     sp_perm.add_argument("--json", action="store_true", help="print output as JSON")
+
+    sp_rec = _cmd("recommend", "sandboxes learned from Flathub for the apps you have (or one app)")
+    sp_rec.add_argument("app_id", nargs="?", default="", metavar="APP_ID", help="application ID (.desktop stem)")
+    sp_rec.add_argument("--use", action="store_true", help="base the app's sandbox on it (its launcher stays as it is)")
 
     sp_cov = _cmd("coverage", "list sandboxed apps running outside their sandbox (exit 3 if any)")
     sp_cov.add_argument("--json", action="store_true", help="print output as JSON")
@@ -469,6 +474,32 @@ def _discover() -> tuple[list, dict]:
     apps = discover_desktop_apps(profiles, load_ufw_state().app_presets, scan_running_processes())
     apply_coverage(apps)
     return apps, {p.filename: p for p in profiles}
+
+
+def _recommend(app_id: str, *, use: bool) -> int:
+    from blocker import recommend
+
+    apps, _profiles = _discover()
+    if app_id and not any(a.app_id == app_id for a in apps):
+        sys.stderr.write(f"Unknown app {app_id}; app IDs are desktop file names without .desktop\n")
+        return 1
+    if use and not app_id:
+        sys.stderr.write("--use needs an app: blockerctl recommend APP_ID --use\n")
+        return 2
+    found = [(a, r) for a in apps if (not app_id or a.app_id == app_id) and (r := recommend.for_app(a)) is not None]
+    if not found:
+        print(f"No recommendation for {app_id}." if app_id else "No recommendations for the apps installed here.")
+        return 1 if app_id else 0
+    for app, rec in found:
+        if use:
+            recommend.use(app, rec)
+            print(f"{app.name} now builds on {rec.preset}. Try it with: blocker-bwrap-exec --app-id {app.app_id}")
+        else:
+            print(f"{app.app_id}: {rec.description}{' (in use)' if rec.in_use else ''}")
+            print(f"    {rec.source}")
+        if rec.caveat:
+            print(f"    {rec.caveat}")
+    return 0
 
 
 def _permissions(app_id: str, *, as_json: bool) -> int:
@@ -909,6 +940,8 @@ def run(ns: argparse.Namespace) -> int:
         return _coverage(as_json=ns.json)
     if action == "permissions":
         return _permissions(ns.app_id, as_json=ns.json)
+    if action == "recommend":
+        return _recommend(ns.app_id, use=ns.use)
     if action == "cat-policy":
         return _cat_policy(ns.app_id)
     if action == "check-policy":

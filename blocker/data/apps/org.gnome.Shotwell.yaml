@@ -1,0 +1,19 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Shotwell, shotwell]
+source: https://flathub.org/apps/org.gnome.Shotwell
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  network: allow
+  usb: allow
+  files:
+    downloads: rw
+    pictures: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, org.freedesktop.FileManager1, org.freedesktop.secrets]
+    own: [org.gnome.Shotwell.*]

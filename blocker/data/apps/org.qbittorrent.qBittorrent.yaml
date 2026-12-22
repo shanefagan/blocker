@@ -1,0 +1,25 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.qbittorrent.qBittorrent, qbittorrent]
+source: https://flathub.org/apps/org.qbittorrent.qBittorrent
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-base
+permissions:
+  network: allow
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.ayatana.indicator.application, org.freedesktop.PowerManagement,
+      org.gnome.SessionManager, org.kde.KGlobalSettings, org.kde.kconfig.notify]
+    own: [org.qbittorrent.qBittorrent.*]

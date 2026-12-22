@@ -1,0 +1,9 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.kcalc, kcalc]
+source: https://flathub.org/apps/org.kde.kcalc
+description: 'Learned from Flathub: no network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  session-bus:
+    own: [org.kde.kcalc.*]

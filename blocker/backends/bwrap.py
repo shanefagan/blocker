@@ -265,6 +265,8 @@ def bwrap_presets() -> list[tuple[str, str, str]]:
     store = policy_render.get_store()
     out = []
     for name in sorted(store.presets):
+        if store.presets[name].is_recommendation:
+            continue  # offered only for the app it is for (blocker.recommend)
         desc = str(store.presets[name].doc.get("description", ""))
         out.append((name, name.replace("-", " ").replace("_", " ").title(), desc))
     return out
@@ -594,6 +596,7 @@ MINIMAL_ETC = (
     "/etc/pki",
     "/etc/fonts",
 )
+PORTAL_ENV = (("GTK_USE_PORTAL", "1"), ("PLASMA_INTEGRATION_USE_PORTAL", "1"))
 WAYLAND_ONLY_ENV = (
     ("QT_QPA_PLATFORM", "wayland"),
     ("GDK_BACKEND", "wayland"),
@@ -747,6 +750,9 @@ def _home_args(profile: BwrapProfile, ensure_dirs: bool) -> list[str]:
             argv += _bind("--bind", str(sbox_home), home)
         else:
             argv += ["--tmpfs", home]
+        # GNOME apps keep settings in the shared dconf database, which a separate home doesn't have.
+        # Their own file works, and leaves the desktop's settings alone (as in a Flatpak)
+        argv += ["--setenv", "GSETTINGS_BACKEND", "keyfile"]
         for rel_cfg in THEME_CONFIG_PATHS:
             src_cfg = home_path / rel_cfg
             if src_cfg.exists():
@@ -817,6 +823,7 @@ def build_bwrap_argv(
     *,
     dbus_proxy_socket: str | None = None,
     seccomp_fd: int | None = None,
+    documents_dir: str | None = None,
 ) -> list[str]:
     """Construct complete bwrap command argv for usrmerge layouts.
 
@@ -831,6 +838,13 @@ def build_bwrap_argv(
     argv += _env_args(profile)
     argv += _display_args(profile, runtime_dir)
     argv += _session_socket_args(profile, runtime_dir, dbus_proxy_socket)
+    if documents_dir:
+        # Only this app's documents, where the portal says they are; toolkits use the portal's file
+        # chooser when the app can't browse your real home itself
+        argv += _bind("--bind", documents_dir, f"{runtime_dir}/doc")
+        if profile.home_mode != "real_rw":
+            for name, value in PORTAL_ENV:
+                argv += ["--setenv", name, value]
     argv += _home_args(profile, ensure_dirs)
     if seccomp_fd is not None:
         argv += ["--seccomp", str(seccomp_fd)]

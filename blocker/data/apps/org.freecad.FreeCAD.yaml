@@ -1,0 +1,25 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.freecad.FreeCAD, org.freecadweb.FreeCAD, FreeCAD]
+source: https://flathub.org/apps/org.freecad.FreeCAD
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-base
+permissions:
+  network: allow
+  display: {x11: allow}
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.KGlobalSettings, org.kde.kconfig.notify]
+    own: [org.freecad.FreeCAD.*]

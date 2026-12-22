@@ -21,7 +21,7 @@ Files are read in three layers, weakest first. A later layer overrides an earlie
 | admin  | `/etc/blocker/`                                        | the machine's admin     |
 | user   | `~/.config/blocker/` (`$XDG_CONFIG_HOME/blocker/`)     | you, and Blocker for you |
 
-Each directory can hold `policy.d/*.yaml` (policies) and `presets/*.yaml` (presets that policies
+Each directory can hold `policy.d/*.yaml` (policies), `apps/*.yaml` ([recommendations](#recommended-sandboxes)) and `presets/*.yaml` (presets that policies
 extend). Within a layer, files apply in file-name order, so `00-defaults.yaml` comes before
 `org.mozilla.firefox.yaml`. Blocker writes your choices to
 `~/.config/blocker/policy.d/<desktop id>.yaml`.
@@ -103,6 +103,57 @@ A preset is a policy without `app:`. Blocker ships four, which also appear as Qu
 in the app: `offline-app`, `network-app`, `media-viewer` and `strict-ephemeral`. Admins can add
 their own in `/etc/blocker/presets/`, and a preset with the same name in a stronger layer
 replaces a weaker one. Presets can extend other presets.
+
+## Recommended sandboxes
+
+Blocker ships presets for single apps in `apps/*.yaml`, next to `presets/`. Each names its app with
+`for:` (desktop IDs or program names) and says where it was learned with `source:`. A
+recommendation is offered only for its app, and does nothing until you use it: pick
+**★ Recommended for ...** on the Bubblewrap tab, or
+
+```bash
+blockerctl recommend                      # what there is for the apps installed here
+blockerctl recommend org.kde.kate --use   # your policy for Kate now extends it
+```
+
+Your policy then holds `extends: [org.kde.kate]` and only what you change yourself. A later Blocker
+that improves the recommendation improves your app too, and your changes still win. The launcher
+stays as it was, so you can try the sandbox before you wrap it.
+
+They come from the permissions on Flathub, for the packages your distribution installs (Flatpaks
+are never changed). `tools/flathub_recommend.py` writes them, with these differences:
+
+- An app that gets all your files on Flathub gets your home here, without
+  [private files](#private-files), keys or [start-up files](#start-up-files).
+- The system bus, names that lead out of the sandbox (such as `org.freedesktop.Flatpak`) and
+  "all devices" are left out. A few apps get the camera or USB instead.
+- X11 is allowed only for apps without Wayland support.
+- An app that doesn't get your home has its own, so it starts with fresh settings.
+- Browsers, mail and chat apps built on a browser, Steam, virtual machines and disk tools have no
+  recommendation, because they need a sandbox of their own or the whole system.
+
+GNOME apps with your real home can read their settings but not save them if they keep them in dconf:
+write access to it would cover every app's settings, including commands the desktop runs.
+
+If an app also has an AppArmor profile that starts helpers in profiles of their own, those helpers
+can't start inside a sandbox. GIMP with the profile from `apparmor.d` stops at start-up this way.
+Blocker warns about it; use one of the two there.
+
+Admins can add their own in `/etc/blocker/apps/`, and distributions in `/usr/share/blocker/apps/`.
+
+## Files you pick
+
+A sandbox that hides your folders can still open the file you choose:
+
+- The app's file chooser is the desktop's own (`GTK_USE_PORTAL`, `PLASMA_INTEGRATION_USE_PORTAL`).
+  It shows all your files, and only the one you pick reaches the app.
+- A file you open with the app from the file manager or a terminal is handed over the same way when
+  the sandbox can't see it. The app can write to it if you can.
+
+Both appear to the app under `/run/user/<id>/doc/`, where it sees its own files only. It needs
+`xdg-desktop-portal` and the filtered session bus; without them the app starts as before and hidden
+files don't open. An app with its own file dialog shows its sandbox's home instead. Grants are kept
+by the portal: `flatpak documents` lists them and `flatpak document-unexport` ends one.
 
 ## Conditions
 

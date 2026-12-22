@@ -1,0 +1,15 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.elisa, elisa]
+source: https://flathub.org/apps/org.kde.elisa
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  network: allow
+  audio: allow
+  files: {music: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.kconfig.notify, org.kde.KGlobalSettings, org.freedesktop.FileManager1,
+      org.freedesktop.PowerManagement.Inhibit]
+    own: [org.kde.elisa.*, org.mpris.MediaPlayer2.elisa, org.mpris.MediaPlayer2.elisa.*, org.mpris.MediaPlayer2.org.kde.elisa.*]

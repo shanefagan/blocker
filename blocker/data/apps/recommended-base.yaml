@@ -1,0 +1,19 @@
+# Written by tools/flathub_recommend.py
+for: []
+description: What every recommended sandbox starts from
+permissions:
+  network: block
+  display: {wayland: allow}
+  audio: block
+  camera: block
+  gpu: allow
+  usb: block
+  system-bus: block
+  files: {home: sandbox, downloads: hidden, documents: hidden, pictures: hidden, music: hidden, videos: hidden,
+    desktop: hidden, keys: hidden, private: hidden, startup: read-only}
+  session-bus:
+    mode: filtered
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus]
+  isolation: {processes: hidden, groups: drop, secrets: remove, syscalls: block}
+launcher: {isolate-ipc: true, isolate-uts: true, landlock: true}

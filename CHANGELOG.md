@@ -4,6 +4,24 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-12-22
+
+Common GNOME and KDE apps get a sandbox that fits them, and sandboxed apps can open the files you pick.
+
+### Added
+- **Recommended sandboxes for 65 apps**, learned from what Flathub grants the same apps, for the packages your distribution installs. Flatpaks are never touched. Choose **★ Recommended** on the Bubblewrap tab, or `blockerctl recommend APP_ID --use`. Your policy extends the recommendation, so later improvements reach the app and your own changes win. Nothing applies by itself.
+- **Files you pick work in a sandbox.** Apps use the desktop's file chooser, and a file you double-click is handed over through the document portal: the app gets that file, not its folder. `blockerctl probe` checks that an app sees only its own files.
+- Admins and distributions can ship recommendations in `/etc/blocker/apps` and `/usr/share/blocker/apps`.
+
+### Changed
+- Portals now know a sandboxed app as a sandboxed app with its own ID, so they ask before giving it the camera, the screen or the background. It could pass for an unconfined one before.
+- GNOME apps with a separate sandbox home save their settings in it. They were lost at exit before.
+
+### Fixed
+- **Run in bwrap and Verify Sandbox failed in the app** where Blocker's own AppArmor profile and Landlock are both active ("Operation not permitted: 'bwrap'"). Wrapped launchers and `blockerctl` weren't affected.
+- **X11 apps didn't start in a sandbox that shares the network** on Linux 6.12 and later, even with X11 allowed (Audacity).
+- **KDE apps that open a process per window quit at start-up** in a sandbox (Kdenlive). Several windows at once work too.
+
 ## [0.25.0] - 2026-12-22
 
 A review of the code, design and docs. The first four let through more than Blocker said they did.

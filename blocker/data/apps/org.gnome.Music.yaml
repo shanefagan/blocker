@@ -1,0 +1,14 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Music, gnome-music]
+source: https://flathub.org/apps/org.gnome.Music
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  network: allow
+  audio: allow
+  files: {music: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, org.freedesktop.Tracker3.Writeback]
+    own: [org.gnome.Music.*, org.mpris.MediaPlayer2.gnome-music.*, org.mpris.MediaPlayer2.org.gnome.Music.*]

@@ -1,0 +1,14 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.konversation, konversation]
+source: https://flathub.org/apps/org.kde.konversation
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  network: allow
+  audio: allow
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.kconfig.notify, org.kde.KGlobalSettings, org.kde.kssld5,
+      org.kde.kssld6]
+    own: [org.kde.konversation.*, org.mpris.MediaPlayer2.konversation.*, org.mpris.MediaPlayer2.org.kde.konversation.*]

@@ -1,0 +1,11 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.kget, kget]
+source: https://flathub.org/apps/org.kde.kget
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  network: allow
+  files: {downloads: rw}
+  session-bus:
+    own: [org.kde.kget.*]

@@ -1,0 +1,24 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [com.transmissionbt.Transmission, transmission-gtk]
+source: https://flathub.org/apps/com.transmissionbt.Transmission
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-base
+permissions:
+  network: allow
+  audio: allow
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, org.gnome.SessionManager]
+    own: [com.transmissionbt.Transmission.*, org.mpris.MediaPlayer2.com.transmissionbt.Transmission.*, org.mpris.MediaPlayer2.transmission-gtk.*]

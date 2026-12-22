@@ -1,0 +1,22 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.gwenview, gwenview]
+source: https://flathub.org/apps/org.kde.gwenview
+description: 'Learned from Flathub: no network, your files, without private data'
+extends: recommended-kde
+permissions:
+  audio: allow
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    own: [org.kde.gwenview.*, org.mpris.MediaPlayer2.gwenview.*, org.mpris.MediaPlayer2.org.kde.gwenview.*]

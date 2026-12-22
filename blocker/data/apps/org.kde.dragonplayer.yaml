@@ -1,0 +1,10 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.dragonplayer, dragon]
+source: https://flathub.org/apps/org.kde.dragonplayer
+description: 'Learned from Flathub: no network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  audio: allow
+  session-bus:
+    own: [org.kde.dragonplayer.*, org.mpris.MediaPlayer2.dragon.*, org.mpris.MediaPlayer2.org.kde.dragonplayer.*]

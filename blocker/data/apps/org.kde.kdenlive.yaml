@@ -1,0 +1,23 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.kdenlive, kdenlive]
+source: https://flathub.org/apps/org.kde.kdenlive
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-kde
+permissions:
+  network: allow
+  audio: allow
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    own: [org.kde.kdenlive.*, org.mpris.MediaPlayer2.kdenlive.*, org.mpris.MediaPlayer2.org.kde.kdenlive.*]

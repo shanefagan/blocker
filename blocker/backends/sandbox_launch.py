@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import fcntl
 import functools
 import os
 import re
@@ -22,7 +23,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.backends import landlock, seccomp_filter
+from blocker.backends import landlock, portal_files, seccomp_filter
 from blocker.models import BwrapProfile
 
 PROXY_READY_TIMEOUT_S = 5.0
@@ -42,6 +43,7 @@ SECRET_ENV_EXACT = frozenset(
 )
 SECRET_ENV_PREFIXES = ("AWS_", "AZURE_", "GH_", "GITHUB_", "GITLAB_", "VAULT_", "OPENAI_", "ANTHROPIC_", "HF_")
 _SECRET_RE = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL)", re.I)
+MAX_INSTANCES = 24  # sandboxes of one app at a time that get process IDs of their own
 _BUS_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+(\.\*)?$")
 
 
@@ -111,6 +113,10 @@ def dbus_proxy_args(profile: BwrapProfile) -> list[str]:
     own = list(profile.dbus_own)
     if _BUS_NAME_RE.match(profile.app_id):
         own.extend([profile.app_id, f"{profile.app_id}.*"])
+        if profile.unshare_pid:
+            # KDE apps that allow several windows as separate processes (KDBusService::Multiple)
+            # register ID-PID and quit when they can't; process IDs start at 1 in the sandbox
+            own.extend(f"{profile.app_id}-{pid}" for pid in range(2, MAX_INSTANCES + 4))
     for name in valid_bus_names(own):
         args.append(f"--own={name}")
     return args
@@ -121,6 +127,7 @@ class DbusProxy:
     socket_path: str
     proc: subprocess.Popen[bytes]
     sync_fd: int
+    identity: portal_files.PortalIdentity | None = None
 
     def close(self) -> None:
         with contextlib.suppress(OSError):
@@ -131,10 +138,30 @@ class DbusProxy:
             self.proc.terminate()
         with contextlib.suppress(OSError):
             Path(self.socket_path).unlink()
+        if self.identity is not None:
+            self.identity.close()
 
 
-def start_dbus_proxy(profile: BwrapProfile) -> DbusProxy:
-    """Start xdg-dbus-proxy for one sandbox and wait until it is listening."""
+def _instance_slot(profile: BwrapProfile) -> tuple[int, int]:
+    """(slot, lock fd): which of the app's running sandboxes this is, so no two get the same process
+    IDs, and with them the same bus name. The lock goes with the file descriptor."""
+    folder = portal_files.runtime_dir() / "blocker" / "instances"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", profile.app_id)[:64] or "app"
+    for slot in range(MAX_INSTANCES):
+        fd = os.open(folder / f"{safe_id}-{slot}", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            continue
+        return slot, fd
+    return 0, -1
+
+
+def start_dbus_proxy(profile: BwrapProfile, identity: portal_files.PortalIdentity | None = None) -> DbusProxy:
+    """Start xdg-dbus-proxy for one sandbox and wait until it is listening. With an identity it runs
+    where portals recognise the app (see portal_files)."""
     exe = shutil.which("xdg-dbus-proxy")
     if not exe:
         raise FileNotFoundError("xdg-dbus-proxy is not installed")
@@ -149,8 +176,12 @@ def start_dbus_proxy(profile: BwrapProfile) -> DbusProxy:
 
     r_fd, w_fd = os.pipe()
     argv = [exe, f"--fd={w_fd}", session_bus_address(), sock_path, *dbus_proxy_args(profile)]
+    fds = (w_fd,)
+    if identity is not None:
+        argv = [*identity.proxy_prefix(), *argv]
+        fds = (w_fd, identity.info_fd)
     try:
-        proc = subprocess.Popen(argv, pass_fds=(w_fd,), stdin=subprocess.DEVNULL)
+        proc = subprocess.Popen(argv, pass_fds=fds, stdin=subprocess.DEVNULL)
     finally:
         os.close(w_fd)
     ready, _, _ = select.select([r_fd], [], [], PROXY_READY_TIMEOUT_S)
@@ -158,7 +189,22 @@ def start_dbus_proxy(profile: BwrapProfile) -> DbusProxy:
         os.close(r_fd)
         proc.terminate()
         raise RuntimeError("xdg-dbus-proxy did not become ready")
-    return DbusProxy(socket_path=sock_path, proc=proc, sync_fd=r_fd)
+    if identity is not None:
+        identity.started(proc.pid)
+    return DbusProxy(socket_path=sock_path, proc=proc, sync_fd=r_fd, identity=identity)
+
+
+def _start_identified_proxy(profile: BwrapProfile, warnings: list[str]) -> DbusProxy:
+    """The proxy with a portal identity, or a plain one where that can't work."""
+    if portal_files.documents_dir(profile.app_id) is None:
+        return start_dbus_proxy(profile)
+    identity = portal_files.PortalIdentity(profile)
+    try:
+        return start_dbus_proxy(profile, identity)
+    except (OSError, RuntimeError) as exc:
+        identity.close()
+        warnings.append(f"Portals don't recognise this sandbox ({exc}): files you pick may not open.")
+        return start_dbus_proxy(profile)
 
 
 @functools.lru_cache(maxsize=1)
@@ -203,6 +249,7 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
     warnings: list[str] = []
     proxy: DbusProxy | None = None
     seccomp_fd: int | None = None
+    slot, slot_fd = 0, -1
     try:
         if profile.dbus_session and not profile.dbus_unfiltered:
             # Every failure here fails closed: the sandbox runs without a session bus.
@@ -212,7 +259,7 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
                 warnings.append("xdg-dbus-proxy is not installed: session D-Bus access was removed.")
             else:
                 try:
-                    proxy = start_dbus_proxy(profile)
+                    proxy = _start_identified_proxy(profile, warnings)
                 except (OSError, RuntimeError) as exc:
                     warnings.append(f"D-Bus proxy failed ({exc}): session D-Bus access was removed.")
         if profile.seccomp:
@@ -229,18 +276,33 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
                 )
         preexec = None
         if profile.landlock_scope:
-            preexec = landlock.scope_preexec()
+            preexec = landlock.scope_preexec(x11=profile.x11)
             if preexec is None:
                 warnings.append(
                     "Kernel lacks Landlock ABI 6: abstract sockets (X11) stay reachable unless network is cut."
                 )
+        if proxy is not None and profile.unshare_pid:
+            with contextlib.suppress(OSError):
+                slot, slot_fd = _instance_slot(profile)
+        documents = None
+        if proxy is not None and proxy.identity is not None:
+            documents = portal_files.documents_dir(profile.app_id)
+            extra_exec_args, notes = portal_files.forward_files(list(extra_exec_args or []), profile)
+            warnings += notes
         argv = build_bwrap_argv(
             profile,
             extra_exec_args=extra_exec_args,
             ensure_dirs=True,
             dbus_proxy_socket=proxy.socket_path if proxy else None,
             seccomp_fd=seccomp_fd,
+            documents_dir=str(documents) if documents else None,
         )
+        if slot:
+            # Use up `slot` process IDs, then run the app as the next one (without the last `exit`
+            # the shell would become the app and keep the first ID)
+            i = argv.index("--")
+            burn = 'n=$0; while [ "$n" -gt 0 ]; do (:); n=$((n-1)); done; "$@"; exit $?'
+            argv[i + 1 : i + 1] = ["/bin/sh", "-c", burn, str(slot)]
         if prefix:
             argv = [*prefix, *argv]
         fds = tuple(fd for fd in (seccomp_fd,) if fd is not None)
@@ -249,6 +311,8 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
         if seccomp_fd is not None:
             with contextlib.suppress(OSError):
                 os.close(seccomp_fd)
+        if slot_fd >= 0:
+            os.close(slot_fd)
         if proxy is not None:
             proxy.close()
 

@@ -1,0 +1,21 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Papers, papers]
+source: https://flathub.org/apps/org.gnome.Papers
+description: 'Learned from Flathub: no network, your files, without private data'
+extends: recommended-base
+permissions:
+  audio: allow
+  files:
+    home: read-only
+    downloads: ro
+    documents: ro
+    pictures: ro
+    music: ro
+    videos: ro
+    desktop: ro
+    extra:
+    - {path: /media, mode: ro}
+    - {path: /run/media, mode: ro}
+  session-bus:
+    own: [org.gnome.Papers.*, org.mpris.MediaPlayer2.org.gnome.Papers.*, org.mpris.MediaPlayer2.papers.*]

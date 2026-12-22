@@ -121,7 +121,7 @@ TOP_KEYS = {
     "when",
     "locked",
 }
-PRESET_KEYS = TOP_KEYS - {"app", "match"}
+PRESET_KEYS = (TOP_KEYS - {"app", "match"}) | {"for", "source"}
 WHEN_KEYS = {"if", "permissions", "launcher", "sandbox", "enforce"}
 COND_KEYS = {"kernel", "session", "distro", "host", "group", "exists", "package", "all", "any", "not"}
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$")
@@ -175,6 +175,11 @@ class PolicyFile:
     layer: str
     doc: _Map
     is_preset: bool = False
+
+    @property
+    def is_recommendation(self) -> bool:
+        """A preset made for particular apps (`for:`), or a base such presets share."""
+        return self.is_preset and "for" in self.doc
 
     def where(self, key: str | None = None, mapping: dict | None = None) -> str:
         line = getattr(mapping if mapping is not None else self.doc, "lines", {}).get(key) if key else None
@@ -386,6 +391,8 @@ def validate(pf: PolicyFile) -> None:
             for vals in m.values():
                 if not all(isinstance(v, str) for v in _as_list(vals)):
                     raise PolicyError(f"{pf.where('match')}: match entries are names")
+    if not all(isinstance(v, str) and v for v in _as_list(doc.get("for", []))):
+        raise PolicyError(f"{pf.where('for')}: for takes desktop IDs or program names")
     for name in _as_list(doc.get("extends", [])):
         if not isinstance(name, str) or not _NAME_RE.match(name):
             raise PolicyError(f"{pf.where('extends')}: extends takes preset names")
@@ -606,6 +613,13 @@ class PolicyStore:
                     except PolicyError as exc:
                         self.errors.append(str(exc))
                         self.bad_paths.add(str(path))
+                # Recommendations: presets for one app each, used only once a policy extends them
+                for path in sorted((base / "apps").glob("*.yaml")) if (base / "apps").is_dir() else []:
+                    try:
+                        self.presets[path.stem] = parse_file(path, layer, is_preset=True)
+                    except PolicyError as exc:
+                        self.errors.append(str(exc))
+                        self.bad_paths.add(str(path))
             found: dict[str, Path] = {}
             for base in bases:
                 pdir = base / "policy.d"
@@ -747,6 +761,7 @@ def write_user_policy(
     *,
     enforce: dict[str, Any] | None = None,
     sandbox: str | None = None,
+    extends: str | None = None,
     directory: Path | None = None,
 ) -> Path:
     """Write the user's policy for an app: every key in `flat`, keeping their other top-level keys."""
@@ -779,6 +794,8 @@ def write_user_policy(
     for k in ("description", "extends", "match"):
         if k in keep:
             doc[k] = keep[k]
+    if extends:
+        doc["extends"] = [*(e for e in _as_list(keep.get("extends", [])) if e != extends), extends]
     if sandbox:
         doc["sandbox"] = sandbox
     if "enforce" in keep:

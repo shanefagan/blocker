@@ -1,0 +1,24 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.krita, krita]
+source: https://flathub.org/apps/org.kde.krita
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-kde
+permissions:
+  network: allow
+  display: {x11: allow}
+  audio: allow
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    own: [org.kde.krita.*, org.mpris.MediaPlayer2.krita.*, org.mpris.MediaPlayer2.org.kde.krita.*]

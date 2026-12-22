@@ -191,7 +191,7 @@ def _signature() -> tuple:
     sig = []
     for _layer, bases in policy.layer_dirs():
         for base in bases:
-            for sub in ("policy.d", "presets"):
+            for sub in ("policy.d", "presets", "apps"):
                 d = base / sub
                 if d.is_dir():
                     sig += [(str(p), p.stat().st_mtime_ns) for p in sorted(d.glob("*.yaml"))]
@@ -357,6 +357,13 @@ def add_user_inbound(app_id: str, entry: dict[str, Any]) -> None:
         current.append(norm)
     flat["inbound"] = current
     policy.write_user_policy(app_id, flat, sandbox=pf.doc.get("sandbox") if pf is not None else None)
+
+
+def extend_user_policy(app_id: str, preset: str) -> None:
+    """Build the user's policy for an app on a preset; values they set themselves still win."""
+    pf = _user_file(app_id)
+    flat = _user_flat(pf) if pf is not None else {}
+    policy.write_user_policy(app_id, flat, sandbox=pf.doc.get("sandbox") if pf is not None else None, extends=preset)
 
 
 def set_user_sandbox(app_id: str, sandbox: str) -> None:

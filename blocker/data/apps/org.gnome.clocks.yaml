@@ -1,0 +1,11 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.clocks, gnome-clocks]
+source: https://flathub.org/apps/org.gnome.clocks
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  network: allow
+  audio: allow
+  session-bus:
+    own: [org.gnome.clocks.*, org.mpris.MediaPlayer2.gnome-clocks.*, org.mpris.MediaPlayer2.org.gnome.clocks.*]

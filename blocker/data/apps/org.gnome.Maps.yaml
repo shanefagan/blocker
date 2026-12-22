@@ -1,0 +1,10 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Maps, gnome-maps]
+source: https://flathub.org/apps/org.gnome.Maps
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  network: allow
+  session-bus:
+    own: [org.gnome.Maps.*]

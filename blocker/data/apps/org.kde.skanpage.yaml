@@ -1,0 +1,11 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.skanpage, skanpage]
+source: https://flathub.org/apps/org.kde.skanpage
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  network: allow
+  usb: allow
+  session-bus:
+    own: [org.kde.skanpage.*]

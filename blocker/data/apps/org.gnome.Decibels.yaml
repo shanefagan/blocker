@@ -1,0 +1,10 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Decibels]
+source: https://flathub.org/apps/org.gnome.Decibels
+description: 'Learned from Flathub: no network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  audio: allow
+  session-bus:
+    own: [org.gnome.Decibels.*, org.mpris.MediaPlayer2.org.gnome.Decibels.*]

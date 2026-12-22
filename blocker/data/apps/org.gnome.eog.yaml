@@ -1,0 +1,22 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.eog, eog]
+source: https://flathub.org/apps/org.gnome.eog
+description: 'Learned from Flathub: no network, your files, without private data'
+extends: recommended-base
+permissions:
+  gpu: block
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    own: [org.gnome.eog.*]

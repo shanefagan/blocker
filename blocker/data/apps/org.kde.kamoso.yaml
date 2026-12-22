@@ -1,0 +1,12 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.kamoso, kamoso]
+source: https://flathub.org/apps/org.kde.kamoso
+description: 'Learned from Flathub: no network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  audio: allow
+  camera: allow
+  files: {pictures: rw, videos: rw}
+  session-bus:
+    own: [org.kde.kamoso.*, org.mpris.MediaPlayer2.kamoso.*, org.mpris.MediaPlayer2.org.kde.kamoso.*]

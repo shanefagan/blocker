@@ -1,0 +1,12 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.kid3, kid3]
+source: https://flathub.org/apps/org.kde.kid3
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  network: allow
+  audio: allow
+  files: {downloads: rw, music: rw}
+  session-bus:
+    own: [org.kde.kid3.*, org.mpris.MediaPlayer2.kid3, org.mpris.MediaPlayer2.kid3.*, org.mpris.MediaPlayer2.org.kde.kid3.*]

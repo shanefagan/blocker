@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.25.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.26.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -72,6 +72,12 @@ Report settings in a saved Bubblewrap profile that weaken the sandbox.
 .BI probe " APP_ID"
 Run the escape probe inside the app's saved sandbox and check every restriction it promises.
 Exits non-zero when a promise is broken.
+.TP
+.BR recommend " [" \fIAPP_ID\fR "] [" \-\-use ]
+List the sandboxes Blocker recommends for the apps installed here, learned from what Flathub
+grants the same apps. With
+.B \-\-use
+the app's policy extends its recommendation; the launcher stays as it is.
 .TP
 .BI permissions " APP_ID"
 List what the app can reach, grouped like Flatseal, and which layer enforces each limit:

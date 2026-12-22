@@ -83,17 +83,18 @@ def test_reads_only_whats_new_and_follows_rotation(audit_dir, monkeypatch):
 
 
 def test_log_deleted_before_it_was_read_is_a_loss(audit_dir):
-    (audit_dir / "audit.log").write_text(_start(NOW - 7200, 1) + "\n")
+    now = time.time()  # not NOW: a slow run could get here after the first new line's time
+    (audit_dir / "audit.log").write_text(_start(now - 7200, 1) + "\n")
     _update()
     # auditd rotates past everything Blocker had read: the oldest file left starts after the last read
     for f in audit_dir.iterdir():
         f.unlink()
-    (audit_dir / "audit.log.1").write_text(_avc(NOW + 10, 9, "ALLOWED", "ghostty", "/etc/c") + "\n")
-    (audit_dir / "audit.log").write_text(_avc(NOW + 20, 10, "ALLOWED", "ghostty", "/etc/d") + "\n")
+    (audit_dir / "audit.log.1").write_text(_avc(now + 10, 9, "ALLOWED", "ghostty", "/etc/c") + "\n")
+    (audit_dir / "audit.log").write_text(_avc(now + 20, 10, "ALLOWED", "ghostty", "/etc/d") + "\n")
     d = _update()
-    loss = d.recent_loss(NOW - 86400)
-    assert loss is not None and loss[1] == pytest.approx(NOW + 10, abs=1)
-    assert d.watched_since(NOW + 30) == pytest.approx(NOW + 10, abs=1)  # the watch restarts after the gap
+    loss = d.recent_loss(now - 86400)
+    assert loss is not None and loss[1] == pytest.approx(now + 10, abs=1)
+    assert d.watched_since(now + 30) == pytest.approx(now + 10, abs=1)  # the watch restarts after the gap
 
 
 def test_blind_log_is_never_counted_as_watched(audit_dir):

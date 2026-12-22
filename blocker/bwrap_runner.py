@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import sys
 import time
 
@@ -11,8 +13,26 @@ from blocker.backends.history_db import HistoryDB
 from blocker.backends.sandbox_launch import run_sandboxed
 
 
+def _probe() -> int:
+    """Probe the sandbox described on stdin (JSON) and print what it could reach. For the app, which
+    can't start sandboxes from inside its own AppArmor profile."""
+    from blocker.backends.bwrap import bwrap_profile_from_dict
+    from blocker.backends.sandbox_probe import observe
+    from blocker.models import BwrapProfile
+
+    data = json.load(sys.stdin)
+    try:
+        print(json.dumps(observe(bwrap_profile_from_dict(data, BwrapProfile(app_id=str(data["app_id"]))))))
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args == ["--probe"]:
+        return _probe()
     app_id = ""
     extra: list[str] = []
 

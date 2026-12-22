@@ -1,0 +1,11 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.labplot, labplot]
+source: https://flathub.org/apps/org.kde.labplot
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-kde
+permissions:
+  network: allow
+  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw}
+  session-bus:
+    own: [org.kde.labplot.*]

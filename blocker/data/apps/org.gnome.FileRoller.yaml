@@ -1,0 +1,10 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.FileRoller, file-roller]
+source: https://flathub.org/apps/org.gnome.FileRoller
+description: 'Learned from Flathub: no network, your files, without private data'
+extends: recommended-base
+permissions:
+  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw}
+  session-bus:
+    own: [org.gnome.ArchiveManager1, org.gnome.FileRoller.*]

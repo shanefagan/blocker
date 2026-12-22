@@ -1,0 +1,14 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.kstars, kstars]
+source: https://flathub.org/apps/org.kde.kstars
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-kde
+permissions:
+  network: allow
+  audio: allow
+  usb: allow
+  camera: allow
+  files: {documents: rw, pictures: rw, videos: rw}
+  session-bus:
+    own: [org.kde.kstars.*, org.mpris.MediaPlayer2.kstars.*, org.mpris.MediaPlayer2.org.kde.kstars.*]

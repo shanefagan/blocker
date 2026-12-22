@@ -1,0 +1,21 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.kde.ark, ark]
+source: https://flathub.org/apps/org.kde.ark
+description: 'Learned from Flathub: no network, your files, without private data'
+extends: recommended-kde
+permissions:
+  files:
+    home: allow
+    downloads: rw
+    documents: rw
+    pictures: rw
+    music: rw
+    videos: rw
+    desktop: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /mnt, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    own: [org.kde.ark.*]

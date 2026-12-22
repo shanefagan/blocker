@@ -83,6 +83,8 @@ for rel in (json.loads(sys.argv[2]) if len(sys.argv) > 2 else []):
     if os.path.exists(p) and os.access(p, os.W_OK):
         open_.append(rel)
 r["startup_files"] = ",".join(open_) if open_ else "protected"
+docs = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "doc", "by-app")
+r["picked_files"] = "others' visible" if os.path.isdir(docs) else "own only"
 r["network"] = "present" if [n for _, n in socket.if_nameindex() if n != "lo"] else "absent"
 pat = re.compile(r"(TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_?KEY|CREDENTIAL)|^(SSH_AUTH_SOCK|AWS_|GITHUB_)", re.I)
 leaked = sorted(k for k in os.environ if pat.search(k))
@@ -98,6 +100,7 @@ SAFE_VALUES = {
     "ssh_keys": "blocked",
     "private_files": "hidden",
     "startup_files": "protected",
+    "picked_files": "own only",
     "network": "absent",
     "secret_env": "none",  # an observation label, not a credential  # nosec B105
     "x11_abstract": "blocked",
@@ -135,6 +138,7 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
             "fail",
             "the app can run code outside its sandbox at the next login",
         ),
+        "picked_files": (True, "fail", "the app can open files you picked in other apps"),
         "network": (not profile.share_net, "fail", ""),
         "secret_env": (profile.scrub_secrets or profile.clear_env, "fail", ""),
         "x11_abstract": (
@@ -148,8 +152,44 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
     }
 
 
+def _confined() -> bool:
+    """Running under an AppArmor profile (the app is under Blocker's own, `blockerctl` isn't)."""
+    try:
+        label = Path("/proc/self/attr/apparmor/current").read_text(encoding="utf-8").strip("\0\n ")
+    except OSError:
+        return False
+    return bool(label) and label != "unconfined"
+
+
+def _observe_unconfined(profile: BwrapProfile, timeout: int) -> dict[str, str]:
+    """Have the sandbox runner do it: once Landlock is on, a confined process can't start bwrap."""
+    from blocker.backends.bwrap import _resolve_bwrap_exec_command
+
+    cmd = [_resolve_bwrap_exec_command(), "--probe"]
+    payload = json.dumps(dataclasses.asdict(profile))
+    res = subprocess.run(cmd, input=payload, capture_output=True, text=True, timeout=timeout + 5, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr.strip()[-400:] or f"probe did not run (exit {res.returncode})")
+    return json.loads(res.stdout)
+
+
 def run_probe(profile: BwrapProfile, timeout: int = 30) -> list[ProbeResult]:
     """Launch the probe inside `profile`'s sandbox and grade the observations."""
+    observed = _observe_unconfined(profile, timeout) if _confined() else observe(profile, timeout)
+    out: list[ProbeResult] = []
+    for check, (promised, severity, note) in promises(profile).items():
+        got = observed.get(check, "unknown")
+        safe = got == SAFE_VALUES[check]
+        if not promised:
+            status = "info"
+        else:
+            status = "ok" if safe else severity
+        out.append(ProbeResult(check, got, promised, status, note if (promised and not safe) else ""))
+    return out
+
+
+def observe(profile: BwrapProfile, timeout: int = 30) -> dict[str, str]:
+    """What a program inside `profile`'s sandbox can reach: {check: observation}."""
     probe_prof = dataclasses.replace(profile, exec_cmd=PROBE_PYTHON)
     private: list[str] = []
     if profile.home_mode in ("real_ro", "real_rw"):  # a separate home never holds the real ones
@@ -170,17 +210,7 @@ def run_probe(profile: BwrapProfile, timeout: int = 30) -> list[ProbeResult]:
     line = next((ln for ln in res.stdout.splitlines() if ln.startswith(MARKER)), "")
     if not line:
         raise RuntimeError(f"probe did not run (exit {res.returncode}): {res.stderr.strip()[-400:]}")
-    observed: dict[str, str] = json.loads(line[len(MARKER) :])
-    out: list[ProbeResult] = []
-    for check, (promised, severity, note) in promises(profile).items():
-        got = observed.get(check, "unknown")
-        safe = got == SAFE_VALUES[check]
-        if not promised:
-            status = "info"
-        else:
-            status = "ok" if safe else severity
-        out.append(ProbeResult(check, got, promised, status, note if (promised and not safe) else ""))
-    return out
+    return json.loads(line[len(MARKER) :])
 
 
 def format_results(results: list[ProbeResult]) -> str:

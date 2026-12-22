@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from blocker import policy_render, recommend
 from blocker.backends.apparmor import (
     AA_INSTALL_FLAGS_FILE,
     APPARMOR_DIR,
@@ -134,6 +135,7 @@ class ApplicationsPage(QWidget):
         self._sort_col: int = 0
         self._sort_desc: bool = False
         self._current_bwrap: BwrapProfile | None = None
+        self._pending_recommendation = ""  # applied to the toggles, used once saved
         self._bwrap_extra_binds: list[BwrapExtraBind] = []
         self._updating_bwrap = False
 
@@ -1991,6 +1993,11 @@ class ApplicationsPage(QWidget):
     def _refresh_bwrap_preset_choices(self, app: DesktopApp) -> None:
         self.bw_preset_cb.blockSignals(True)
         self.bw_preset_cb.clear()
+        self._pending_recommendation = ""
+        if (rec := recommend.for_app(app)) is not None:
+            self.bw_preset_cb.addItem(tr("★ Recommended for {name}").format(name=app.name), f"recommended:{rec.preset}")
+            tip = f"{rec.description}. {rec.caveat}" if rec.caveat else rec.description
+            self.bw_preset_cb.setItemData(0, tip, Qt.ItemDataRole.ToolTipRole)
         for pid, plabel, pdesc in bwrap_presets():
             self.bw_preset_cb.addItem(plabel, pid)
             self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)
@@ -2008,7 +2015,7 @@ class ApplicationsPage(QWidget):
     def _update_preset_hint(self) -> None:
         idx = self.bw_preset_cb.currentIndex()
         pid = str(self.bw_preset_cb.currentData() or "")
-        if pid.startswith("clone_app:"):
+        if pid.startswith(("clone_app:", "recommended:")):
             tip = str(self.bw_preset_cb.itemData(idx, Qt.ItemDataRole.ToolTipRole) or "")
             self.bw_preset_hint.setText(tip)
             return
@@ -2027,6 +2034,9 @@ class ApplicationsPage(QWidget):
             if donor_bw is None:
                 return
             self._current_bwrap = clone_bwrap_profile_for_app(donor_bw, self._current_app)
+        elif pid.startswith("recommended:"):
+            self._pending_recommendation = pid.removeprefix("recommended:")
+            self._current_bwrap = apply_bwrap_preset(self._current_bwrap, self._pending_recommendation)
         else:
             self._current_bwrap = apply_bwrap_preset(self._current_bwrap, pid)
         self._apply_bwrap_model_to_widgets(self._current_bwrap)
@@ -2219,6 +2229,9 @@ class ApplicationsPage(QWidget):
         prof = self._collect_bwrap_from_ui()
         if prof is None or self._current_app is None:
             return
+        if self._pending_recommendation:
+            policy_render.extend_user_policy(prof.app_id, self._pending_recommendation)
+            self._pending_recommendation = ""
         path = save_bwrap_profile(prof)
         self._current_app.has_saved_bwrap = True
         self._current_app.bwrap_shares_net = prof.share_net

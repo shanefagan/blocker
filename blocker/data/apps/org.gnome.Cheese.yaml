@@ -1,0 +1,12 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Cheese, cheese]
+source: https://flathub.org/apps/org.gnome.Cheese
+description: 'Learned from Flathub: no network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  audio: allow
+  camera: allow
+  files: {pictures: rw, videos: rw}
+  session-bus:
+    own: [org.gnome.Cheese.*, org.mpris.MediaPlayer2.cheese.*, org.mpris.MediaPlayer2.org.gnome.Cheese.*]

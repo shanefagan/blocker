@@ -1,0 +1,14 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.telegram.desktop, telegram-desktop, Telegram]
+source: https://flathub.org/apps/org.telegram.desktop
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  network: allow
+  audio: allow
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, com.canonical.AppMenu.Registrar, com.canonical.indicator.application, org.ayatana.indicator.application,
+      org.gnome.Mutter.IdleMonitor, org.sigxcpu.Feedback]
+    own: [org.mpris.MediaPlayer2.Telegram.*, org.mpris.MediaPlayer2.org.telegram.desktop.*, org.telegram.desktop.*]

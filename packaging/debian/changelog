@@ -1,3 +1,10 @@
+blocker (0.26.0-1) unstable; urgency=medium
+
+  * Recommended sandboxes learned from Flathub, files you pick work in a
+    sandbox
+
+ -- Shane Fagan <mail@shanefagan.com>  Tue, 22 Dec 2026 13:08:03 +0000
+
 blocker (0.25.0-1) unstable; urgency=medium
 
   * Review fixes: start-up files, UFW rules, trusted networks

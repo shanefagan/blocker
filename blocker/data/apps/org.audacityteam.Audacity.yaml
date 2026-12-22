@@ -1,0 +1,15 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.audacityteam.Audacity, audacity]
+source: https://flathub.org/apps/org.audacityteam.Audacity
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-base
+permissions:
+  network: allow
+  display: {x11: allow}
+  audio: allow
+  files: {home: allow, downloads: rw, documents: rw, pictures: rw, music: rw, videos: rw, desktop: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, com.canonical.AppMenu.Registrar, org.kde.KGlobalSettings, org.kde.kconfig.notify]
+    own: [org.audacityteam.Audacity.*, org.mpris.MediaPlayer2.audacity.*, org.mpris.MediaPlayer2.org.audacityteam.Audacity.*]

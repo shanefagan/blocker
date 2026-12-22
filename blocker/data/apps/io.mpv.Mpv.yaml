@@ -1,0 +1,25 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [io.mpv.Mpv, mpv]
+source: https://flathub.org/apps/io.mpv.Mpv
+description: 'Learned from Flathub: network, your files, without private data'
+extends: recommended-base
+permissions:
+  network: allow
+  audio: allow
+  files:
+    home: read-only
+    downloads: ro
+    documents: ro
+    pictures: rw
+    music: ro
+    videos: rw
+    desktop: ro
+    extra:
+    - {path: /media, mode: ro}
+    - {path: /mnt, mode: ro}
+    - {path: /run/media, mode: ro}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, org.gnome.SessionManager]
+    own: [io.mpv.Mpv.*, org.mpris.MediaPlayer2.io.mpv.Mpv.*, org.mpris.MediaPlayer2.mpv.*]

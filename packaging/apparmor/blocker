@@ -202,11 +202,12 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   owner @{HOME}/.config/systemd/user/{,**} r,
 
   # Privilege elevation (Polkit) and launching user apps inside Bubblewrap sandboxes.
-  # The sandbox runner keeps Blocker's profile; bwrap and pasta leave it because the apps they
-  # start must not inherit Blocker's rules. This profile is defence in depth, not a boundary.
+  # The sandbox runner leaves Blocker's profile: the apps it starts must not inherit Blocker's
+  # rules, and it turns on Landlock first, after which the kernel (no new privileges) refuses any
+  # change of profile, bwrap's included. This profile is defence in depth, not a boundary.
   /usr/bin/pkexec ux,
   /usr/bin/systemd-run ix,
-  /usr/bin/blocker-bwrap-exec ix,
+  /usr/bin/blocker-bwrap-exec ux,
   /usr/bin/xdg-dbus-proxy ix,
   /usr/bin/bwrap ux,
   /usr/bin/pasta ux,

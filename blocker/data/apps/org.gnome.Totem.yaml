@@ -1,0 +1,20 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Totem, totem]
+source: https://flathub.org/apps/org.gnome.Totem
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  network: allow
+  audio: allow
+  files:
+    downloads: rw
+    videos: rw
+    pictures: rw
+    extra:
+    - {path: /media, mode: rw}
+    - {path: /run/media, mode: rw}
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, org.gnome.Nautilus, org.gnome.ScreenSaver, org.gnome.SessionManager]
+    own: [org.gnome.Totem.*, org.mpris.MediaPlayer2.org.gnome.Totem.*, org.mpris.MediaPlayer2.totem, org.mpris.MediaPlayer2.totem.*]

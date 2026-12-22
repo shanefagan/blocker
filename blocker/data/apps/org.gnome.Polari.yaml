@@ -1,0 +1,14 @@
+# Written by tools/flathub_recommend.py
+blocker: 1
+for: [org.gnome.Polari, polari]
+source: https://flathub.org/apps/org.gnome.Polari
+description: 'Learned from Flathub: network, its own home, so it starts with fresh settings'
+extends: recommended-base
+permissions:
+  network: allow
+  session-bus:
+    talk: [org.freedesktop.portal.*, org.freedesktop.Notifications, org.kde.StatusNotifierWatcher, org.freedesktop.ScreenSaver,
+      org.a11y.Bus, org.freedesktop.Telepathy.Client.GnomeShell.*, org.freedesktop.secrets]
+    own: [org.freedesktop.Telepathy.AccountManager, org.freedesktop.Telepathy.ChannelDispatcher, org.freedesktop.Telepathy.Client.Polari,
+      org.freedesktop.Telepathy.Client.Polari.*, org.freedesktop.Telepathy.Client.TpGLibRequestAndHandle.*, org.freedesktop.Telepathy.Connection.idle.irc.*,
+      org.freedesktop.Telepathy.ConnectionManager.idle, org.freedesktop.Telepathy.MissionControl5, org.gnome.Polari.*]
