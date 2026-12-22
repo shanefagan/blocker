@@ -137,7 +137,8 @@ write access to it would cover every app's settings, including commands the desk
 
 If an app also has an AppArmor profile that starts helpers in profiles of their own, those helpers
 can't start inside a sandbox. GIMP with the profile from `apparmor.d` stops at start-up this way.
-Blocker warns about it; use one of the two there.
+
+Blocker doesn't recommend a sandbox there; the app keeps its AppArmor profile.
 
 Admins can add their own in `/etc/blocker/apps/`, and distributions in `/usr/share/blocker/apps/`.
 

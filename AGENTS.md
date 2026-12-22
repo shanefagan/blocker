@@ -70,6 +70,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 17. **Limits fail closed**: when what enforces a limit is missing (`pasta`, the D-Bus proxy), the app starts with less access and a warning, never with more.
 18. **Recommendations are offers**: `data/apps/*.yaml` are presets with `for:`, never vendor policies, so shipping one can't change (or seem to change) an app until its user extends it. Edit `tools/flathub_recommend.py` and regenerate rather than editing the files. Blocker never wraps Flatpaks.
 19. **Portal identity stays with the proxy**: `/.flatpak-info` exists only in the root folder of the sandbox's `xdg-dbus-proxy`, never in the app's, and the sandbox gets `doc/by-app/<id>`, never `doc/`.
+20. **Good containment on a working system beats perfect containment**: when a limit breaks an app or needs a fix upstream, leave that limit out, or the app alone, rather than ship something fragile. Say plainly what isn't covered. Limits Blocker does claim must still hold (17).
 
 ## Standard Verification Commands
 

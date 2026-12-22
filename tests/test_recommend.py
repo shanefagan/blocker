@@ -256,10 +256,15 @@ def test_without_a_document_portal_the_proxy_is_a_plain_one(tmp_path, monkeypatc
     assert calls == [None]
 
 
-def test_a_clashing_apparmor_profile_is_mentioned(tmp_path):
+def test_no_recommendation_that_clashes_with_an_apparmor_profile(tmp_path):
     prof = tmp_path / "gimp"
     prof.write_text("profile gimp /usr/bin/gimp {\n  include <abstractions/desktop>\n}\n")
     app = _app("gimp", "gimp-3.2")
-    assert recommend.for_app(app).caveat == ""
+    assert recommend.for_app(app) is not None
     app.matched_apparmor = [str(prof)]
-    assert "may not start" in recommend.for_app(app).caveat
+    binary = tmp_path / "gimp-3.2"
+    binary.write_bytes(b"\x7fELF libmpv.so")
+    app.binary_path = str(binary)
+    assert recommend.for_app(app) is not None  # not a GTK app
+    binary.write_bytes(b"\x7fELF libgtk-3.so.0")
+    assert recommend.for_app(app) is None

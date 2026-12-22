@@ -1996,8 +1996,7 @@ class ApplicationsPage(QWidget):
         self._pending_recommendation = ""
         if (rec := recommend.for_app(app)) is not None:
             self.bw_preset_cb.addItem(tr("★ Recommended for {name}").format(name=app.name), f"recommended:{rec.preset}")
-            tip = f"{rec.description}. {rec.caveat}" if rec.caveat else rec.description
-            self.bw_preset_cb.setItemData(0, tip, Qt.ItemDataRole.ToolTipRole)
+            self.bw_preset_cb.setItemData(0, rec.description, Qt.ItemDataRole.ToolTipRole)
         for pid, plabel, pdesc in bwrap_presets():
             self.bw_preset_cb.addItem(plabel, pid)
             self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)

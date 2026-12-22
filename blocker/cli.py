@@ -497,8 +497,6 @@ def _recommend(app_id: str, *, use: bool) -> int:
         else:
             print(f"{app.app_id}: {rec.description}{' (in use)' if rec.in_use else ''}")
             print(f"    {rec.source}")
-        if rec.caveat:
-            print(f"    {rec.caveat}")
     return 0
 
 

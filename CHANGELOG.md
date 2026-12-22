@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Blocker no longer recommends a sandbox for an app whose AppArmor profile would stop it starting there (GIMP with `apparmor.d`). It keeps its AppArmor profile.
+
 ## [0.27.0] - 2026-12-22
 
 ### Added

@@ -8,13 +8,13 @@ anything you set yourself still wins.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from blocker import policy, policy_render
 from blocker.backends.apparmor import APPARMOR_DIR
-from blocker.i18n import tr
 from blocker.models import DesktopApp
 
 
@@ -24,7 +24,6 @@ class Recommendation:
     description: str
     source: str
     in_use: bool
-    caveat: str = ""
 
 
 # apparmor.d's GTK profiles start image loaders in a profile of their own. The kernel refuses that
@@ -32,24 +31,28 @@ class Recommendation:
 _IMAGE_LOADERS = re.compile(r"<abstractions/(glycin|desktop|gtk|gnome[^>]*)>")
 
 
-def _caveat(app: DesktopApp) -> str:
-    if app.app_id.startswith("org.kde."):
-        return ""
+def _uses_gtk(app: DesktopApp) -> bool:
+    """Its program is linked against GTK (mpv and KDE apps have such profiles too, and start fine)."""
+    try:
+        return b"libgtk-" in Path(app.binary_path).read_bytes()
+    except OSError:
+        return False
+
+
+def _clashes(app: DesktopApp) -> bool:
+    if not _uses_gtk(app):
+        return False
     for path in app.matched_apparmor:
-        try:
+        with contextlib.suppress(OSError):
             text = (Path(APPARMOR_DIR) / path).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if _IMAGE_LOADERS.search(text):
-            return tr(
-                "This app also has an AppArmor profile that starts image loaders in a profile of their own, "
-                "which can't happen inside a sandbox. It may not start; if so, keep AppArmor and leave the sandbox off."
-            )
-    return ""
+            if _IMAGE_LOADERS.search(text):
+                return True
+    return False
 
 
 def for_app(app: DesktopApp) -> Recommendation | None:
-    """The recommendation for an app by desktop ID, else by program name."""
+    """The recommendation for an app by desktop ID, else by program name. None when it would clash with
+    the app's AppArmor profile: a working app matters more than one more layer."""
     if not policy_render.policy_enabled():
         return None
     store = policy_render.get_store()
@@ -59,9 +62,9 @@ def for_app(app: DesktopApp) -> Recommendation | None:
             if name in (str(n).lower() for n in policy._as_list(pf.doc.get("for", []))):
                 user = policy_render._user_file(app.app_id)
                 used = user is not None and preset in policy._as_list(user.doc.get("extends", []))
-                return Recommendation(
-                    preset, str(pf.doc.get("description", "")), str(pf.doc.get("source", "")), used, _caveat(app)
-                )
+                if not used and _clashes(app):
+                    return None
+                return Recommendation(preset, str(pf.doc.get("description", "")), str(pf.doc.get("source", "")), used)
     return None
 
 
