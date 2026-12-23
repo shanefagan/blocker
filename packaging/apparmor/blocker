@@ -160,13 +160,16 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   owner @{HOME}/@{XDG_DOCUMENTS_DIR}/{,**} rw,
   owner @{HOME}/@{XDG_DOWNLOAD_DIR}/{,**} rw,
   owner @{HOME}/@{XDG_DESKTOP_DIR}/{,**} rw,
+  # Which drives there are, and what is on top of them (files.drives)
+  /{media,mnt}/{,*/} r,
+  @{run}/media/{,*/,*/*/} r,
   owner /run/media/*/{,**} rwk,
   owner /mnt/{,**} rwk,
   owner /tmp/{,**} rwk,
   owner @{run}/user/@{uid}/{,**} rwk,
   # The always-on network monitor, which shows each user only their own traffic
   @{run}/blocker-netmon/ r,
-  @{run}/blocker-netmon/socket rw,
+  @{run}/blocker-netmon/{socket,files} rw,
 
   # Read-only CLI helpers run inside Blocker's own confinement
   /usr/bin/apparmor_parser ix,

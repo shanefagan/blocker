@@ -21,7 +21,7 @@ from blocker.i18n import count
 SIGNATURE_NAMESPACE = "blocker-rules"
 
 
-GUI_PAGES = ("apps", "radar", "apparmor", "ufw", "history", "unused", "posture", "review")
+GUI_PAGES = ("apps", "radar", "apparmor", "ufw", "history", "unused", "posture", "review", "settings")
 
 # Legacy `--flag` invocations kept silently compatible for scripts, timers, and upgraded installs
 _LEGACY_ACTIONS: dict[str, tuple[str, str, str]] = {
@@ -56,6 +56,7 @@ CLI_COMMANDS = frozenset(
         "risk",
         "permissions",
         "recommend",
+        "settings",
         "copy-settings",
         "coverage",
         "monitor",
@@ -124,10 +125,10 @@ def is_cli_argv(argv: list[str]) -> bool:
         tok = norm[i]
         if tok in ("-h", "--help", "--version"):
             return True
-        if tok == "--page":
+        if tok in ("--page", "--show"):
             i += 2
             continue
-        if tok.startswith("--page="):
+        if tok == "--background" or tok.startswith(("--page=", "--show=")):
             i += 1
             continue
         if tok.startswith("-") and not tok.startswith("--"):
@@ -191,6 +192,10 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
 
     sp_seed = _cmd("copy-settings", "copy an app's current settings into its separate sandbox home")
     sp_seed.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
+
+    sp_set = _cmd("settings", "list Blocker's own settings, or turn one on or off")
+    sp_set.add_argument("key", nargs="?", default="", metavar="NAME", help="as listed without one")
+    sp_set.add_argument("value", nargs="?", choices=("on", "off"), help="leave out to say how it is")
 
     sp_mon = _cmd("monitor", "keep the network monitor on, turn it off, or say how it is")
     sp_mon.add_argument("switch", nargs="?", choices=("on", "off", "status"), default="status")
@@ -548,6 +553,33 @@ def _recommend(app_id: str, *, use: bool, strict: bool = False) -> int:
         else:
             state = " (in use, strict)" if rec.strict else " (in use)" if rec.in_use else ""
             print(f"{app.app_id}: {rec.description}{state}")
+    return 0
+
+
+def _settings(key: str, value: str | None) -> int:
+    from blocker import preferences
+
+    if not key:
+        print(preferences.listing())
+        return 0
+    if (pref := preferences.find(key)) is None:
+        known = ", ".join(p.key for p in preferences.PREFERENCES)
+        sys.stderr.write(f"Unknown setting {key}. There are: {known}\n")
+        return 2
+    if value is None:
+        print("on" if pref.get() else "off")
+        return 0
+    if not pref.available():
+        sys.stderr.write(f"{key} isn't available on this system.\n")
+        return 1
+    if pref.app_only and value == "on":
+        sys.stderr.write("Turn this on yourself, on the Settings page of Blocker.\n")
+        return 1
+    ok, message = pref.set(value == "on")
+    if not ok:
+        sys.stderr.write(f"{message}\n")
+        return 1
+    print(f"{key} is {value}.")
     return 0
 
 
@@ -1130,6 +1162,8 @@ def run(ns: argparse.Namespace) -> int:
         return _traffic(max(1, ns.days), as_json=ns.json)
     if action == "copy-settings":
         return _copy_settings(ns.app_id)
+    if action == "settings":
+        return _settings(ns.key, ns.value)
     if action == "recommend":
         return _recommend(ns.app_id, use=ns.use, strict=ns.strict)
     if action == "cat-policy":

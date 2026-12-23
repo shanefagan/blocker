@@ -288,7 +288,8 @@ class Service:
         except CallError as exc:
             self._reply(new_error(msg, exc.name, "s", (str(exc),)))
         except Exception as exc:  # noqa: BLE001 - the caller is waiting: always answer
-            self._reply(new_error(msg, ERR + "Failed", "s", (str(exc) or type(exc).__name__,)))
+            with contextlib.suppress(OSError):  # unless the bus itself is gone
+                self._reply(new_error(msg, ERR + "Failed", "s", (str(exc) or type(exc).__name__,)))
 
 
 def main() -> int:

@@ -10,8 +10,6 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 - [ ] **Formats that stay.** Write down what 1.x keeps stable (policy files, `blockerctl` output with
       `--json` and its exit codes, the D-Bus interface, the history database) and test it against
       files saved by older versions.
-- [ ] **A review of everything that runs as root**, from the start and by itself: the helper, the
-      service, the SELinux module writer and the network monitor. Feed them malformed input.
 - [ ] **Docs for people who don't know the project:** known limits in one place, new screenshots, and
       a README half as long.
 
@@ -34,6 +32,8 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 
 ## Done on the way
 
+- [x] A review of everything that runs as root: the helper, the service, the SELinux module writer
+      and the monitor, each fed malformed input in `tests/test_root_input.py` (0.35.0)
 - [x] Removing Blocker breaks nothing, and `blockerctl undo-all` puts everything back (0.33.0)
 - [x] Installed, used and removed on real Debian 13, Ubuntu 24.04 and 26.04 and Fedora in CI, with
       sandboxed apps started from the menu and at login, and a link clicked in one (0.33.0)

@@ -5,7 +5,7 @@
 
 HOME, USER and Blocker's history database point at a throwaway folder, and the state refresh
 worker is replaced with a demo snapshot, so nothing about the machine running this ends up in
-an image: no app list, user name, network peers, kernel or firmware details.
+an image: no app list, user name, traffic, network peers, kernel or firmware details.
 """
 
 from __future__ import annotations
@@ -30,7 +30,9 @@ for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "DBUS_SESSION_
     os.environ.pop(var, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import json  # noqa: E402
 import socket  # noqa: E402
+import threading  # noqa: E402
 
 socket.gethostname = lambda: "workstation"  # the flow map names the host
 
@@ -38,7 +40,7 @@ from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from blocker import review  # noqa: E402
-from blocker.backends import audit_log, log_digest  # noqa: E402
+from blocker.backends import audit_log, log_digest, netmon_client  # noqa: E402
 from blocker.backends.history_db import ChangeRecord  # noqa: E402
 from blocker.backends.mac import MacSupport  # noqa: E402
 from blocker.backends.risk import Reason, Risk, assess, protection_label  # noqa: E402
@@ -616,7 +618,38 @@ def demo_facts(snap: main_window._SystemStateSnapshot) -> review.Facts:
     return review.Facts(snap.apps, profiles, labels, risks, snap.unused_report)
 
 
+def demo_monitor() -> None:
+    """The network monitor service, with made-up traffic. (The real one would show this machine's)"""
+    path = Path(_tmp) / "monitor.sock"
+    netmon_client.SOCKET_PATH = path
+    netmon_client.running = lambda: True
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen(4)
+    rates = {"firefox": (18_000, 240_000), "ktorrent": (96_000, 512_000), "signal-desktop": (1_200, 3_400)}
+    exes = {
+        f"/usr/bin/{name}": {
+            "tx_bytes": tx * 900, "rx_bytes": rx * 900, "tx_pkts": tx, "rx_pkts": rx, "tx_rate": tx, "rx_rate": rx
+        }
+        for name, (tx, rx) in rates.items()
+    }  # fmt: skip
+
+    def serve() -> None:
+        while True:
+            client, _ = server.accept()
+            for msg in (
+                {"type": "ready", "always_on": True}, {"type": "history", "days": {}}, {"type": "tick", "exes": exes}
+            ):  # fmt: skip
+                client.sendall(json.dumps(msg).encode() + b"\n")
+            clients.append(client)  # keep it open
+
+    clients: list[socket.socket] = []
+    threading.Thread(target=serve, daemon=True).start()
+
+
 def main() -> int:
+    demo_monitor()
+
     def refresh(worker) -> None:
         snap = demo_snapshot()
         worker.snapshotReady.emit(snap)

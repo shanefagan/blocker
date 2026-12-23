@@ -1,10 +1,11 @@
-.TH BLOCKER 1 "2026-12" "blocker 0.34.1"
+.TH BLOCKER 1 "2026-12" "blocker 0.35.0"
 .SH NAME
 blocker \- per-app permissions for native Linux apps
 .SH SYNOPSIS
 .B blocker
 .RB [ \-\-page
-.IR apps | unused | radar | apparmor | ufw | history | posture ]
+.IR review | apps | unused | radar | apparmor | ufw | history | posture | settings ]
+.RB [ \-\-background ]
 .br
 .B blocker
 .I COMMAND
@@ -23,7 +24,7 @@ Both are rendered from one description per app: the policy files listed under
 AppArmor features appear only when AppArmor is enabled in the running kernel.
 .PP
 Blocker also finds apps that use the network (live sockets, linked libraries, desktop
-metadata and an optional eBPF monitor), finds
+metadata and an optional network monitor), finds
 unused apps and removable packages, manages
 .BR ufw (8)
 or
@@ -43,8 +44,13 @@ Open directly on
 .BR apparmor ,
 .BR ufw ,
 .BR history ,
+.BR review ,
+.BR settings ,
 or
 .BR posture .
+.TP
+.B \-\-background
+Start in the system tray, without a window. If Blocker is open already, nothing happens.
 .TP
 .B \-\-version
 Print the version and exit.

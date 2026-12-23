@@ -37,6 +37,7 @@ from blocker.ui.widgets import BannerBox, StatusBadge, run_off_gui_thread
 SEEN_KEY = "review_seen"
 KIND_BADGES = {
     "plan": (tr("Put back"), "amber"),
+    "fix": (tr("In the way"), "amber"),
     "ai": (tr("✦ AI suggestion"), "blue"),
     "sandbox": (tr("Sandbox"), "purple"),
     "enforce": (tr("Kernel"), "green"),
@@ -372,6 +373,8 @@ class ReviewPage(QWidget):
         self._at = 0
         self._outcome: review.Outcome | None = None
         self._level_before = 0
+        self._wanted = ""  # a card to show as soon as it is there
+        self._alone = False  # this round is that one card: accepting it does it
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 20, 28, 20)
@@ -540,6 +543,9 @@ class ReviewPage(QWidget):
             self._waiting = (facts, cards)
             return
         self._facts, self._all, self._waiting = facts, cards, None
+        if self._wanted:
+            self._show_wanted()
+            return
         if self.stack.currentIndex() == self.DONE:
             self._show_done()
         else:
@@ -595,8 +601,29 @@ class ReviewPage(QWidget):
     # -- deciding -------------------------------------------------------------------------------
     def _start(self) -> None:
         settings.put(SEEN_KEY, True)
+        self._alone = False
         self._round = self._all[: review.ROUND]
         self._decisions = [""] * len(self._round)
+        self._level_before = review.level(self._facts)
+        self._go(0)
+
+    def show_card(self, key: str) -> None:
+        """One card on its own, asked for from outside: a notification you clicked."""
+        self._wanted = key
+        if self._facts is None:
+            self._show_intro()  # it says that it is looking
+        else:
+            self.stack.setCurrentIndex(self.INTRO)
+            self.refreshRequested.emit()  # what it is about just happened
+
+    def _show_wanted(self) -> None:
+        key, self._wanted = self._wanted, ""
+        card = next((c for c in self._all if c.key == key), None)
+        if card is None:
+            self._show_intro()
+            return
+        self._alone = True
+        self._round, self._decisions = [card], [""]
         self._level_before = review.level(self._facts)
         self._go(0)
 
@@ -606,7 +633,10 @@ class ReviewPage(QWidget):
     def _go(self, at: int) -> None:
         self._at = at
         if at >= len(self._round):
-            self._show_list()
+            if self._alone:
+                self._apply()
+            else:
+                self._show_list()
             return
         self.stack.setCurrentIndex(self.CARD)
         self.view.show_card(self._round[at], 0)
@@ -626,6 +656,7 @@ class ReviewPage(QWidget):
         text = {
             "ai": tr("Accept This (A)"),
             "sandbox": tr("Sandbox It (A)"),
+            "fix": trn("Allow {n} (A)", "Allow {n} (A)", n).format(n=n),
             "plan": trn("Put {n} Back (A)", "Put {n} Back (A)", n).format(n=n),
             "enforce": trn("Enforce {n} (A)", "Enforce {n} (A)", n).format(n=n),
             "remove": trn("Remove {n} (A)", "Remove {n} (A)", n).format(n=n),

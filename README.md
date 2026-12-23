@@ -71,6 +71,14 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 - The protection level is how much of what your apps could do is held back, worked out from what
   really confines each of them.
 
+### When a limit gets in the way
+- If a sandbox or AppArmor keeps an app from a file of yours, the app gets a card that says which
+  folder it needs, and lets it have just that. Nothing changes until you accept it.
+- Turn on **Tell me when an app can't open my files** and you hear about it as it happens, with a
+  notification that opens the card. **Keep Blocker in the system tray** does the same for AppArmor.
+  Both are on the Settings page, and off at first. See [docs/service.md](docs/service.md) for what is
+  looked at and what isn't.
+
 ### Policy files
 - Each app's permissions live in a small YAML file that says what the app may reach, not how a tool
   enforces it. Blocker renders it for Bubblewrap and, where you ask, as AppArmor deny rules: one
@@ -158,7 +166,7 @@ running kernel and its tools are installed; Blocker never asks you to turn it on
 ### Network and firewall
 - Finds apps that use the network from live sockets in `/proc/net`, sockets seen before, linked
   network libraries, desktop file categories, AppArmor rules and UFW presets. No root daemon.
-- The optional eBPF monitor counts traffic per program, never what is sent or to whom. Keep it on as a
+- The optional network monitor counts traffic per program, never what is sent or to whom. Keep it on as a
   small system service with daily totals for 90 days (`blockerctl monitor on`, `blockerctl traffic`),
   or run it only while Blocker is open. Each user sees their own programs and the system's.
 - Shows each app's live connections, and cuts an app's network in one click.

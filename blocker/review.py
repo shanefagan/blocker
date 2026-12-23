@@ -65,6 +65,7 @@ class Facts:
     plan: planning.Plan | None = None
     activity: ComplaintActivity | dict = field(default_factory=dict)
     observed_runs: dict[str, float] = field(default_factory=dict)
+    denials: dict[str, list] = field(default_factory=dict)  # AppArmor profile -> what it denied or complained about
     bwrap_ok: bool = True
     bwrap_blocked: bool = False  # the system keeps Bubblewrap from making sandboxes (backends.userns)
 
@@ -93,7 +94,7 @@ class Level:
 
 @dataclass
 class Card:
-    kind: str  # plan | ai | sandbox | enforce | remove | cleanup
+    kind: str  # plan | fix | ai | sandbox | enforce | remove | cleanup
     key: str  # the same thing has the same key next time
     title: str
     lead: str  # one sentence: what accepting does
@@ -121,6 +122,8 @@ class Card:
     def summary(self) -> str:
         """The card in the list at the end: its title, or what was ticked on it."""
         names = ", ".join(i.title for i in self.chosen)
+        if self.kind == "fix":
+            return tr("Let {app} have {names}").format(app=self.data[0].name, names=names)
         if self.kind == "remove":
             return tr("Get the command to remove {names}").format(names=names)
         if self.kind == "cleanup":
@@ -137,6 +140,8 @@ class Card:
             return True
         if self.kind == "plan":
             return any(i.data.needs_root for i in self.chosen)
+        if self.kind == "fix":
+            return any(i.data.kernel for i in self.chosen)
         return (
             bool(self.chosen) if self.kind == "enforce" else self.kind == "ai" and bool(self.data[1].apparmor_actions)
         )
@@ -219,6 +224,59 @@ def _plan_card(facts: Facts) -> Card | None:
         items=[Item(i.change, i.reason, True, i) for i in items],
         icon="view-refresh",
     )
+
+
+def _fix_cards(facts: Facts) -> list[Card]:
+    """Apps that looked for files of yours that their sandbox or AppArmor keeps from them."""
+    from blocker.backends import missing_files
+    from blocker.backends.bwrap import load_bwrap_profile
+
+    by_id = {a.app_id: a for a in facts.apps}
+    missing_files.note_denials(facts.apps, lambda app: _profile_of(app, facts), facts.denials)
+    cards = []
+    for app_id in missing_files.apps():
+        if (app := by_id.get(app_id)) is None:
+            continue
+        profile, aa = load_bwrap_profile(app), _profile_of(app, facts)
+        grants = [
+            g
+            for g in missing_files.load(app_id)
+            if (aa is not None if g.kernel else missing_files.allow(profile, [g]) != profile)
+        ]
+        if not any(not g.quiet for g in grants):
+            continue
+        items = []
+        for g in grants:
+            what = [tr("Read and change") if g.write else tr("Only read")]
+            if g.names:
+                what.append(tr("it looked for {names}").format(names=", ".join(g.names)))
+            if g.kernel:
+                what.append(tr("AppArmor denied it"))
+            if g.quiet:
+                what.append(tr("another app's folder, so it probably doesn't need it"))
+            items.append(Item(missing_files.short(g.path), " · ".join(what), not g.quiet, g))
+        elsewhere = [g for g in grants if not g.kernel and not g.quiet and drives.holding(Path(g.path))]
+        if elsewhere and profile.drives == "none":
+            everything = missing_files.Grant("", any(g.write for g in elsewhere), folder=missing_files.ALL_DRIVES)
+            where = ", ".join(map(str, drives.find()))
+            text = tr("Everything on them but hidden folders and game libraries")
+            items.append(Item(tr("All other drives ({where})").format(where=where), text, False, everything))
+        cards.append(
+            Card(
+                "fix",
+                f"{missing_files.CARD}{app_id}",
+                tr("{name} can't open some of your files").format(name=app.name),
+                tr("What you tick, it gets the next time it starts.")
+                if not any(g.kernel for g in grants)
+                else tr("What you tick, it may open from then on."),
+                why=[tr("They were there, but the app wasn't allowed to open or change them.")],
+                items=items,
+                icon=app.icon_name,
+                app_id=app_id,
+                data=(app, aa),
+            )
+        )
+    return cards
 
 
 def _ai_cards(facts: Facts) -> list[Card]:
@@ -486,7 +544,7 @@ def cards(facts: Facts, now: float | None = None) -> list[Card]:
     busy = {p.filename for c in ai if (p := _profile_of(next(a for a in facts.apps if a.app_id == c.app_id), facts))}
     if facts.plan is not None:
         busy |= {i.subject for i in facts.plan.items if i.layer in ("copy", "mode")}
-    first = [c for c in (_plan_card(facts), *ai) if c is not None]
+    first = [c for c in (*_fix_cards(facts), _plan_card(facts), *ai) if c is not None]
     before = level(facts)
     rest = [*_sandbox_cards(facts, now), _enforce_card(facts, busy)]
     confining = sorted(
@@ -497,8 +555,7 @@ def cards(facts: Facts, now: float | None = None) -> list[Card]:
     grouped = [c for c in (_remove_card(facts, now), _cleanup_card(facts)) if c is not None]
     # Something different after every few sandboxes, and the clean-up within the first round
     out = [*first, *confining[:4], *grouped, *confining[4:]]
-    never, later = set(settings.get(NEVER_KEY, [])), _later()
-    return [c for c in out if c.key not in never and later.get(c.key, 0) < now - LATER_DAYS * 86400]
+    return [c for c in out if not is_put_away(c.key, now)]
 
 
 # ---------------------------------------------------------------------------
@@ -527,6 +584,11 @@ def never(card: Card) -> None:
             set_group_ignored(item.data.key, True)
     else:
         settings.put(NEVER_KEY, sorted({*settings.get(NEVER_KEY, []), card.key}))
+
+
+def is_put_away(key: str, now: float | None = None) -> bool:
+    now = time.time() if now is None else now
+    return key in settings.get(NEVER_KEY, []) or _later().get(key, 0) >= now - LATER_DAYS * 86400
 
 
 def put_away() -> bool:
@@ -560,6 +622,12 @@ def root_actions(accepted: list[Card]) -> list[PrivilegedAction]:
     for card in accepted:
         if card.kind == "plan":
             actions += [a for i in card.chosen for a in i.data.actions if a not in actions]
+        elif card.kind == "fix" and (grants := [i.data for i in card.chosen if i.data.kernel]):
+            from blocker.backends.missing_files import allow_in_apparmor
+
+            prof = card.data[1]
+            rules = allow_in_apparmor(prof.managed_overrides, grants)
+            actions += suggestion_apply.profile_actions(prof, rules, prof.mode, "(review)")
         elif card.kind == "ai":
             sug, todo = card.data
             actions += todo.apparmor_actions
@@ -616,6 +684,14 @@ def _do(card: Card, facts: Facts, db: HistoryDB | None) -> None:
             with contextlib.suppress(OSError):
                 seed_home.copy_settings(app)
         install_desktop_override(app, load_bwrap_profile(app), db=db)
+    elif card.kind == "fix":
+        from blocker.backends import missing_files
+
+        app = card.data[0]
+        if grants := [i.data for i in card.chosen if not i.data.kernel]:
+            profile = missing_files.allow(load_bwrap_profile(app), grants)
+            save_bwrap_profile(profile, title=card.summary, db=db)
+        missing_files.forget(app.app_id)
     elif card.kind == "ai":
         sug, todo = card.data
         if todo.bwrap_after is not None:
@@ -654,12 +730,12 @@ def apply(accepted: list[Card], facts: Facts, queue: ChangeQueue) -> Outcome:
         else:
             out.done.append(card.summary)
     running = [
-        c.data[0].name for c in accepted if c.kind == "sandbox" and c.data[0].running_pids and c.title in out.done
+        c.data[0].name
+        for c in accepted
+        if c.kind in ("sandbox", "fix") and c.data[0].running_pids and c.summary in out.done
     ]
     if running:
-        out.notes.append(
-            tr("Close and start again, so they run in their new sandbox: {names}").format(names=", ".join(running))
-        )
+        out.notes.append(tr("Close and start again, so the change applies: {names}").format(names=", ".join(running)))
     out.ok = not out.failed
     with contextlib.suppress(OSError):
         out.changes = [r.id for r in queue.db.list_changes(limit=500) if r.id not in known]

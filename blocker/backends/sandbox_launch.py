@@ -11,11 +11,13 @@ import contextlib
 import dataclasses
 import fcntl
 import functools
+import json
 import os
 import re
 import secrets
 import select
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -222,19 +224,48 @@ def _pasta_help() -> str:
     return ""
 
 
-def pasta_prefix() -> list[str] | None:
-    """`pasta ... --` wrapper giving the sandbox its own netns with user-mode internet access.
+def pasta_command() -> list[str] | None:
+    """What gives a network namespace the internet, and only that; None when pasta isn't installed.
 
-    Host loopback services and abstract sockets of the host network namespace stay unreachable.
+    The host's own services stay out of reach: by default pasta passes connections to 127.0.0.1 on to
+    them, and the gateway's address too. A port the app itself listens on works as it would without
+    a namespace, so what other machines may connect to is still for the firewall to say.
     """
     exe = shutil.which("pasta")
     if not exe:
         return None
-    help_txt = _pasta_help()
-    argv = [exe, "--config-net", "--quiet"]
-    if "--no-map-gw" in help_txt:
-        argv.append("--no-map-gw")  # do not map the gateway address to host loopback
-    return [*argv, "--"]
+    argv = [exe, "--config-net", "--quiet", "--tcp-ns", "none", "--udp-ns", "none"]
+    return [*argv, "--no-map-gw"] if "--no-map-gw" in _pasta_help() else argv
+
+
+DNS_ADDRESS = "169.254.1.1"  # what Podman uses: nothing real can have it
+
+
+def dns_through_pasta(host: Path = Path("/etc/resolv.conf")) -> str | None:
+    """The resolv.conf for a sandbox whose DNS pasta passes on; None when it can use the host's.
+
+    systemd-resolved, dnsmasq and the like answer on 127.0.0.x, where a sandbox with only the internet
+    can't go.
+    """
+    try:
+        lines = host.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    servers = [line.split()[1] for line in lines if line.startswith("nameserver") and len(line.split()) > 1]
+    if not any(s.startswith("127.") or s == "::1" for s in servers):
+        return None
+    rest = [line for line in lines if line.startswith(("search", "domain", "options"))]
+    return "\n".join([f"nameserver {DNS_ADDRESS}", *rest]) + "\n"
+
+
+def _resolv_conf_inside(profile: BwrapProfile) -> str:
+    """Where the file that /etc/resolv.conf leads to is in the sandbox (often a link into /run)."""
+    link = Path("/etc/resolv.conf")
+    return str(link.resolve() if profile.mount_etc_ro else link)
+
+
+NS_GET_USERNS = 0xB701
+SELINUX = Path("/sys/fs/selinux/enforce")
 
 
 @dataclass
@@ -243,6 +274,90 @@ class PreparedLaunch:
     pass_fds: tuple[int, ...] = ()
     preexec_fn: Callable[[], None] | None = None
     warnings: list[str] = field(default_factory=list)
+    internet: list[str] | None = None  # pasta, for a sandbox that gets the internet and nothing local
+    pasta_pid: Path | None = None  # where a pasta says who it is that doesn't end by itself
+
+    def start(self, **kwargs) -> subprocess.Popen:
+        """Start the app. A sandbox with only the internet waits until pasta has connected it.
+
+        pasta attaches from outside, as it does for Podman. Started around Bubblewrap instead, it closes
+        the files the sandbox needs, and distributions' AppArmor profiles for it refuse to start
+        anything once Landlock is on.
+        """
+        if self.internet is None:
+            return subprocess.Popen(self.argv, pass_fds=self.pass_fds, preexec_fn=self.preexec_fn, **kwargs)
+        told, tells = os.pipe()  # Bubblewrap says which process is in the sandbox
+        waits, go = os.pipe()  # and holds the app back until it reads something here
+        try:
+            i = self.argv.index("--")
+            argv = [*self.argv[:i], "--info-fd", str(tells), "--block-fd", str(waits), *self.argv[i:]]
+            fds = (*self.pass_fds, tells, waits)
+            proc = subprocess.Popen(argv, pass_fds=fds, preexec_fn=self.preexec_fn, **kwargs)
+        finally:
+            os.close(tells)
+            os.close(waits)
+        try:
+            with os.fdopen(told, "rb") as answer:
+                info = answer.read()
+            if info:  # nothing when it couldn't make the sandbox; it says why itself
+                self._connect(json.loads(info)["child-pid"])
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError, RuntimeError) as exc:
+            # It starts without any network then, never with all of it. (This computer may be offline)
+            self.warnings.append(tr("Internet only: started without any network, pasta says: {why}").format(why=exc))
+        finally:
+            with contextlib.suppress(OSError):  # it may have ended
+                os.write(go, b"1")
+            os.close(go)
+        return proc
+
+    def _connect(self, pid: int) -> None:
+        network = os.open(f"/proc/{pid}/ns/net", os.O_RDONLY)
+        try:  # the user namespace it belongs to; the process may be in a deeper one by now
+            users = fcntl.ioctl(network, NS_GET_USERNS)
+            try:
+                where = ["--userns", f"/proc/{os.getpid()}/fd/{users}", "--netns", f"/proc/{pid}/ns/net"]
+                # It goes on in the background until it sees that process gone. Fedora's SELinux policy
+                # doesn't let it look, so it is ended from here.
+                if SELINUX.exists():
+                    self.pasta_pid = _pasta_pid_file(pid, os.fstat(network).st_ino)
+                    where += ["--no-netns-quit", "--pid", str(self.pasta_pid)]
+                res = subprocess.run([*self.internet, *where], capture_output=True, text=True, timeout=20, check=False)
+            finally:
+                os.close(users)
+        finally:
+            os.close(network)
+        if res.returncode != 0:
+            self.disconnect()
+            raise RuntimeError(res.stderr.strip().splitlines()[-1] if res.stderr.strip() else f"exit {res.returncode}")
+
+    def disconnect(self) -> None:
+        if self.pasta_pid is not None:
+            _end_pasta(self.pasta_pid)
+
+
+def _pasta_pid_file(pid: int, namespace: int) -> Path:
+    """Where a pasta that Blocker has to end says which process it is, one for each sandbox. Those that
+    a killed launcher left behind end here."""
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "blocker" / "networks"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for old in folder.iterdir():
+        owner, _, inode = old.name.partition("-")
+        try:
+            gone = str(Path(f"/proc/{owner}/ns/net").stat().st_ino) != inode
+        except OSError:
+            gone = True
+        if gone:
+            _end_pasta(old)
+    return folder / f"{pid}-{namespace}"
+
+
+def _end_pasta(pid_file: Path) -> None:
+    with contextlib.suppress(OSError, ValueError):
+        pid = int(pid_file.read_text(encoding="ascii"))
+        if pid > 1 and Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").startswith("pasta"):
+            os.kill(pid, signal.SIGTERM)
+    with contextlib.suppress(OSError):
+        pid_file.unlink()
 
 
 @contextlib.contextmanager
@@ -258,6 +373,8 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
     proxy: DbusProxy | None = None
     context: wayland_context.SecurityContext | None = None
     seccomp_fd: int | None = None
+    dns_fd: int | None = None
+    launch: PreparedLaunch | None = None
     slot, slot_fd = 0, -1
     try:
         if profile.dbus_session and not profile.dbus_unfiltered:
@@ -282,10 +399,10 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             seccomp_fd = seccomp_filter.filter_memfd()
             if seccomp_fd is None:
                 warnings.append("No seccomp filter for this CPU architecture.")
-        prefix: list[str] | None = None
+        internet: list[str] | None = None
         if profile.network_isolation == "pasta" and profile.share_net:
-            prefix = pasta_prefix()
-            if prefix is None:  # fail closed: never the host's whole network instead
+            internet = pasta_command()
+            if internet is None:  # fail closed: never the host's whole network instead
                 profile = dataclasses.replace(profile, share_net=False)
                 warnings.append(
                     "Internet only needs pasta (package passt), which isn't installed: started without any network."
@@ -327,14 +444,25 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             i = argv.index("--")
             burn = 'n=$0; while [ "$n" -gt 0 ]; do (:); n=$((n-1)); done; "$@"; exit $?'
             argv[i + 1 : i + 1] = ["/bin/sh", "-c", burn, str(slot)]
-        if prefix:
-            argv = [*prefix, *argv]
-        fds = tuple(fd for fd in (seccomp_fd,) if fd is not None)
-        yield PreparedLaunch(argv=argv, pass_fds=fds, preexec_fn=preexec, warnings=warnings)
+        if internet:
+            argv[argv.index("--share-net")] = "--unshare-net"  # its own network, which pasta then connects
+            if (resolv_conf := dns_through_pasta()) is not None:
+                internet += ["--dns-forward", DNS_ADDRESS]
+                dns_fd = os.memfd_create("resolv.conf")
+                os.write(dns_fd, resolv_conf.encode())
+                os.lseek(dns_fd, 0, os.SEEK_SET)
+                i = argv.index("--")
+                argv[i:i] = ["--ro-bind-data", str(dns_fd), _resolv_conf_inside(profile)]
+        fds = tuple(fd for fd in (seccomp_fd, dns_fd) if fd is not None)
+        launch = PreparedLaunch(argv=argv, pass_fds=fds, preexec_fn=preexec, warnings=warnings, internet=internet)
+        yield launch
     finally:
-        if seccomp_fd is not None:
-            with contextlib.suppress(OSError):
-                os.close(seccomp_fd)
+        if launch is not None:
+            launch.disconnect()
+        for fd in (seccomp_fd, dns_fd):
+            if fd is not None:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
         if slot_fd >= 0:
             os.close(slot_fd)
         if proxy is not None:
@@ -358,18 +486,32 @@ def notify(title: str, text: str) -> None:
             )
 
 
-def run_sandboxed(profile: BwrapProfile, extra_exec_args: list[str] | None = None) -> int:
-    """Run the profile's app to completion inside its sandbox (used by blocker-bwrap-exec)."""
+def run_sandboxed(
+    profile: BwrapProfile, extra_exec_args: list[str] | None = None, *, runner: list[str] | None = None
+) -> int:
+    """Run the profile's app to completion inside its sandbox (used by blocker-bwrap-exec). `runner` is
+    the command to say with what the app couldn't find, for a sandbox that is here to stay."""
+    from blocker.backends import missing_files
+
     with prepare_launch(profile, extra_exec_args) as launch:
-        for w in launch.warnings:
-            sys.stderr.write(f"blocker-bwrap-exec: warning: {w}\n")
-        if launch.warnings:
-            app = profile.app_name or profile.app_id
-            notify(tr("{app}: sandbox started with limits").format(app=app), "\n".join(launch.warnings))
         shows_home = profile.hide_others and profile.home_mode in ("real_ro", "real_rw")
         before = hidden_home.entries() if shows_home else set()
-        res = subprocess.run(launch.argv, pass_fds=launch.pass_fds, preexec_fn=launch.preexec_fn, check=False)
+        proc = launch.start()
+        try:
+            listener = missing_files.listen(profile, proc.pid, runner) if runner else None
+            for w in launch.warnings:
+                sys.stderr.write(f"blocker-bwrap-exec: warning: {w}\n")
+            if launch.warnings:
+                app = profile.app_name or profile.app_id
+                notify(tr("{app}: sandbox started with limits").format(app=app), "\n".join(launch.warnings))
+            returncode = proc.wait()
+            if listener is not None:
+                listener.stop()
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
         if shows_home:
             with contextlib.suppress(OSError):
                 hidden_home.learn(profile, before)
-        return res.returncode
+        return returncode

@@ -102,6 +102,38 @@ links() {
     fi
 }
 
+# A file the sandbox hides: the monitor notices, on this kernel, and Blocker knows what to allow
+missing_files() {
+    say "A file that a sandbox hides"
+    want "turning it on tries it out" "missing-files is on" as blockerctl settings missing-files on
+    want "it stays on" "^on$" as blockerctl settings missing-files
+    sudo -u tester sh -c 'mkdir -p ~/Films ~/.ssh; echo film > ~/Films/film.txt; echo key > ~/.ssh/id_lab'
+    printf '#!/bin/sh\nsleep 1\ncat "$HOME/Films/film.txt" "$HOME/Films/never.txt" "$HOME/.ssh/id_lab"\nsleep 2\n' > /usr/bin/lab-look
+    chmod 755 /usr/bin/lab-look
+    menu_entry lab-look
+    policy lab-look 'sandbox: on-demand'
+    want "the app doesn't find it" "Films/film.txt: No such file" as blocker-bwrap-exec --app-id org.example.lab-look
+    want "Blocker knows which folder" '"path": "/home/tester/Films".*"names": \["film.txt"\]' \
+        cat /run/user/1000/blocker/missing/org.example.lab-look.json
+    want "and says nothing of keys or files that never were" "^0$" \
+        grep -cE 'ssh|never' /run/user/1000/blocker/missing/org.example.lab-look.json
+    want "off again" "missing-files is off" as blockerctl settings missing-files off
+}
+
+internet_only() { # through pasta, with every other limit still there
+    say "Internet only"
+    cp /usr/bin/curl /usr/bin/lab-net
+    menu_entry lab-net
+    policy lab-net 'sandbox: on-demand
+permissions: {network: internet-only}'
+    want "the app reaches the internet" "got 200" \
+        as blocker-bwrap-exec --app-id org.example.lab-net -- -sS -m 20 -o /dev/null -w 'got %{http_code}' $url
+    want "but not this machine" "Could not connect|Failed to connect|refused" \
+        as blocker-bwrap-exec --app-id org.example.lab-net -- -sS -m 5 http://127.0.0.1:8099/
+    sleep 2
+    want "and what connects it is gone afterwards" "^none$" sh -c 'pgrep -a pasta || echo none'
+}
+
 sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real launch, at login too, and the way back
     say "A sandboxed app, from the menu and at login"
     set_up_where
@@ -118,6 +150,8 @@ sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real laun
     want "in every check" "^0$" grep -c FAIL /tmp/probe.log
 
     links
+    missing_files
+    internet_only
 
     say "Put everything back"
     want "undo-all lists it" "lab-where" as blockerctl undo-all

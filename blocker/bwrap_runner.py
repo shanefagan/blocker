@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from blocker.backends import launcher_exec, open_outside
-from blocker.backends.bwrap import load_bwrap_profile_by_id
+from blocker.backends import launcher_exec, missing_files, open_outside
+from blocker.backends.bwrap import _resolve_bwrap_exec_command, load_bwrap_profile_by_id
 from blocker.backends.history_db import HistoryDB
 from blocker.backends.sandbox_launch import notify, run_sandboxed
 from blocker.i18n import tr
@@ -52,6 +53,13 @@ def main(argv: list[str] | None = None) -> int:
         return _probe()
     if args[:1] == ["--open"]:
         return open_outside.open_outside(args[1:])
+    if args == ["--check-files"]:
+        why_not = missing_files.check_here()
+        sys.stderr.write(why_not)
+        return 1 if why_not else 0
+    if args[:1] == ["--offer"] and len(args) == 2:
+        missing_files.offer(args[1])
+        return 0
     if args[:1] == ["--once"] and len(args) > 2 and args[2] == "--":
         return _once(Path(args[1]), args[3:])
     app_id = ""
@@ -84,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     launcher_exec.upgrade_entries()  # entries from older versions: let them outlive Blocker too
     t0 = time.monotonic()
     try:
-        returncode = run_sandboxed(profile, extra)
+        returncode = run_sandboxed(profile, extra, runner=shlex.split(_resolve_bwrap_exec_command()))
     except (OSError, RuntimeError, ValueError) as exc:
         sys.stderr.write(f"blocker-bwrap-exec: could not start sandbox: {exc}\n")
         notify(tr("{app} didn't start").format(app=profile.app_name or app_id), str(exc))

@@ -8,12 +8,17 @@ Programs connect to /run/blocker-netmon/socket and get JSON lines: `ready`, `his
 for the last KEEP_DAYS days), then a `tick` every second. The kernel says who is connecting, and
 they get their own programs' traffic and the system's, never another user's; root gets everything.
 With nobody connected it looks every IDLE_TICK_S seconds, which is enough for the totals.
+
+A second socket, /run/blocker-netmon/files, is for the launcher of one sandbox: it names a process in
+it and hears which files the app looked for and couldn't open (`filewatch`), until it hangs up. That
+is its own sandbox and nobody else's, and only while it asks.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import selectors
 import signal
@@ -26,8 +31,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from blocker.helper import ebpf_monitor as em
+from blocker.helper import filewatch
 
 SOCKET_PATH = Path("/run/blocker-netmon/socket")
+WATCH_PATH = Path("/run/blocker-netmon/files")
 HISTORY_PATH = Path("/var/lib/blocker-netmon/history.json")
 HISTORY_VERSION = 1
 KEEP_DAYS = 90
@@ -36,6 +43,9 @@ SAVE_S = 300
 IDLE_TICK_S = 10.0
 MAX_PENDING = 16 * 1024**2
 MAX_CLIENTS, MAX_CLIENTS_PER_UID = 32, 4
+MAX_WATCHERS, MAX_WATCHERS_PER_UID = filewatch.MAX_SANDBOXES, 64
+MAX_REQUEST = 256
+UNHOOK_S = 30.0  # after the last sandbox is gone; hooking in takes a moment, and apps come in bunches
 FIRST_USER_UID = 1000
 
 
@@ -170,8 +180,29 @@ class Client:
     out: bytearray = field(default_factory=bytearray)  # what it hasn't taken yet
 
 
+@dataclass
+class Watcher(Client):
+    """The launcher of one sandbox, on the files socket."""
+
+    pid: int = 0
+    asked: bytearray = field(default_factory=bytearray)
+    namespace: int = 0
+
+
 class Server:
-    def __init__(self, read_counters, forget, *, resolve=None, alive=_alive, history: History | None = None) -> None:
+    def __init__(
+        self,
+        read_counters,
+        forget,
+        *,
+        resolve=None,
+        alive=_alive,
+        history: History | None = None,
+        files: filewatch.FileWatch | None = None,
+    ) -> None:
+        self.files = files
+        self.watchers: list[Watcher] = []
+        self._unhook_at = math.inf
         self.read_counters, self.forget, self.alive = read_counters, forget, alive
         self.meter = Meter(resolve or Identify())
         self.history = history or History()
@@ -180,13 +211,19 @@ class Server:
         self.stopping = False
         self._last = time.monotonic()
 
-    def listen(self, path: Path = SOCKET_PATH) -> None:
+    def listen(self, path: Path = SOCKET_PATH, watch_path: Path | None = None) -> None:
+        self.listener = self._listen(path, self.accept)
+        if self.files is not None:
+            self.watch_listener = self._listen(watch_path or path.with_name(WATCH_PATH.name), self.accept_watcher)
+
+    def _listen(self, path: Path, accept: Callable[[], None]) -> socket.socket:
         path.unlink(missing_ok=True)
-        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_NONBLOCK)
-        self.listener.bind(str(path))
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_NONBLOCK)
+        listener.bind(str(path))
         path.chmod(0o666)  # anyone may ask; the kernel says who they are, and they see only their own
-        self.listener.listen(8)
-        self.selector.register(self.listener, selectors.EVENT_READ)
+        listener.listen(8)
+        self.selector.register(listener, selectors.EVENT_READ, accept)
+        return listener
 
     def accept(self) -> None:
         with contextlib.suppress(OSError):
@@ -197,19 +234,71 @@ class Server:
                 sock.close()
                 return
             sock.setblocking(False)
-            self.tick()  # so the history it gets is up to date
+            if time.monotonic() - self._last > 0.5:  # (not for each of somebody's thousand connections)
+                self.tick()  # so the history it gets is up to date
             client = Client(sock, uid)
             self.clients.append(client)
             self.selector.register(sock, selectors.EVENT_READ, client)
             self._send(client, {"type": "ready", "always_on": True})
             self._send(client, {"type": "history", "days": self.history.visible(uid)})
 
+    def accept_watcher(self) -> None:
+        with contextlib.suppress(OSError):
+            sock, _ = self.watch_listener.accept()
+            pid, uid, _gid = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            mine = sum(w.uid == uid for w in self.watchers)
+            if len(self.watchers) >= MAX_WATCHERS or mine >= MAX_WATCHERS_PER_UID:
+                sock.close()
+                return
+            sock.setblocking(False)
+            watcher = Watcher(sock, uid, pid=pid)
+            self.watchers.append(watcher)
+            self.selector.register(sock, selectors.EVENT_READ, watcher)
+
+    def _asked(self, watcher: Watcher, data: bytes) -> None:
+        """One line, `{"pid": N}`: a process in the sandbox to watch."""
+        if watcher.namespace:
+            return  # it has said what it wants
+        watcher.asked += data
+        if b"\n" not in watcher.asked:
+            if len(watcher.asked) > MAX_REQUEST:
+                self._drop(watcher)
+            return
+        try:
+            asked = json.loads(watcher.asked.split(b"\n", 1)[0])
+            pid = asked["pid"]
+            if type(pid) is not int or not 1 < pid < 1 << 31:
+                raise ValueError("not a process")
+            namespace = filewatch.sandbox_to_watch(pid, watcher.uid, watcher.pid)
+            if any(w.namespace == namespace for w in self.watchers):
+                raise ValueError("already watched")
+            self.files.watch(namespace, watcher.uid)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, RecursionError) as exc:
+            self._send(watcher, {"type": "error", "message": str(exc)[:500]})
+            self._drop(watcher)
+            return
+        watcher.namespace = namespace
+        self._send(watcher, {"type": "watching"})
+
     def _drop(self, client: Client) -> None:
-        if client in self.clients:
-            self.clients.remove(client)
-            with contextlib.suppress(KeyError, ValueError):
-                self.selector.unregister(client.sock)
-            client.sock.close()
+        group = self.watchers if isinstance(client, Watcher) else self.clients
+        if client not in group:
+            return
+        group.remove(client)
+        with contextlib.suppress(KeyError, ValueError):
+            self.selector.unregister(client.sock)
+        client.sock.close()
+        if isinstance(client, Watcher) and client.namespace:
+            self.files.unwatch(client.namespace)
+            self._unhook_at = time.monotonic() + UNHOOK_S
+
+    def tell_watchers(self) -> None:
+        if not any(w.namespace for w in self.watchers):
+            return
+        missed = self.files.take()
+        for watcher in list(self.watchers):
+            if files := missed.get(watcher.namespace):
+                self._send(watcher, {"type": "files", "files": list(files.items())})
 
     def _send(self, client: Client, msg: dict) -> None:
         """Never waits: a client that doesn't keep up is dropped once too much is due to it."""
@@ -257,32 +346,43 @@ class Server:
             self._send(client, {"type": "tick", "exes": exes})
 
     def run(self) -> None:
-        next_tick, next_save = 0.0, time.monotonic() + SAVE_S
+        next_tick, next_save, next_files = 0.0, time.monotonic() + SAVE_S, 0.0
         while not self.stopping:
             now = time.monotonic()
+            if self.files is not None and not self.watchers and now >= self._unhook_at:
+                self.files.close()  # nothing is hooked while nobody asks
+                self._unhook_at = math.inf
+            if self.watchers and now >= next_files:
+                self.tell_watchers()
+                next_files = now + 1.0
             if now >= next_tick:
                 self.tick()
                 next_tick = now + (1.0 if self.clients else IDLE_TICK_S)
             if now >= next_save:
                 self.history.save()
                 next_save = now + SAVE_S
-            for key, events in self.selector.select(max(0.0, next_tick - time.monotonic())):
-                if key.data is None:
-                    self.accept()
-                    next_tick = min(next_tick, time.monotonic() + 1.0)
+            wake = min(next_tick, next_files if self.watchers else self._unhook_at)
+            for key, events in self.selector.select(max(0.0, wake - time.monotonic())):
+                if callable(key.data):  # a listener: somebody new
+                    key.data()
+                    next_tick = min(next_tick, time.monotonic() + (1.0 if self.clients else IDLE_TICK_S))
                     continue
                 if not isinstance(key.data, Client):
                     continue  # the signal pipe: `stopping` is set
                 if events & selectors.EVENT_WRITE:
                     self._flush(key.data)
-                if not events & selectors.EVENT_READ or key.data not in self.clients:
+                if not events & selectors.EVENT_READ or key.data not in (*self.clients, *self.watchers):
                     continue
-                with contextlib.suppress(BlockingIOError):  # clients say nothing: this is one leaving
+                with contextlib.suppress(BlockingIOError):
                     data = b""
                     with contextlib.suppress(ConnectionError):
                         data = key.fileobj.recv(1024)
                     if not data:
+                        if isinstance(key.data, Watcher):
+                            self.tell_watchers()  # its app has closed: the last it missed
                         self._drop(key.data)
+                    elif isinstance(key.data, Watcher):  # (other clients have nothing to say)
+                        self._asked(key.data, data)
         self.tick()
         self.history.save()
 
@@ -292,7 +392,11 @@ def main() -> int:
     fds: list[int] = []
     try:
         bpf, map_fd, value_size = em.attach(fds)
-        server = Server(lambda: bpf.iter_pid_counters(map_fd, value_size), lambda pid: bpf.delete_pid(map_fd, pid))
+        server = Server(
+            lambda: bpf.iter_pid_counters(map_fd, value_size),
+            lambda pid: bpf.delete_pid(map_fd, pid),
+            files=filewatch.FileWatch(bpf),
+        )
 
         def stop(*_args) -> None:
             server.stopping = True

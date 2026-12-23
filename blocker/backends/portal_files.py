@@ -125,8 +125,9 @@ def _local_path(arg: str) -> Path | None:
     return p if p.exists() else None
 
 
-def visible_in_sandbox(path: Path, profile: BwrapProfile) -> bool:
-    """The sandbox shows this path already, so the app can open it as it is."""
+def visible_in_sandbox(path: Path, profile: BwrapProfile, hidden: list[Path] | None = None) -> bool:
+    """The sandbox shows this path already, so the app can open it as it is. `hidden`: what it hides in
+    a real home, for callers that ask often (it takes a look at every hidden folder)."""
     from blocker.backends import drives
     from blocker.backends.bwrap import SENSITIVE_HOME_DIRS, hidden_paths
     from blocker.xdg_dirs import user_dir
@@ -138,7 +139,8 @@ def visible_in_sandbox(path: Path, profile: BwrapProfile) -> bool:
     if path.is_relative_to(home) and profile.home_mode in ("real_ro", "real_rw"):
         away = [user_dir(f, home) for f, access in profile.xdg_folders.items() if access == "none"]
         away += [home / d for d in SENSITIVE_HOME_DIRS] if profile.hide_ssh_gpg else []
-        return not any(path.is_relative_to(d) for d in (*away, *hidden_paths(profile, home)))
+        away += hidden_paths(profile, home) if hidden is None else hidden
+        return not any(path.is_relative_to(d) for d in away)
     shown = [user_dir(f, home) for f, access in profile.xdg_folders.items() if access in ("ro", "rw")]
     shown += [Path(b.host_path).expanduser() for b in profile.extra_binds if b.mode != "tmpfs" and b.host_path.strip()]
     if any(path.is_relative_to(folder) for folder in shown):
@@ -153,8 +155,8 @@ def forward_files(args: list[str], profile: BwrapProfile) -> tuple[list[str], li
     """(args with files the sandbox can't see replaced by document paths, warnings)."""
     out, warnings = [], []
     for arg in args:
-        path = _local_path(arg)
-        if path is None or visible_in_sandbox(path, profile):
+        path = _local_path(arg)  # (a device like /dev/null can't be handed over, and needn't be)
+        if path is None or not (path.is_file() or path.is_dir()) or visible_in_sandbox(path, profile):
             out.append(arg)
             continue
         try:

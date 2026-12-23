@@ -32,8 +32,8 @@ PROGRAM_ROOTS = ("/usr/", "/opt/")
 MAX_PROGRAMS = 8
 ENFORCE, LOG, OFF = "enforce", "log", "off"
 PRIORITY = "400"  # semodule's default for local modules: above the distribution's own (100, 200)
-NAME_RE = re.compile(r"^blocker_[a-z0-9_]{1,40}_[0-9a-f]{8}$")
-_PATH_RE = re.compile(r"^/[A-Za-z0-9_./+@-]+$")
+NAME_RE = re.compile(r"^blocker_[a-z0-9_]{1,40}_[0-9a-f]{8}\Z")
+_PATH_RE = re.compile(r"^/[A-Za-z0-9_./+@-]+\Z")
 
 # Limit -> what the app's domain may not do
 _SOCKETS = ("tcp_socket", "udp_socket", "rawip_socket", "icmp_socket", "sctp_socket", "dccp_socket", "packet_socket")

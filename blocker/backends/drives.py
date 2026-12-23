@@ -38,7 +38,7 @@ def find() -> list[Path]:
     return list(dict.fromkeys(out))
 
 
-def _mounted_below(folder: Path) -> list[Path]:
+def mounted_below(folder: Path) -> list[Path]:
     found = [folder]
     with contextlib.suppress(OSError):
         for line in MOUNTS.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -51,10 +51,17 @@ def _mounted_below(folder: Path) -> list[Path]:
 def private_on(folder: Path) -> list[Path]:
     """What files.private: own hides on the drives below a folder: game libraries and hidden folders."""
     out = []
-    for drive in _mounted_below(folder):
+    for drive in mounted_below(folder):
         with contextlib.suppress(OSError):
             for entry in os.scandir(drive):
                 hidden = entry.name.startswith(".") and not entry.name.startswith(".Trash")
                 if (hidden or entry.name in _NOT_YOURS) and entry.is_dir(follow_symlinks=False):
                     out.append(Path(entry.path))
     return sorted(out)
+
+
+def holding(path: Path) -> Path | None:
+    """The drive a path is on: the innermost mount that counts as one, or None for the system's own."""
+    if (top := next((d for d in find() if path.is_relative_to(d)), None)) is None:
+        return None
+    return max((m for m in mounted_below(top) if path.is_relative_to(m)), key=lambda m: len(m.parts))

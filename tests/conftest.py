@@ -103,14 +103,22 @@ def _no_host_audit_log(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_real_service(monkeypatch):
+def _no_real_service(tmp_path, monkeypatch):
     """An installed Blocker must not get calls (or show password prompts) from the tests."""
-    from blocker.backends import netmon_client
+    from blocker import preferences
+    from blocker.backends import app_link, missing_files, netmon_client
 
+    monkeypatch.setattr(missing_files, "WATCH_PATH", Path("/nonexistent/files"))
+    monkeypatch.setattr(missing_files, "folder", lambda: tmp_path / "run" / "missing")
+    run = Path(tempfile.mkdtemp(prefix="blocker-run"))  # (socket paths must stay short)
+    monkeypatch.setattr(app_link, "socket_path", lambda: run / "app.sock")
+    monkeypatch.setattr(preferences, "AUTOSTART", tmp_path / "home/.config/autostart/blocker.desktop")
     monkeypatch.setenv("BLOCKER_NO_SERVICE", "1")
     monkeypatch.setattr(netmon_client, "SOCKET_PATH", Path("/nonexistent/socket"))
     monkeypatch.setattr(netmon_client, "UNIT_FILES", ())
     monkeypatch.setattr(netmon_client, "_cache", (-1000.0, {}))
+    yield
+    shutil.rmtree(run, ignore_errors=True)
 
 
 @pytest.fixture

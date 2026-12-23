@@ -63,19 +63,19 @@ AUDIT_LOG_GROUPS = ("root", "wheel", "sudo", "adm")
 # every boot and whenever systemd-tmpfiles runs. A `z` line for the same path in a file that sorts
 # after audit.conf runs after it, so this one keeps the folder readable by log_group.
 AUDIT_TMPFILES = Path("/etc/tmpfiles.d/zz-blocker-audit-log.conf")
-_AUDIT_FILE_RE = re.compile(r"^audit\.log(?:\.\d{1,3})?$")
+_AUDIT_FILE_RE = re.compile(r"^audit\.log(?:\.\d{1,3})?\Z")
 _LOG_GROUP_RE = re.compile(r"^[ \t]*log_group[ \t]*=.*$", re.MULTILINE)
 AUDIT_MAX_FILE_MB = (8, 1024)  # audit_retention: size of each log file, MB
 AUDIT_NUM_LOGS = (2, 99)  # audit_retention: how many files auditd keeps
 FIREWALLD_ZONES_DIR = Path("/etc/firewalld/zones")
-FIREWALLD_ZONE_RE = re.compile(r"^[A-Za-z0-9_+-]{1,17}$")
+FIREWALLD_ZONE_RE = re.compile(r"^[A-Za-z0-9_+-]{1,17}\Z")
 FIREWALLD_ITEM_RE = re.compile(
-    r"^--(add|remove)-(?:service=[A-Za-z0-9_.+-]{1,64}|port=(\d{1,5})(?:-(\d{1,5}))?/(?:tcp|udp|sctp|dccp))$"
+    r"^--(add|remove)-(?:service=[A-Za-z0-9_.+-]{1,64}|port=(\d{1,5})(?:-(\d{1,5}))?/(?:tcp|udp|sctp|dccp))\Z"
 )
 JOURNAL_SOCKET = "/run/systemd/journal/socket"
 MESSAGE_ID_APPLIED = "6f2b1c0e9d3a4c52a8e1f0b7c4d95a11"
 MESSAGE_ID_ROLLED_BACK = "a4d8e2f61b7c4e3d9f0a5b6c7d8e9f20"
-TXID_RE = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{8}$")
+TXID_RE = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{8}\Z")
 
 ALLOWED_UFW_VERBS = {
     "allow",
@@ -131,11 +131,21 @@ def _clean_argv(argv: object) -> list[str]:
 
 def validate_action(act: dict) -> None:
     """Raise ValueError if an action is malformed or outside the helper's allowlists."""
-    kind = act.get("kind", "")
+    if not isinstance(act, dict) or not isinstance(act.get("kind"), str):
+        raise ValueError("Not an action")
+    kind = act["kind"]
+    if not isinstance(act.get("description", ""), str):
+        raise ValueError("description must be text")
+    _clean_argv(act.get("argv", []))
     if kind in AA_KINDS:
-        _assert_inside_apparmor(str(act.get("target_path", "")))
+        target = act.get("target_path")
+        if not isinstance(target, str) or not target.startswith("/"):
+            raise ValueError("target_path must be a full path")
+        _assert_inside_apparmor(target)
         if kind == "write_file" and not isinstance(act.get("new_content", ""), str):
             raise ValueError("new_content must be text")
+        if kind in LINK_KINDS and not isinstance(act.get("enabled", False), bool):
+            raise ValueError(f"{kind} needs enabled: true or false")
     elif kind == "ufw_cmd":
         argv = _clean_argv(act.get("argv", []))
         if len(argv) < 2 or argv[0] != "ufw":
@@ -795,8 +805,8 @@ def apply_plan(actions: list[dict], uid: str, tx_root: Path | None = None) -> di
         desc = act.get("description", act.get("kind", "action"))
         try:
             ok, msg = execute_action(act)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            ok, msg = False, str(exc)
+        except Exception as exc:  # noqa: BLE001 - whatever it is, what was done so far has to go back
+            ok, msg = False, str(exc) or type(exc).__name__
         results.append({"description": desc, "ok": ok, "message": msg})
         if not ok:
             restore_errors = tx.restore()

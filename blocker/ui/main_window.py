@@ -13,7 +13,6 @@ from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -73,6 +72,7 @@ from blocker.ui.history_page import HistoryPage
 from blocker.ui.posture_page import SystemPosturePage
 from blocker.ui.radar_page import NetworkRadarPage
 from blocker.ui.review_page import SEEN_KEY, ReviewPage
+from blocker.ui.settings_page import SettingsPage
 from blocker.ui.ufw_page import UfwPage
 from blocker.ui.unused_page import UnusedAppsPage
 
@@ -86,6 +86,7 @@ NAV_ITEMS: tuple[tuple[str, tuple[str, ...], int], ...] = (
     ("Firewall", ("preferences-security-firewall", "firewall-config", "network-vpn"), 3),
     ("History & Rollback", ("edit-undo",), 4),
     ("System Posture", ("security-high",), 5),
+    ("Settings", ("configure", "preferences-system", "emblem-system"), 8),
 )
 
 
@@ -235,6 +236,7 @@ class _StateRefreshWorker(QThread):
             observed_runs=observed_runs,
             bwrap_ok=bwrap_ok,
             bwrap_blocked=bwrap_blocked,
+            denials=log_suggestions,
         )
         try:
             self.cardsReady.emit(facts, review.cards(facts))
@@ -273,6 +275,8 @@ class _NetTickWorker(QThread):
 
 class MainWindow(QMainWindow):
     """Primary KDE/Qt6 workbench window for Blocker."""
+
+    closed = Signal()
 
     def __init__(self, db: HistoryDB | None = None) -> None:
         super().__init__()
@@ -401,28 +405,6 @@ class MainWindow(QMainWindow):
             tl.addWidget(lbl)
         rl.addWidget(telem_frame)
 
-        # Not there while the monitor is always on: that is set once, and turned off on Network Radar
-        self.rail_ebpf_btn = QPushButton(tr("▶ Start Network Monitor"))
-        self.rail_ebpf_btn.setToolTip(tr("Counts traffic per program, always or only while Blocker is open"))
-        self.rail_ebpf_btn.setVisible(not netmon_client.running())
-        self.rail_ebpf_btn.clicked.connect(self.toggle_ebpf_monitor)
-        rl.addWidget(self.rail_ebpf_btn)
-
-        from blocker.suggestions import mcp_enabled
-
-        self.rail_ai_cb = QCheckBox(tr("Enable MCP"))
-        self.rail_ai_cb.setAccessibleName(tr("Enable the blocker-mcp server for AI suggestions"))
-        self.rail_ai_cb.setToolTip(
-            tr(
-                "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
-                'Its suggestions show up as "✦ AI suggestion" in the Applications list. You review each\n'
-                "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
-            )
-        )
-        self.rail_ai_cb.setChecked(mcp_enabled())
-        self.rail_ai_cb.toggled.connect(self._on_ai_toggled)
-        rl.addWidget(self.rail_ai_cb)
-
         self.refresh_btn = QPushButton(tr("↻ Refresh State (F5)"))
         self.refresh_btn.setAccessibleName(tr("Refresh system state"))
         self.refresh_btn.clicked.connect(self.reload_system_state)
@@ -470,6 +452,8 @@ class MainWindow(QMainWindow):
         self.posture_page = SystemPosturePage(parent=self.stack)
         self.unused_page = UnusedAppsPage(parent=self.stack)
         self.review_page = ReviewPage(queue=self.queue, parent=self.stack)
+        self.settings_page = SettingsPage(parent=self.stack)
+        self.settings_page.changed.connect(self._on_setting_changed)
 
         self.app_page.refreshRequested.connect(self.reload_system_state)
         self.app_page.reviewRequested.connect(self._open_review_dialog)
@@ -492,6 +476,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.posture_page)
         self.stack.addWidget(self.unused_page)
         self.stack.addWidget(self.review_page)
+        self.stack.addWidget(self.settings_page)
         self.stack.setCurrentIndex(self._first_page)
         rc_l.addWidget(self.stack, stretch=1)
         self._apply_mac_support(detect_mac_support())  # before the first snapshot, so nothing flashes
@@ -523,11 +508,20 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         self._shutdown_workers()
         super().closeEvent(event)
+        self.closed.emit()
+
+    def _on_setting_changed(self, key: str, on: bool) -> None:
+        if key == "monitor" or (key == "missing-files" and on):
+            QTimer.singleShot(1500, self.ebpf.connect_service)  # its socket opens once the programs are loaded
+        elif key == "mcp":
+            self._on_ai_toggled(on)
+
+    def show_card(self, key: str) -> None:
+        """Bring up one card of the Review page, once the first look at the system is done."""
+        self.switch_to_page(7)
+        self.review_page.show_card(key)
 
     def _on_ai_toggled(self, enabled: bool) -> None:
-        from blocker.suggestions import set_mcp_enabled
-
-        set_mcp_enabled(enabled)
         if not enabled:
             msg = tr("MCP suggestions off: blocker-mcp refuses all requests")
         elif importlib.util.find_spec("mcp") is None:
@@ -580,13 +574,10 @@ class MainWindow(QMainWindow):
     def _on_ebpf_state_changed(self, running: bool, msg: str) -> None:
         tx_r, rx_r = self.ebpf.total_rates
         self.radar_page.set_ebpf_state(running, msg, tx_r, rx_r, always_on=self.ebpf.always_on)
-        self.rail_ebpf_btn.setVisible(not self.ebpf.always_on)
         if running:
             self.rail_ebpf_lbl.setText(tr("● Live Monitor: Active"))
-            self.rail_ebpf_btn.setText(tr("■ Stop Network Monitor"))
         else:
             self.rail_ebpf_lbl.setText(tr("○ Live Monitor: Idle"))
-            self.rail_ebpf_btn.setText(tr("▶ Start Network Monitor"))
         self.rail_ebpf_lbl.setToolTip(msg)
 
     def _on_ebpf_tick(self) -> None:
@@ -661,6 +652,7 @@ class MainWindow(QMainWindow):
         self._restyle_pending = False
         self._apply_chrome_style()
         theme.repolish(self)
+        self.settings_page.restyle()
         if self._cached_apps:  # table cells carry colours set when they were filled
             self.radar_page.set_data(self._cached_apps, self._cached_profiles)
             self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
@@ -669,7 +661,7 @@ class MainWindow(QMainWindow):
     def _fit_rail(self) -> None:
         """Size the rail to its widest control so labels never clip at larger fonts or display scaling."""
         m = self._rail_layout.contentsMargins()
-        controls = [self.rail_ai_cb, self.refresh_btn, self.rail_ebpf_btn, *self.nav_group.buttons()]
+        controls = [self.refresh_btn, *self.nav_group.buttons()]
         widest = max(w.sizeHint().width() for w in controls)
         self._rail.setFixedWidth(max(204, widest + m.left() + m.right()))
 

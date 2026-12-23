@@ -116,7 +116,7 @@ def test_an_idle_second_card_shares_its_twins_router(monkeypatch):
 
 # --- the rest ---------------------------------------------------------------------------------------
 def test_internet_only_without_pasta_gets_no_network(monkeypatch):
-    monkeypatch.setattr(sandbox_launch, "pasta_prefix", lambda: None)
+    monkeypatch.setattr(sandbox_launch, "pasta_command", lambda: None)
     prof = BwrapProfile(app_id="x", exec_cmd="true", network_isolation="pasta", dbus_session=False)
     with sandbox_launch.prepare_launch(prof) as launch:
         assert "--unshare-net" in launch.argv and "--share-net" not in launch.argv
@@ -171,7 +171,7 @@ def test_blockers_profile_allows_every_tool_the_app_runs():
     allowed = set(re.findall(r"^  /usr/bin/([\w.-]+)\*? (?:ix|p?ux),", profile.read_text(), re.M))
     elsewhere = {
         "aa-exec", "aa-install", "firewall-cmd", "ufw", "semodule",  # only looked for, or run by the root helper
-        "notify-send", "busctl",
+        "notify-send", "busctl", "blocker",
         "ssh-keygen",  # run by blocker-bwrap-exec from a menu, or inside a sandbox
     }  # fmt: skip
     used: set[str] = set()

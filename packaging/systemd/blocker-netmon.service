@@ -1,5 +1,5 @@
 [Unit]
-Description=Blocker network monitor (traffic per app)
+Description=Blocker monitor (network traffic per app, files a sandbox hides)
 Documentation=man:blockerctl(1)
 
 # Off until you turn it on, in the app or with: blockerctl monitor on
@@ -11,7 +11,7 @@ RuntimeDirectory=blocker-netmon
 StateDirectory=blocker-netmon
 StateDirectoryMode=0700
 
-# It loads two small eBPF programs and reads which program a process is. Nothing else.
+# It loads small eBPF programs and reads which program a process is. Nothing else.
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_PTRACE
 NoNewPrivileges=true
 PrivateNetwork=true

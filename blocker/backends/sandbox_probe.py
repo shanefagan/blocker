@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -111,6 +112,11 @@ for rel in (json.loads(sys.argv[2]) if len(sys.argv) > 2 else []):
 r["startup_files"] = ",".join(open_) if open_ else "protected"
 docs = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "doc", "by-app")
 r["picked_files"] = "others' visible" if os.path.isdir(docs) else "own only"
+try:
+    socket.create_connection(("127.0.0.1", int(sys.argv[4])), timeout=3).close()
+    r["local_services"] = "reachable"
+except (OSError, IndexError):
+    r["local_services"] = "blocked"
 r["network"] = "present" if [n for _, n in socket.if_nameindex() if n != "lo"] else "absent"
 pat = re.compile(r"(TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_?KEY|CREDENTIAL)|^(SSH_AUTH_SOCK|AWS_|GITHUB_)", re.I)
 leaked = sorted(k for k in os.environ if pat.search(k))
@@ -130,6 +136,7 @@ SAFE_VALUES = {
     "startup_files": "protected",
     "picked_files": "own only",
     "network": "absent",
+    "local_services": "blocked",
     "secret_env": "none",  # an observation label, not a credential  # nosec B105
     "x11_abstract": "blocked",
     "tiocsti": "blocked",
@@ -174,6 +181,7 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
         ),
         "picked_files": (True, "fail", "the app can open files you picked in other apps"),
         "network": (not profile.share_net, "fail", ""),
+        "local_services": (private_net, "fail", "the app can talk to this machine's own services"),
         "secret_env": (profile.scrub_secrets or profile.clear_env, "fail", ""),
         "x11_abstract": (
             not profile.x11,
@@ -229,29 +237,31 @@ def observe(profile: BwrapProfile, timeout: int = 30) -> dict[str, str]:
     if profile.home_mode in ("real_ro", "real_rw"):  # a separate home never holds the real ones
         home = Path.home()
         private = [str(p.relative_to(home)) for p in hidden_paths(profile, home)]
-    with prepare_launch(
-        probe_prof,
-        [
-            "-I",
-            "-c",
-            PROBE_CODE,
-            json.dumps(private),
-            json.dumps(startup_paths(profile)),
-            json.dumps(list(wayland_context.POWERS)),
-        ],
-    ) as launch:
-        res = subprocess.run(
-            launch.argv,
-            pass_fds=launch.pass_fds,
-            preexec_fn=launch.preexec_fn,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    line = next((ln for ln in res.stdout.splitlines() if ln.startswith(MARKER)), "")
+    service = socket.create_server(("127.0.0.1", 0))  # stands in for one of this machine's
+    with (
+        service,
+        prepare_launch(
+            probe_prof,
+            [
+                "-I",
+                "-c",
+                PROBE_CODE,
+                json.dumps(private),
+                json.dumps(startup_paths(profile)),
+                json.dumps(list(wayland_context.POWERS)),
+                str(service.getsockname()[1]),
+            ],
+        ) as launch,
+        launch.start(stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc,
+    ):
+        try:
+            said, complained = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise
+    line = next((ln for ln in said.splitlines() if ln.startswith(MARKER)), "")
     if not line:
-        raise RuntimeError(f"probe did not run (exit {res.returncode}): {res.stderr.strip()[-400:]}")
+        raise RuntimeError(f"probe did not run (exit {proc.returncode}): {complained.strip()[-400:]}")
     return json.loads(line[len(MARKER) :])
 
 

@@ -22,6 +22,8 @@ import threading
 import time
 from pathlib import Path
 
+from blocker.helper.btf import VMLINUX, Btf
+
 # Linux uapi/linux/bpf.h constants
 BPF_MAP_CREATE = 0
 BPF_MAP_LOOKUP_ELEM = 1
@@ -58,60 +60,12 @@ _SYSCALL_BPF_BY_ARCH = {
 }
 
 
-def resolve_skc_family_offset(btf_path: Path = Path("/sys/kernel/btf/vmlinux")) -> int:
-    """Read exact byte offset of `sock_common.skc_family` from kernel BTF (default 16)."""
-    if not btf_path.is_file():
+def resolve_skc_family_offset(btf_path: Path = VMLINUX) -> int:
+    """Where `sock_common.skc_family` is in this kernel (16 where it doesn't say)."""
+    try:
+        return Btf(btf_path).offset("sock_common", "skc_family")
+    except (OSError, ValueError):
         return 16
-    with contextlib.suppress(OSError, struct.error):
-        raw = btf_path.read_bytes()
-        magic, _ver, _flags, hdr_len, type_off, type_len, str_off, str_len = struct.unpack_from("<HBBIIIII", raw, 0)
-        if magic != 0xEB9F:
-            return 16
-        t_start = hdr_len + type_off
-        t_end = t_start + type_len
-        s_start = hdr_len + str_off
-        strs = raw[s_start : s_start + str_len]
-
-        def _s(off: int) -> str:
-            if off <= 0 or off >= len(strs):
-                return ""
-            end = strs.find(b"\x00", off)
-            return strs[off : end if end != -1 else len(strs)].decode("utf-8", errors="ignore")
-
-        pos = t_start
-        while pos + 12 <= t_end:
-            name_off, info, _size_or_type = struct.unpack_from("<III", raw, pos)
-            kind = (info >> 24) & 0x1F
-            vlen = info & 0xFFFF
-            kflag = (info >> 31) & 1
-            pos += 12
-
-            if kind in (4, 5):  # BTF_KIND_STRUCT / BTF_KIND_UNION
-                is_sock_common = kind == 4 and _s(name_off) == "sock_common"
-                for _ in range(vlen):
-                    m_name_off, _m_type, m_off = struct.unpack_from("<III", raw, pos)
-                    pos += 12
-                    if is_sock_common and _s(m_name_off) == "skc_family":
-                        bit_off = (m_off & 0xFFFFFF) if kflag else m_off
-                        if 0 < bit_off < 4096 and bit_off % 8 == 0:
-                            return bit_off // 8
-            elif kind == 3:  # ARRAY
-                pos += 12
-            elif kind == 6:  # ENUM
-                pos += vlen * 8
-            elif kind == 19:  # ENUM64
-                pos += vlen * 12
-            elif kind == 1:  # INT
-                pos += 4
-            elif kind == 13:  # FUNC_PROTO
-                pos += vlen * 8
-            elif kind == 14:  # VAR
-                pos += 4
-            elif kind == 15:  # DATASEC
-                pos += vlen * 12
-            elif kind == 17:  # DECL_TAG
-                pos += 4
-    return 16
 
 
 class _BpfAsm:

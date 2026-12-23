@@ -4,6 +4,26 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2026-12-23
+
+### Added
+- **Blocker notices when a limit gets in an app's way, and offers the fix.** If a sandbox or an AppArmor profile keeps an app from a file of yours, the app gets a card on the Review page that names the folder it needs. Accept it, and the app gets that folder and nothing else. Keys, browser profiles and the like are never offered.
+- **Tell me when an app can't open my files**, a new setting. A notification comes up when it happens and opens that card. A hidden file leaves no trace anywhere, so for this the monitor service also notes which files sandboxed apps fail to open: only for a sandbox whose launcher asks, only told to that launcher, never written to disk. It is off until you turn it on. See [docs/service.md](docs/service.md).
+- **Keep Blocker in the system tray**, another setting. It starts at login, closing the window leaves it there, and it also watches for files that AppArmor denies.
+- **A Settings page** for these, the network monitor, the AppArmor log summary and suggestions from AI assistants, which had their switches in different places. `blockerctl settings` lists and changes them. AI suggestions can only be turned on in the app.
+
+### Changed
+- One Blocker at a time: starting it again brings up the one that is open.
+
+### Security
+- **An app set to Internet only could still reach services on this computer** through 127.0.0.1, such as the printing system, although Blocker said it couldn't: pasta passes such connections on unless told not to. It is told now. `blockerctl probe` checks it from inside the sandbox.
+- What runs as root has been gone through once more. A change that fails in a way nobody thought of is also put back completely, plans with nonsense in any field are refused before anything happens, and one user can't keep the monitor service busy by connecting over and over.
+
+### Fixed
+- **Apps set to Internet only didn't start** with versions of pasta since 2025, nor where AppArmor confines pasta, as on Debian and Ubuntu. The sandbox now starts first and pasta connects it from outside.
+- **Apps set to Internet only that look names up themselves, like Chromium, found nothing** where DNS goes through this computer, as with systemd-resolved. pasta passes their questions on now.
+- Blocker's own AppArmor profile lets it see which drives there are, for the drives in a sandbox card.
+
 ## [0.34.1] - 2026-12-23
 
 ### Fixed

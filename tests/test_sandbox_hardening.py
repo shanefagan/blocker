@@ -15,7 +15,7 @@ import pytest
 from blocker.backends import landlock, sandbox_launch, seccomp_filter
 from blocker.backends.apparmor import serialize_local_override
 from blocker.backends.bwrap import build_bwrap_argv, bwrap_profile_from_dict, default_bwrap_profile
-from blocker.models import AppArmorManagedOverrides, BwrapProfile, DesktopApp
+from blocker.models import AppArmorManagedOverrides, BwrapExtraBind, BwrapProfile, DesktopApp
 
 
 def _profile(**kw) -> BwrapProfile:
@@ -165,6 +165,92 @@ def test_landlock_scope_detection_is_safe() -> None:
     assert isinstance(landlock.abi_version(), int)
     pre = landlock.scope_preexec()
     assert (pre is None) == (landlock.abi_version() < landlock.SCOPE_ABI)
+
+
+def _pasta(tmp_path, body: str) -> str:
+    fake = tmp_path / "pasta"
+    fake.write_text(f"#!/bin/sh\n{body}\n")
+    fake.chmod(0o755)
+    return str(fake)
+
+
+def test_only_the_internet_means_not_this_machine(monkeypatch):
+    monkeypatch.setattr(sandbox_launch.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(sandbox_launch, "_pasta_help", lambda: "--no-map-gw")
+    argv = sandbox_launch.pasta_command()
+    assert argv[argv.index("--tcp-ns") + 1] == argv[argv.index("--udp-ns") + 1] == "none" and "--no-map-gw" in argv
+
+
+def test_dns_on_this_machines_own_localhost_goes_through_pasta(tmp_path):
+    """systemd-resolved is on 127.0.0.53, which such a sandbox can't reach."""
+    conf = tmp_path / "resolv.conf"
+    conf.write_text("# made by somebody\nnameserver 127.0.0.53\noptions edns0 trust-ad\nsearch lan\n")
+    assert sandbox_launch.dns_through_pasta(conf) == "nameserver 169.254.1.1\noptions edns0 trust-ad\nsearch lan\n"
+    conf.write_text("nameserver 192.168.1.1\n")
+    assert sandbox_launch.dns_through_pasta(conf) is None
+    assert sandbox_launch.dns_through_pasta(tmp_path / "none") is None
+
+
+@pytest.mark.parametrize(("ending", "works"), [("exit 0", True), ("echo no tun device >&2; exit 1", False)])
+def test_the_app_waits_for_its_internet(tmp_path, monkeypatch, ending, works):
+    """pasta is told where the sandbox is before the app runs. When it can't connect it, as on a computer
+    that is offline, the app runs without any network and it is said."""
+    if (
+        shutil.which("bwrap") is None
+        or subprocess.run(
+            ["bwrap", "--unshare-all", "--ro-bind", "/", "/", "true"], check=False, capture_output=True
+        ).returncode
+    ):
+        pytest.skip("this system stops sandboxes")
+    ran, order, dns = tmp_path / "ran", tmp_path / "order", tmp_path / "dns"
+    fake = _pasta(
+        tmp_path,
+        f'for last; do :; done; readlink "$last" > {order}; test -e {ran} && echo late >> {order}; {ending}',
+    )
+    monkeypatch.setattr(sandbox_launch, "pasta_command", lambda: [fake])
+    ours = "nameserver 169.254.1.1\n" if Path("/etc/resolv.conf").exists() else None
+    monkeypatch.setattr(sandbox_launch, "dns_through_pasta", lambda: ours)
+    monkeypatch.setattr(sandbox_launch, "SELINUX", tmp_path / "none")
+    prof = BwrapProfile(
+        app_id="x", exec_cmd="/bin/sh", network_isolation="pasta", dbus_session=False, wayland=False,
+        extra_binds=[BwrapExtraBind(host_path=str(tmp_path), mode="rw")],
+    )  # fmt: skip
+    with sandbox_launch.prepare_launch(
+        prof, ["-c", f"readlink /proc/self/ns/net > {ran}; cat /etc/resolv.conf > {dns} || :"]
+    ) as launch:
+        assert launch.internet[1:] == (["--dns-forward", "169.254.1.1"] if ours else [])
+        assert launch.start().wait(20) == 0
+        assert ours is None or dns.read_text() == ours
+        assert ran.read_text() == order.read_text() and "net:[" in ran.read_text()
+        assert any("no tun device" in w for w in launch.warnings) is not works
+
+
+def test_with_selinux_blocker_ends_pasta_itself(tmp_path, monkeypatch):
+    """There it can't see that its sandbox is gone. Those of killed launchers end with the next one."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    fake = tmp_path / "pasta"  # (a copy: the process is called what its file is called)
+    shutil.copy(shutil.which("sleep"), fake)
+    here = os.stat("/proc/self/ns/net").st_ino
+    folder = sandbox_launch._pasta_pid_file(os.getpid(), here).parent
+    running = {
+        name: subprocess.Popen([fake, "60"]) for name in ("999999999-5", f"{os.getpid()}-5", f"{os.getpid()}-{here}")
+    }
+    other = subprocess.Popen(["sleep", "60"])
+    try:
+        for name, proc in running.items():
+            (folder / name).write_text(f"{proc.pid}\n")
+        (folder / "999999999-6").write_text(f"{other.pid}\n")  # an ID that is somebody else's now
+        (folder / "999999999-7").write_text("nonsense")
+        mine = sandbox_launch._pasta_pid_file(os.getpid(), here)
+        assert [p.name for p in folder.iterdir()] == [mine.name]
+        *gone, kept = running.values()
+        assert all(p.wait(5) == -15 for p in gone) and kept.poll() is None and other.poll() is None
+        sandbox_launch.PreparedLaunch([], pasta_pid=mine).disconnect()
+        assert kept.wait(5) == -15 and not mine.exists()
+    finally:
+        for proc in (*running.values(), other):
+            proc.kill()
+            proc.wait()
 
 
 def test_prepare_launch_wires_seccomp_fd_and_reports_missing_pieces(monkeypatch) -> None:

@@ -11,6 +11,7 @@ import contextlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from blocker import preferences
 from blocker.backends import apparmor, audit_log, launcher_exec, netmon_client
 from blocker.helper import selinux_module
 from blocker.i18n import tr
@@ -24,12 +25,13 @@ class UndoAll:
     profiles: list[str] = field(default_factory=list)  # AppArmor profiles Blocker copied or wrote
     rules: list[str] = field(default_factory=list)  # packaged profiles with rules from Blocker
     selinux: list[str] = field(default_factory=list)  # programs with SELinux limits
+    background: bool = False  # Blocker itself starts at login
     monitor: bool = False
     audit_log: bool = False
     actions: list[PrivilegedAction] = field(default_factory=list)  # the part that needs an administrator
 
     def __bool__(self) -> bool:
-        return bool(self.launchers or self.autostart or self.actions)
+        return bool(self.launchers or self.autostart or self.background or self.actions)
 
     def lines(self) -> list[str]:
         """What it does, a line for each kind of change."""
@@ -43,6 +45,8 @@ class UndoAll:
         ):
             if items:
                 out.append(text.format(names=", ".join(sorted(items, key=str.lower))))
+        if self.background:
+            out.append(tr("Stop starting Blocker in the system tray at login"))
         if self.monitor:
             out.append(tr("Turn the network monitor off"))
         if self.audit_log:
@@ -122,6 +126,7 @@ def find() -> UndoAll:
     undo = UndoAll(_wrapped(bwrap.USER_APPS_DIR), _wrapped(autostart_intel.USER_AUTOSTART_DIR))
     _apparmor(undo, apparmor.load_all_profiles())
     _selinux(undo)
+    undo.background = preferences.AUTOSTART.is_file()
     if netmon_client.running():
         undo.monitor = True
         undo.actions.append(PrivilegedAction(kind="network_monitor", description="Turn the network monitor off"))
@@ -147,6 +152,8 @@ def apply(undo: UndoAll, db=None) -> tuple[bool, str]:
         bwrap.remove_desktop_override(path.name, app_id=app_id, keep_policy=True, db=db)
     for app_id in dict.fromkeys(undo.autostart.values()):
         autostart_wrap.unwrap_autostart(app_id, db=db)
+    if undo.background:
+        preferences.find("background").set(False)
     if undo.actions:
         queue = ChangeQueue(db)
         for action in undo.actions:
