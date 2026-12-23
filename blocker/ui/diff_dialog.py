@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -87,7 +88,7 @@ class ReviewChangesDialog(QDialog):
         self.queue = queue
         self.applied = False
         self._worker: PkexecApplyWorker | None = None
-        self.setWindowTitle(tr("Review Pending Security Policy Changes"))
+        self.setWindowTitle(tr("Review Changes"))
         self.resize(920, 620)
 
         root = QVBoxLayout(self)
@@ -96,9 +97,8 @@ class ReviewChangesDialog(QDialog):
 
         intro = QLabel(
             tr(
-                "Review each file change and command below. Applying asks for your password once and "
-                "runs them as one transaction: if a step fails, all of it is undone, and History can roll "
-                "it back later."
+                "Everything that will change is here. Applying asks for your password once. If a step fails, all of "
+                "it is undone, and History can undo it later."
             )
         )
         intro.setWordWrap(True)
@@ -121,13 +121,13 @@ class ReviewChangesDialog(QDialog):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(6)
 
-        left_lbl = QLabel(tr("<b>Queued Actions</b>"))
+        left_lbl = QLabel(tr("<b>Changes</b>"))
         left_layout.addWidget(left_lbl)
 
         self.action_list = QListWidget(left_box)
         left_layout.addWidget(self.action_list, stretch=1)
 
-        self.remove_btn = QPushButton(tr("Remove Selected Action"))
+        self.remove_btn = QPushButton(tr("Leave Out the Selected One"))
         self.remove_btn.clicked.connect(self._remove_selected)
         left_layout.addWidget(self.remove_btn)
 
@@ -136,7 +136,7 @@ class ReviewChangesDialog(QDialog):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(6)
 
-        right_lbl = QLabel(tr("<b>Unified Diff & Command Preview</b>"))
+        right_lbl = QLabel(tr("<b>Exactly What Happens</b>"))
         right_layout.addWidget(right_lbl)
 
         self.diff_edit = QPlainTextEdit(right_box)
@@ -170,7 +170,7 @@ class ReviewChangesDialog(QDialog):
         root.addWidget(self.progress_box)
 
         btn_row = QHBoxLayout()
-        self.export_btn = QPushButton(tr("Export Shell Script…"))
+        self.export_btn = QPushButton(tr("Save as Shell Script…"))
         self.export_btn.clicked.connect(self._export_script)
         btn_row.addWidget(self.export_btn)
 
@@ -180,11 +180,11 @@ class ReviewChangesDialog(QDialog):
 
         btn_row.addStretch(1)
 
-        self.close_btn = QPushButton(tr("Keep Staged for Later"))
+        self.close_btn = QPushButton(tr("Later"))
         self.close_btn.clicked.connect(self.reject)
         btn_row.addWidget(self.close_btn)
 
-        self.apply_btn = QPushButton(tr("Authenticate && Apply"))
+        self.apply_btn = QPushButton(tr("Apply…"))
         self.apply_btn.setDefault(True)
         self.apply_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 7px 16px; }")
         self.apply_btn.clicked.connect(self._apply_now)
@@ -219,7 +219,7 @@ class ReviewChangesDialog(QDialog):
             self.apply_btn.setText(tr("Applying…"))
             self.progress_lbl.setText(status_text)
         else:
-            self.apply_btn.setText(tr("Authenticate && Apply"))
+            self.apply_btn.setText(tr("Apply…"))
             self.progress_lbl.setText("")
 
     def _refresh(self) -> None:
@@ -230,12 +230,11 @@ class ReviewChangesDialog(QDialog):
         self.diff_edit.setPlainText(self.queue.format_diff_preview())
         batch_warnings = collect_batch_warnings(self.queue.actions)
         if batch_warnings:
-            bullets = "<br>".join(f"• {w}" for w in batch_warnings)
+            bullets = "<br>".join(f"• {escape(w)}" for w in batch_warnings)
             self.warn_lbl.setText(
                 tr(
-                    "<b>⚠ Impact &amp; Risk Notice:</b><br>{bullets}<br><i>Tip: every applied change is stored "
-                    "in History &amp; Rollback (or undo from a terminal with <code>blocker "
-                    "revert last</code>).</i>"
+                    "<b>⚠ Before you apply:</b><br>{bullets}<br>History can undo it, or <code>blockerctl revert "
+                    "last</code> in a terminal."
                 ).format(bullets=bullets)
             )
             self.warn_lbl.setVisible(True)
@@ -259,8 +258,8 @@ class ReviewChangesDialog(QDialog):
             return
         ans = QMessageBox.question(
             self,
-            tr("Discard Pending Changes"),
-            tr("Discard all staged AppArmor and UFW changes?"),
+            tr("Discard Changes?"),
+            tr("Forget all the changes that are waiting?"),
         )
         if ans == QMessageBox.StandardButton.Yes:
             self.queue.clear()
@@ -269,14 +268,14 @@ class ReviewChangesDialog(QDialog):
     def _export_script(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
             self,
-            tr("Export Shell Script"),
+            tr("Save as Shell Script"),
             str(Path.home() / "blocker-changes.sh"),
             "Shell Scripts (*.sh)",
         )
         if not path:
             return
         Path(path).write_text(self.queue.export_shell_script(), encoding="utf-8")
-        QMessageBox.information(self, tr("Exported"), tr("Saved standalone shell script to:\n{path}").format(path=path))
+        QMessageBox.information(self, tr("Saved"), tr("Saved to:\n{path}").format(path=path))
 
     def _apply_now(self) -> None:
         if self._is_busy() or len(self.queue) == 0:
@@ -317,5 +316,5 @@ class ReviewChangesDialog(QDialog):
             self.accept()
         else:
             self._set_busy(False)
-            warn_with_details(self, tr("Apply Failed or Cancelled"), msg, failure_details(results))
+            warn_with_details(self, tr("Nothing Was Applied"), msg, failure_details(results))
             self._refresh()

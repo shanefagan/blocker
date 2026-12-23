@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from blocker.backends import landlock, seccomp_filter, wayland_context
+from blocker.backends import landlock, seccomp_filter, startup_guard, wayland_context
 from blocker.backends.bwrap import hidden_paths, startup_paths
 from blocker.backends.sandbox_launch import prepare_launch
 from blocker.models import BwrapProfile
@@ -110,6 +110,23 @@ for rel in (json.loads(sys.argv[2]) if len(sys.argv) > 2 else []):
     if os.path.exists(p) and os.access(p, os.W_OK) and not throwaway(p):
         open_.append(rel)
 r["startup_files"] = ",".join(open_) if open_ else "protected"
+# Those that aren't there yet, or are links, which no mount can hold: argv[5]. Made and removed again
+made = []
+for rel in (json.loads(sys.argv[5]) if len(sys.argv) > 5 else []):
+    p = os.path.join(home, rel.rstrip("/"))
+    try:
+        if os.path.islink(p):
+            os.lchown(p, os.getuid(), os.getgid())  # who may do this may replace it
+        elif rel.endswith("/"):
+            os.mkdir(p)
+            os.rmdir(p)
+        else:
+            os.close(os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            os.unlink(p)
+        made.append(rel)
+    except OSError:
+        pass
+r["new_startup_files"] = ",".join(made) if made else "protected"
 docs = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "doc", "by-app")
 r["picked_files"] = "others' visible" if os.path.isdir(docs) else "own only"
 try:
@@ -134,6 +151,7 @@ SAFE_VALUES = {
     "ssh_keys": "blocked",
     "private_files": "hidden",
     "startup_files": "protected",
+    "new_startup_files": "protected",
     "picked_files": "own only",
     "network": "absent",
     "local_services": "blocked",
@@ -178,6 +196,12 @@ def promises(profile: BwrapProfile) -> dict[str, tuple[bool, str, str]]:
             profile.home_mode != "real_rw" or profile.protect_startup,
             "fail",
             "the app can run code outside its sandbox at the next login",
+        ),
+        "new_startup_files": (
+            profile.home_mode != "real_rw" or profile.protect_startup,
+            "fail" if startup_guard.usable() else "warn",
+            "the app can make files like these. AppArmor could stop it, but isn't running, doesn't have Blocker's "
+            "profile blocker-sandbox, or doesn't let programs choose profiles (Ubuntu 25.04 and later)",
         ),
         "picked_files": (True, "fail", "the app can open files you picked in other apps"),
         "network": (not profile.share_net, "fail", ""),
@@ -250,6 +274,7 @@ def observe(profile: BwrapProfile, timeout: int = 30) -> dict[str, str]:
                 json.dumps(startup_paths(profile)),
                 json.dumps(list(wayland_context.POWERS)),
                 str(service.getsockname()[1]),
+                json.dumps(startup_guard.missing(Path.home()) if startup_guard.applies(profile) else []),
             ],
         ) as launch,
         launch.start(stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc,

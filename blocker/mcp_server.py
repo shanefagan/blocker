@@ -6,7 +6,7 @@ where AppArmor is usable on this machine (otherwise AppArmor is never mentioned 
 suggestion inbox. Nothing is applied: the user reviews suggestions in the Blocker GUI, which
 loads them into the normal editors (save for Bubblewrap; diff review + Polkit for AppArmor).
 
-Every tool refuses to work until "Enable MCP" is ticked in the GUI, so no
+Every tool refuses to work until suggestions are turned on in Blocker's settings, so no
 app data leaves the machine before the user opts in. No tool can change that setting, and no
 suggestion is ever accepted automatically: the user accepts each one individually after
 reviewing its diff.
@@ -52,8 +52,8 @@ def _apparmor() -> bool:
 
 _cache: dict[str, Any] = {"at": 0.0, "apps": []}
 DISABLED = (
-    "Blocker's MCP suggestions are switched off. The user can tick 'Enable MCP' in "
-    "Blocker; nothing is shared until then."
+    "Blocker's MCP suggestions are switched off. The user can turn them on in "
+    "Blocker's settings; nothing is shared until then."
 )
 
 

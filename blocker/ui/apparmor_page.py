@@ -72,24 +72,24 @@ class AppArmorPage(QWidget):
         sb_layout.setSpacing(8)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText(tr("Filter /etc/apparmor.d/ profiles…"))
+        self.search_edit.setPlaceholderText(tr("Search profiles…"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._apply_filter)
         sb_layout.addWidget(self.search_edit)
 
         self.filter_combo = QComboBox()
-        self.filter_combo.addItem(tr("Valid / Compilable Profiles"), "healthy")
-        self.filter_combo.addItem(tr("Core Package (apparmor)"), "core")
-        self.filter_combo.addItem(tr("Community Suite (apparmor.d)"), "apparmor_d")
-        self.filter_combo.addItem(tr("All Files in /etc/apparmor.d/"), "all")
-        self.filter_combo.addItem(tr("Enforce Mode"), "enforce")
-        self.filter_combo.addItem(tr("Complain Mode"), "complain")
-        self.filter_combo.addItem(tr("Quiet Complain (Ready to Enforce)"), "quiet_complain")
-        self.filter_combo.addItem(tr("Has Recent Denials / Complaints"), "has_logs")
-        self.filter_combo.addItem(tr("Unconfined Stubs"), "unconfined")
-        self.filter_combo.addItem(tr("Disabled Profiles"), "disabled")
-        self.filter_combo.addItem(tr("With Local Overrides"), "overridden")
-        self.filter_combo.addItem(tr("Missing Shared Includes"), "broken")
+        self.filter_combo.addItem(tr("All Working Profiles"), "healthy")
+        self.filter_combo.addItem(tr("From AppArmor Itself"), "core")
+        self.filter_combo.addItem(tr("From apparmor.d"), "apparmor_d")
+        self.filter_combo.addItem(tr("Every File"), "all")
+        self.filter_combo.addItem(tr("In Enforce Mode"), "enforce")
+        self.filter_combo.addItem(tr("In Complain Mode"), "complain")
+        self.filter_combo.addItem(tr("Ready to Enforce"), "quiet_complain")
+        self.filter_combo.addItem(tr("Logged Something Recently"), "has_logs")
+        self.filter_combo.addItem(tr("Limits Nothing"), "unconfined")
+        self.filter_combo.addItem(tr("Turned Off"), "disabled")
+        self.filter_combo.addItem(tr("With Your Own Rules"), "overridden")
+        self.filter_combo.addItem(tr("Files Missing"), "broken")
         self.filter_combo.currentIndexChanged.connect(self._apply_filter)
         sb_layout.addWidget(self.filter_combo)
 
@@ -259,16 +259,16 @@ class AppArmorPage(QWidget):
 
     def _row_tag(self, p: AppArmorProfile, copies: dict[str, str]) -> str:
         if not p.readable:
-            return tr("🔒 Root Only")
+            return tr("🔒 Root only")
         if not p.is_healthy:
-            return tr("⚠ Missing Inc")
+            return tr("⚠ Files missing")
         if p.mode == AppArmorMode.DISABLED and p.filename in copies:
             return tr("↪ {copy}").format(copy=copies[p.filename])  # replaced by Blocker's copy
         tag = {
             AppArmorMode.ENFORCE: tr("● Enforce"),
             AppArmorMode.COMPLAIN: tr("◐ Complain"),
-            AppArmorMode.UNCONFINED: tr("○ Stub"),
-            AppArmorMode.DISABLED: tr("✕ Disabled"),
+            AppArmorMode.UNCONFINED: tr("○ No limits"),
+            AppArmorMode.DISABLED: tr("✕ Off"),
         }[p.mode]
         if p.copy_of:
             tag += tr(" · stale copy") if p.copy_stale else tr(" · copy")
@@ -288,7 +288,7 @@ class AppArmorPage(QWidget):
         restore_idx = 0
         copies = {Path(c.copy_of).name: c.filename for c in self._profiles if c.copy_of}
         for idx, p in enumerate(out):
-            item = QListWidgetItem(f"{p.filename}   [{self._row_tag(p, copies)}]")
+            item = QListWidgetItem(f"{p.filename}   {self._row_tag(p, copies)}")
             self.list_widget.addItem(item)
             if restore_filename and p.filename == restore_filename:
                 restore_idx = idx

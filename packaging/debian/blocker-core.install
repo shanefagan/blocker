@@ -12,3 +12,4 @@ packaging/blocker-netmon usr/lib/blocker
 packaging/systemd/blocker-netmon.service usr/lib/systemd/system
 packaging/dbus/com.performativenonsense.Blocker1.service usr/share/dbus-1/system-services
 packaging/dbus/com.performativenonsense.Blocker1.conf usr/share/dbus-1/system.d
+packaging/apparmor/blocker-sandbox etc/apparmor.d

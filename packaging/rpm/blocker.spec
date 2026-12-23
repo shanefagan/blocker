@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.35.0
+Version:        0.36.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -75,7 +75,7 @@ install -Dpm0644 packaging/dbus/com.performativenonsense.Blocker1.conf \
 install -Dpm0644 packaging/blocker.desktop %{buildroot}%{_datadir}/applications/blocker.desktop
 install -Dpm0644 packaging/com.performativenonsense.blocker.policy \
     %{buildroot}%{_datadir}/polkit-1/actions/com.performativenonsense.blocker.policy
-install -Dpm0644 packaging/apparmor/blocker %{buildroot}%{_sysconfdir}/apparmor.d/blocker
+install -Dpm0644 -t %{buildroot}%{_sysconfdir}/apparmor.d packaging/apparmor/blocker packaging/apparmor/blocker-sandbox
 install -Dpm0644 blocker/icons/blocker.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/blocker.svg
 install -Dpm0644 packaging/man/blocker.1 %{buildroot}%{_mandir}/man1/blocker.1
 install -Dpm0644 packaging/man/blocker-bwrap-exec.1 %{buildroot}%{_mandir}/man1/blocker-bwrap-exec.1
@@ -103,9 +103,15 @@ fi
 
 %post core
 %systemd_post blocker-netmon.service
+if [ -d /sys/kernel/security/apparmor ] && [ -x /usr/sbin/apparmor_parser ]; then
+    /usr/sbin/apparmor_parser -r -T -W %{_sysconfdir}/apparmor.d/blocker-sandbox 2>/dev/null || :
+fi
 
 %preun core
 %systemd_preun blocker-netmon.service
+if [ "$1" -eq 0 ] && [ -d /sys/kernel/security/apparmor ] && [ -x /usr/sbin/apparmor_parser ]; then
+    /usr/sbin/apparmor_parser -R %{_sysconfdir}/apparmor.d/blocker-sandbox 2>/dev/null || :
+fi
 # Without this, apps with SELinux limits would keep them with no way left to change them
 if [ "$1" -eq 0 ] && [ -d /var/lib/blocker/selinux ]; then
     %{python3} -I -m blocker.helper.selinux_module remove-all || :
@@ -116,7 +122,7 @@ fi
 
 %files core -f %{pyproject_files}
 %license LICENSE
-%doc README.md docs/policy.md docs/service.md docs/selinux.md
+%doc README.md docs/guide.md docs/limits.md docs/policy.md docs/service.md docs/selinux.md
 %exclude %{python3_sitelib}/blocker/app.py
 %exclude %{python3_sitelib}/blocker/__pycache__/app.*
 %exclude %{python3_sitelib}/blocker/ui/
@@ -139,6 +145,7 @@ fi
 %{_userunitdir}/blocker-log-digest.service
 %{_userunitdir}/blocker-log-digest.timer
 %{_userunitdir}/blocker-log-digest.path
+%config(noreplace) %{_sysconfdir}/apparmor.d/blocker-sandbox
 
 %files
 %license LICENSE
@@ -153,6 +160,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Wed Dec 23 2026 Shane Fagan <shane@performativenonsense.com> - 0.36.0-1
+- Plain words, simpler pages, start-up files held, a short README and a guide
+
 * Wed Dec 23 2026 Shane Fagan <shane@performativenonsense.com> - 0.35.0-1
 - Settings page, missing files noticed, Internet only fixed
 

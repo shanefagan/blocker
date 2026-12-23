@@ -409,12 +409,10 @@ class AppNetworkReport:
         if self.exposure == NetExposure.LIVE:
             rate = self.ebpf_tx_rate + self.ebpf_rx_rate
             if rate >= 64.0:
-                return f"Live · {format_bytes(rate)}/s"
+                return f"Online · {format_bytes(rate)}/s"
             if self.has_ebpf_traffic:
-                return f"eBPF · {format_bytes(self.ebpf_tx_bytes + self.ebpf_rx_bytes)}"
-            if self.listening_ports:
-                return f"Live · :{self.listening_ports[0]}"
-            return f"Live ({self.active_sockets})"
+                return "Online"
+            return "Online" if self.active_sockets else "Listening"
         if self.exposure == NetExposure.KNOWN:
             return "Uses Net"
         return "Local"
@@ -449,9 +447,9 @@ class AppPrivilegeReport:
                 return "◆ Polkit"
             return "◆ Elevated"
         if self.groups_isolated_by_bwrap:
-            return f"● {self.run_user} (isolated)"
+            return f"● {self.run_user}, no groups"
         if self.sensitive_groups:
-            return f"○ {self.run_user} (+{len(self.sensitive_groups)} priv grp)"
+            return f"○ {self.run_user}"
         return f"○ {self.run_user}"
 
 

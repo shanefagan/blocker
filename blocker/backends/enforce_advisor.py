@@ -195,7 +195,7 @@ def assess_promotion(
             ready=False,
             complaint_count=0,
             window_days=window_days,
-            summary="Resolve missing include files before enforcing.",
+            summary="Files it needs are missing.",
         )
 
     cur_ts = time.time() if now is None else now
@@ -217,8 +217,8 @@ def assess_promotion(
             complaint_count=matched.complaint_count,
             window_days=window_days,
             summary=(
-                f"{count(matched.complaint_count, 'ALLOWED complaint')} logged in the last {window_days} days: "
-                "keep it in Complain mode until they are resolved."
+                f"{count(matched.complaint_count, 'thing')} it did in the last {window_days} days would be blocked. "
+                "Keep it in Complain mode until they are allowed or the app doesn't need them."
             ),
             samples=list(matched.samples),
         )
@@ -272,7 +272,7 @@ def assess_promotion(
             complaint_count=0,
             window_days=window_days,
             summary=(
-                "0 complaints, but Blocker hasn't seen this app running under the profile yet (it counts only "
+                "Nothing logged, but Blocker hasn't seen this app run under the profile yet (it counts only "
                 "while AppArmor applies it): use the app in Complain mode before enforcing."
             ),
         )
@@ -300,8 +300,8 @@ def assess_promotion(
             age_days=age_days,
             observed_recently=observed_recently,
             summary=(
-                f"In use under this profile in Complain mode for {age_days:.1f} of {window_days} days with no "
-                f"complaints so far; Enforce is suggested in {rem:.1f} more days."
+                f"In use for {age_days:.1f} of {window_days} days, with nothing logged that Enforce would block. "
+                f"{rem:.1f} more days to go."
             ),
         )
 
@@ -313,7 +313,7 @@ def assess_promotion(
             age_days=age_days,
             observed_recently=observed_recently,
             summary=(
-                f"0 complaints, but Blocker has seen the app in use under this profile on "
+                f"Nothing logged, but Blocker has seen the app in use under this profile on only "
                 f"{count(len(use_days), 'day')}; it wants {MIN_USE_DAYS} separate days of use before enforcing."
             ),
         )
@@ -326,8 +326,8 @@ def assess_promotion(
             age_days=age_days,
             observed_recently=False,
             summary=(
-                f"0 complaints, but this app has not been observed running in the last {window_days} days — "
-                "launch and use it in Complain mode before enforcing."
+                f"Nothing logged, but the app hasn't run in the last {window_days} days. Use it in Complain mode "
+                "before enforcing."
             ),
         )
 
@@ -337,8 +337,5 @@ def assess_promotion(
         window_days=window_days,
         age_days=age_days,
         observed_recently=True,
-        summary=(
-            f"Observed running with 0 ALLOWED complaints over {age_days:.0f}+ days in Complain mode — "
-            "ready to promote to Enforce (Block + Audit Log)."
-        ),
+        summary=(f"In use for more than {age_days:.0f} days, with nothing logged that Enforce would block."),
     )

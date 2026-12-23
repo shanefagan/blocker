@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from blocker import permission_edit
 from blocker.models import AppArmorManagedOverrides, AppArmorProfile, BwrapProfile
 from blocker.permissions import (
     KERNEL,
@@ -47,7 +48,7 @@ def test_launcher_limits_apply_through_the_sandbox() -> None:
     assert _row(rows, "SSH, GPG and cloud keys").access == "Hidden"
     on_demand = _row(permission_rows(BwrapProfile(app_id="x", share_net=False), LAUNCH_ON_DEMAND), "Network access")
     assert on_demand.restricted and on_demand.enforced_by == (LAUNCHER,)
-    assert "Run in bwrap" in launch_summary("X", LAUNCH_ON_DEMAND, None)
+    assert "through Run Sandboxed" in launch_summary("X", LAUNCH_ON_DEMAND, None)
 
 
 def test_kernel_limits_count_only_in_enforce_mode() -> None:
@@ -58,7 +59,7 @@ def test_kernel_limits_count_only_in_enforce_mode() -> None:
     both = _row(
         permission_rows(BwrapProfile(app_id="x", share_net=False), LAUNCH_WRAPPED, _aa(**deny)), "Network access"
     )
-    assert enforced_label(both) == "Launcher + Kernel"
+    assert enforced_label(both) == "Sandbox + Kernel"
     # Blocker's rules are explicit denies: the kernel enforces them in Complain mode too
     complain = _row(permission_rows(BwrapProfile(app_id="x"), LAUNCH_NONE, _aa(["complain"], **deny)), "Network access")
     assert complain.enforced_by == (KERNEL,)
@@ -79,9 +80,9 @@ def test_softer_limits_are_named() -> None:
 def test_summary_says_what_the_list_covers() -> None:
     assert launch_mode(wrapped=False, saved=True) == LAUNCH_ON_DEMAND
     text = launch_summary("KTorrent", LAUNCH_WRAPPED, _aa(["complain"]), outside=2)
-    assert "every time KTorrent starts" in text and "deny rules still block" in text
+    assert "KTorrent always starts in its sandbox" in text and "deny rules still block" in text
     assert "2 running instances are" in text
-    assert "no sandbox" in launch_summary("Kate", LAUNCH_NONE, None)
+    assert "without a sandbox" in launch_summary("Kate", LAUNCH_NONE, None)
 
 
 def test_protection_labels_are_plain_outcomes():
@@ -139,3 +140,15 @@ def test_style_sheets_follow_a_colour_scheme_switch():
     finally:
         app.setPalette(before)
         frame.close()
+
+
+def test_a_home_of_its_own_leaves_nothing_to_choose() -> None:
+    own, real = BwrapProfile(app_id="x"), BwrapProfile(app_id="x", home_mode="real_rw")
+    assert (
+        _row(permission_rows(own, LAUNCH_WRAPPED, None), "Start-up files and settings with commands").access == "Hidden"
+    )
+    for key in ("private", "startup"):
+        assert permission_edit.held_by_home(key, own, False)
+        assert not permission_edit.held_by_home(key, real, False)
+        assert not permission_edit.held_by_home(key, own, True)  # the kernel's rule is still a choice
+    assert not permission_edit.held_by_home("network", own, False)

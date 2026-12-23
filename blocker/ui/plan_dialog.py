@@ -51,9 +51,9 @@ class PlanDialog(QDialog):
 
         intro = QLabel(
             tr(
-                "These changes make the system match its policy files and the choices recorded in Blocker. "
-                "Untick any you want to leave as they are. Changes to system files ask for your password "
-                "once and apply as one transaction you can roll back."
+                "These changes bring the system in line with its policy files and what you chose in Blocker. Untick "
+                "what should stay as it is. Changes to system files ask for your password once, and History can undo "
+                "them."
             )
         )
         intro.setWordWrap(True)
@@ -136,7 +136,7 @@ class PlanDialog(QDialog):
         chosen = self.selected_items()
         busy = self._busy()
         needs_pw = any(i.needs_root for i in chosen)
-        label = tr("Authenticate && Apply {n}") if needs_pw else tr("Apply {n}")
+        label = tr("Apply {n}…") if needs_pw else tr("Apply {n}")  # … as it asks for a password
         self.apply_btn.setText(label.format(n=len(chosen)) if chosen else tr("Apply"))
         self.apply_btn.setEnabled(bool(chosen) and not busy)
         self.close_btn.setEnabled(not busy)

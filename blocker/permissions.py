@@ -19,7 +19,7 @@ from blocker.i18n import N_, tr, trn
 from blocker.models import AppArmorMode, AppArmorProfile, BwrapProfile, DesktopApp
 
 LAUNCH_WRAPPED = "wrapped"  # the desktop launcher always starts the app in its sandbox
-LAUNCH_ON_DEMAND = "on_demand"  # a saved sandbox, used only through "Run in bwrap"
+LAUNCH_ON_DEMAND = "on_demand"  # a saved sandbox, used only through "Run Sandboxed"
 LAUNCH_NONE = "none"  # no sandbox at all
 
 LAUNCHER, KERNEL = "launcher", "kernel"
@@ -50,7 +50,7 @@ class Permission:
 
 
 def enforced_label(p: Permission) -> str:
-    names = {LAUNCHER: tr("Launcher"), KERNEL: tr("Kernel")}
+    names = {LAUNCHER: tr("Sandbox"), KERNEL: tr("Kernel")}
     return " + ".join(names[x] for x in p.enforced_by) or tr("Nothing")
 
 
@@ -224,7 +224,7 @@ def permission_rows(
     startup = (
         N_("Hidden") if hidden_home else N_("Read-only") if bw.protect_startup or bw.home_mode == "real_ro" else None
     )
-    b.add("startup", N_("Files"), N_("Shell start-up, autostart and launchers"), startup)
+    b.add("startup", N_("Files"), N_("Start-up files and settings with commands"), startup)
     if bw.extra_binds:
         n = len(bw.extra_binds)
         b.add(
@@ -265,12 +265,15 @@ def permission_rows(
 def launch_summary(name: str, launch: str, aa: AppArmorProfile | None, outside: int = 0) -> str:
     """One or two plain sentences on what the list below covers (in the user's language)."""
     parts = {
-        LAUNCH_WRAPPED: tr("Launcher limits apply every time {name} starts from its desktop launcher."),
+        LAUNCH_WRAPPED: tr("{name} always starts in its sandbox, which holds the limits marked Sandbox."),
         LAUNCH_ON_DEMAND: tr(
-            'Launcher limits apply only when {name} is started with "Run in bwrap"; its desktop launcher '
-            "is not wrapped."
+            "{name} only starts in this sandbox through Run Sandboxed. From the menu it starts without it, and "
+            "the limits marked Sandbox don't hold."
         ),
-        LAUNCH_NONE: tr("{name} has no sandbox, so no launcher limits apply."),
+        LAUNCH_NONE: tr(
+            "{name} starts without a sandbox, so it can do all that you can. The list shows what a sandbox would "
+            "leave it."
+        ),
     }
     out = [parts[launch].format(name=name)]
     if aa is not None and aa.filename == "SELinux":
@@ -331,6 +334,11 @@ class Protection:
     detail: str
     rank: int
 
+    @property
+    def holds(self) -> bool:
+        """It limits the app however you normally start it (a sandbox on demand doesn't)."""
+        return self.rank >= 4 and self.label != "On demand"
+
 
 def protection(
     *, launch: str, aa_mode: AppArmorMode | None, outside: bool = False, selinux: bool = False
@@ -360,7 +368,9 @@ def protection(
     if launch == LAUNCH_WRAPPED:
         return Protection(N_("Sandboxed"), "purple", N_("Every launch from its menu entry runs in its sandbox."), 5)
     if launch == LAUNCH_ON_DEMAND:
-        return Protection(N_("On demand"), "blue", N_("Has a sandbox, used only when started with Run in bwrap."), 4)
+        return Protection(
+            N_("On demand"), "blue", N_("Has a sandbox, but it only starts in it through Run Sandboxed."), 4
+        )
     if aa_mode == AppArmorMode.COMPLAIN:
         return Protection(
             N_("Logging"), "amber", N_("AppArmor logs what its profile would block; only explicit deny rules hold."), 3

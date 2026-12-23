@@ -116,7 +116,7 @@ def _entries(home: Path, base: str) -> list[str]:
         return []
 
 
-class _Mine:
+class Mine:
     """Which entries are an app's own: by name, by Blocker's list of private paths, or because it made
     them in an earlier run."""
 
@@ -143,7 +143,7 @@ def _is_shared(rel: str) -> bool:
 
 def own(profile: BwrapProfile, home: Path | None = None) -> list[Path]:
     """The app's own settings and data that exist."""
-    home, mine = home or Path.home(), _Mine(profile)
+    home, mine = home or Path.home(), Mine(profile)
     return [home / rel for base in SHARED for rel in _entries(home, base) if rel in mine]
 
 
@@ -156,7 +156,7 @@ def others(profile: BwrapProfile, home: Path | None = None) -> list[Path]:
         home_res = home.resolve(strict=True)
     except OSError:
         return []
-    mine = _Mine(profile)
+    mine = Mine(profile)
     out: list[Path] = []
     for base in SHARED:
         for rel in _entries(home, base):
@@ -173,7 +173,7 @@ def others(profile: BwrapProfile, home: Path | None = None) -> list[Path]:
 def linked_away(profile: BwrapProfile, hidden: list[Path], home: Path | None = None) -> list[tuple[Path, bool]]:
     """Where visible entries lead when that is in a hidden folder, as with a folder of dotfiles that
     ~/.config links into: (the real path, whether it is the app's own)."""
-    home, mine = home or Path.home(), _Mine(profile)
+    home, mine = home or Path.home(), Mine(profile)
     out = []
     for base in SHARED:
         for rel in _entries(home, base):
@@ -219,7 +219,7 @@ def learn(profile: BwrapProfile, before: set[str]) -> list[str]:
     """After a run: remember which hidden entries the app made. `before` is `entries()` at its start."""
     from blocker.backends.bwrap import PRIVATE_HOME_PATHS, SENSITIVE_HOME_DIRS
 
-    mine = _Mine(profile)
+    mine = Mine(profile)
     private = {part for rel, _ in PRIVATE_HOME_PATHS for part in (rel, *map(str, Path(rel).parents))}
     new = [
         rel

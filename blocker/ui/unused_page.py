@@ -56,10 +56,10 @@ class UnusedAppsPage(QWidget):
         # Top KPI Metric Strip
         metrics = QHBoxLayout()
         metrics.setSpacing(10)
-        self.tile_unused = MetricTile(tr("Unused Targets"), "0", tr("Matched to window"), "amber")
-        self.tile_size = MetricTile(tr("Reclaimable Size"), "—", tr("Independently removable packages"), "blue")
-        self.tile_risk = MetricTile(tr("High / Medium Risk"), "0", tr("Exposed unused attack surface"), "red")
-        self.tile_coverage = MetricTile(tr("History Coverage"), "—", tr("Usage sources active"), "green")
+        self.tile_unused = MetricTile(tr("Unused"), "0", tr("In the chosen time"), "amber")
+        self.tile_size = MetricTile(tr("Space They Take"), "—", tr("Packages you could remove"), "blue")
+        self.tile_risk = MetricTile(tr("Medium or High Risk"), "0", tr("Of the unused apps"), "red")
+        self.tile_coverage = MetricTile(tr("Watched For"), "—", "", "green")
         for t in (self.tile_unused, self.tile_size, self.tile_risk, self.tile_coverage):
             metrics.addWidget(t, stretch=1)
         root.addLayout(metrics)
@@ -70,10 +70,10 @@ class UnusedAppsPage(QWidget):
         self.filter_tabs = make_filter_tabs(
             [
                 (tr("Removable"), "removable"),
-                (tr("OS && Desktop Defaults"), "protected"),
-                (tr("High / Medium Risk"), "risky"),
-                (tr("All Unused"), "all"),
-                (tr("Outdated && Duplicates"), "cleanup"),
+                (tr("Part of the System"), "protected"),
+                (tr("Medium or High Risk"), "risky"),
+                (tr("All"), "all"),
+                (tr("Old or Double"), "cleanup"),
                 (tr("Ignored"), "ignored"),
             ],
             self,
@@ -88,26 +88,18 @@ class UnusedAppsPage(QWidget):
         ctrl.setSpacing(8)
 
         self.search_edit = QLineEdit(self)
-        self.search_edit.setPlaceholderText(tr("Filter by app, package, or binary…"))
+        self.search_edit.setPlaceholderText(tr("Search apps and packages…"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._on_search_changed)
         ctrl.addWidget(self.search_edit, stretch=1)
 
         self.window_combo = QComboBox(self)
-        self.window_combo.addItem(tr("Idle 30+ days"), 30)
-        self.window_combo.addItem(tr("Idle 60+ days"), 60)
-        self.window_combo.addItem(tr("Idle 90+ days"), 90)
+        self.window_combo.addItem(tr("30 days or more"), 30)
+        self.window_combo.addItem(tr("60 days or more"), 60)
+        self.window_combo.addItem(tr("90 days or more"), 90)
         self.window_combo.addItem(tr("Never opened"), None)
         self.window_combo.currentIndexChanged.connect(self._on_window_changed)
         ctrl.addWidget(self.window_combo)
-
-        self.copy_cmd_btn = QPushButton(tr("Copy Uninstall Command"), self)
-        self.copy_cmd_btn.clicked.connect(self._copy_selected_command)
-        ctrl.addWidget(self.copy_cmd_btn)
-
-        self.ignore_btn = QPushButton(tr("Ignore"), self)
-        self.ignore_btn.clicked.connect(self._toggle_selected_ignored)
-        ctrl.addWidget(self.ignore_btn)
 
         self.refresh_btn = QPushButton(tr("↻ Re-Scan"), self)
         self.refresh_btn.clicked.connect(self.refreshRequested.emit)
@@ -118,12 +110,12 @@ class UnusedAppsPage(QWidget):
         self.table = QTableWidget(0, 6, self)
         self.table.setHorizontalHeaderLabels(
             [
-                tr("App / Group"),
+                tr("App"),
                 tr("Risk"),
                 tr("Last Opened"),
                 tr("Package"),
                 tr("Size"),
-                tr("Removal"),
+                tr("How to Remove It"),
             ]
         )
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -148,16 +140,17 @@ class UnusedAppsPage(QWidget):
 
         # Bottom Inspector Panel
         detail = PanelBox(
-            tr("Selected App & Package Details"),
-            tr("Read-only audit: Blocker never removes system packages directly"),
+            tr("Details"),
+            tr("Blocker never removes packages itself"),
             parent=self,
         )
         top_row = QHBoxLayout()
         top_row.setSpacing(8)
-        self.sel_title_lbl = QLabel(tr("Select an entry above to inspect details"), detail)
+        self.sel_title_lbl = QLabel(tr("Select an app above"), detail)
         tf = self.sel_title_lbl.font()
         tf.setWeight(QFont.Weight.Bold)
         self.sel_title_lbl.setFont(tf)
+        self.sel_title_lbl.setTextFormat(Qt.TextFormat.PlainText)
         top_row.addWidget(self.sel_title_lbl)
 
         self.sel_risk_badge = StatusBadge("—", "gray", detail)
@@ -167,13 +160,13 @@ class UnusedAppsPage(QWidget):
         top_row.addWidget(self.sel_state_badge)
         top_row.addStretch(1)
 
-        self.inspect_btn = QPushButton(tr("Inspect in Applications"), detail)
+        self.inspect_btn = QPushButton(tr("Open App →"), detail)
         self.inspect_btn.clicked.connect(self._inspect_selected_app)
         top_row.addWidget(self.inspect_btn)
 
-        self.panel_ignore_btn = QPushButton(tr("Ignore"), detail)
-        self.panel_ignore_btn.clicked.connect(self._toggle_selected_ignored)
-        top_row.addWidget(self.panel_ignore_btn)
+        self.ignore_btn = QPushButton(tr("Ignore"), detail)
+        self.ignore_btn.clicked.connect(self._toggle_selected_ignored)
+        top_row.addWidget(self.ignore_btn)
         detail.body_layout.addLayout(top_row)
 
         self.sel_pkg_lbl = QLabel("", detail)
@@ -192,15 +185,15 @@ class UnusedAppsPage(QWidget):
         cmd_row.setSpacing(6)
         self.cmd_edit = QLineEdit(detail)
         self.cmd_edit.setReadOnly(True)
-        self.cmd_edit.setPlaceholderText(tr("No automatic uninstall command for this entry"))
+        self.cmd_edit.setPlaceholderText(tr("No command for this one"))
         mono = QFont("monospace")
         mono.setStyleHint(QFont.StyleHint.Monospace)
         self.cmd_edit.setFont(mono)
         cmd_row.addWidget(self.cmd_edit, stretch=1)
 
-        self.panel_copy_btn = QPushButton(tr("Copy"), detail)
-        self.panel_copy_btn.clicked.connect(self._copy_selected_command)
-        cmd_row.addWidget(self.panel_copy_btn)
+        self.copy_cmd_btn = QPushButton(tr("Copy"), detail)
+        self.copy_cmd_btn.clicked.connect(self._copy_selected_command)
+        cmd_row.addWidget(self.copy_cmd_btn)
         detail.body_layout.addLayout(cmd_row)
 
         root.addWidget(detail)
@@ -262,19 +255,21 @@ class UnusedAppsPage(QWidget):
 
         self.tile_unused.set_metric(
             str(len(unused)),
-            tr("{r} removable · {p} meta/dep · {i} ignored").format(r=len(removable), p=len(protected), i=ignored_n),
+            tr("{r} removable · {p} needed by others · {i} ignored").format(
+                r=len(removable), p=len(protected), i=ignored_n
+            ),
             "amber" if removable else "gray",
         )
         self.tile_size.set_metric(
             format_size(reclaimable),
-            trn("Across {n} removable package", "Across {n} removable packages", len(removable)).format(
+            trn("In {n} package you could remove", "In {n} packages you could remove", len(removable)).format(
                 n=len(removable)
             ),
             "blue" if reclaimable > 0 else "gray",
         )
         self.tile_risk.set_metric(
             str(high_n + med_n),
-            tr("{h} high · {m} medium exposure").format(h=high_n, m=med_n),
+            tr("{h} high · {m} medium").format(h=high_n, m=med_n),
             "red" if high_n > 0 else ("amber" if med_n > 0 else "green"),
         )
         watched = self._report.watched_since
@@ -282,8 +277,8 @@ class UnusedAppsPage(QWidget):
             cov_val = "—"
         else:
             days = max(0, int((now - watched) / 86400))
-            cov_val = tr("< 1d") if days == 0 else tr("{d}d").format(d=days)
-        srcs = ", ".join(self._report.sources_used) if self._report.sources_used else tr("None yet")
+            cov_val = tr("under a day") if days == 0 else tr("{d} days").format(d=days)
+        srcs = ", ".join(self._report.sources_used) if self._report.sources_used else tr("Nothing to go by yet")
         self.tile_coverage.set_metric(cov_val, srcs, "green" if self._report.sources_used else "gray")
 
     def _filtered_groups(self) -> list[UnusedGroup]:
@@ -337,9 +332,9 @@ class UnusedAppsPage(QWidget):
     def _format_last_opened(self, g: UnusedGroup, now: float) -> str:
         idle = g.idle_days(now)
         if idle is None:
-            return tr("Never observed")
+            return tr("Never seen")
         d = int(idle)
-        when = tr("Today") if d == 0 else tr("{d}d ago").format(d=d)
+        when = tr("Today") if d == 0 else tr("{d} days ago").format(d=d)
         if g.sources:
             return f"{when} ({', '.join(g.sources)})"
         return when
@@ -391,7 +386,7 @@ class UnusedAppsPage(QWidget):
                 elif g.is_distro_default:
                     pkg_txt = f"{pkg_txt} · [default]"
             else:
-                pkg_txt = tr("Local launcher")
+                pkg_txt = tr("Menu entry only")
             self.table.setItem(row, 3, QTableWidgetItem(pkg_txt))
 
             sz_item = QTableWidgetItem(format_size(g.size_bytes))
@@ -407,15 +402,15 @@ class UnusedAppsPage(QWidget):
                 rem_item.setFont(mono)
             elif g.is_dependency_locked:
                 if g.package and g.package.required_by:
-                    rem_txt = tr("Blocked: required by {deps}").format(deps=", ".join(g.package.required_by[:2]))
+                    rem_txt = tr("{deps} needs it").format(deps=", ".join(g.package.required_by[:2]))
                 elif g.package and g.package.essential:
-                    rem_txt = tr("Blocked: essential system package")
+                    rem_txt = tr("The system needs it")
                 else:
-                    rem_txt = tr("Blocked: core desktop / meta-package")
+                    rem_txt = tr("Part of the desktop")
                 rem_item = QTableWidgetItem(rem_txt)
                 rem_item.setForeground(qcolor_for_variant("amber"))
             else:
-                rem_item = QTableWidgetItem(tr("No package manager owner"))
+                rem_item = QTableWidgetItem(tr("Not from a package"))
                 rem_item.setForeground(qcolor_for_variant("gray"))
             self.table.setItem(row, 5, rem_item)
 
@@ -442,11 +437,8 @@ class UnusedAppsPage(QWidget):
             self.sel_usage_lbl.setText("")
             self.cmd_edit.clear()
             self.copy_cmd_btn.setEnabled(False)
-            self.panel_copy_btn.setEnabled(False)
             self.ignore_btn.setEnabled(False)
-            self.panel_ignore_btn.setEnabled(False)
             self.ignore_btn.setText(tr("Ignore"))
-            self.panel_ignore_btn.setText(tr("Ignore"))
             self.inspect_btn.setEnabled(False)
             return
 
@@ -460,13 +452,13 @@ class UnusedAppsPage(QWidget):
         if g.ignored:
             self.sel_state_badge.set_badge(tr("Ignored"), "gray")
         elif g.is_dependency_locked:
-            self.sel_state_badge.set_badge(tr("Meta / Dependency Locked"), "amber")
+            self.sel_state_badge.set_badge(tr("Needed by Others"), "amber")
         elif g.is_distro_default:
-            self.sel_state_badge.set_badge(tr("Distro Default (Removable)"), "teal")
+            self.sel_state_badge.set_badge(tr("Came with the System"), "teal")
         elif g.removable:
-            self.sel_state_badge.set_badge(tr("Removable Package"), "green")
+            self.sel_state_badge.set_badge(tr("Removable"), "green")
         else:
-            self.sel_state_badge.set_badge(tr("Standalone Launcher"), "blue")
+            self.sel_state_badge.set_badge(tr("Menu Entry Only"), "blue")
 
         if g.package is not None:
             pkg = g.package
@@ -491,17 +483,15 @@ class UnusedAppsPage(QWidget):
                 self.sel_pkg_lbl.setStyleSheet("background: transparent;")
         else:
             launcher = g.primary_app.desktop_path or g.primary_app.binary_path or g.primary_app.app_id
-            self.sel_pkg_lbl.setText(
-                tr("Standalone launcher (not owned by a distro package): {path}").format(path=launcher)
-            )
+            self.sel_pkg_lbl.setText(tr("A menu entry that belongs to no package: {path}").format(path=launcher))
             self.sel_pkg_lbl.setStyleSheet("background: transparent;")
 
         app_names = ", ".join(f"{a.name} ({a.app_id})" for a in g.apps[:5])
         if len(g.apps) > 5:
             app_names = tr("{head} (+{n} more)").format(head=app_names, n=len(g.apps) - 5)
-        reasons = ", ".join(r.text(tr) for r in g.risk.parts) if g.risk.parts else tr("Standard desktop profile")
+        reasons = ", ".join(r.text(tr) for r in g.risk.parts) if g.risk.parts else tr("nothing stands out")
         self.sel_apps_lbl.setText(
-            tr("Desktop entries: {entries}  ·  Exposure signals: {reasons}").format(entries=app_names, reasons=reasons)
+            tr("Menu entries: {entries}  ·  Risk: {reasons}").format(entries=app_names, reasons=reasons)
         )
 
         now = time.time()
@@ -510,10 +500,7 @@ class UnusedAppsPage(QWidget):
         )
         last_txt = self._format_last_opened(g, now)
         self.sel_usage_lbl.setText(
-            tr(
-                "Last observed: {last}  ·  Observation window: {days}d "
-                "(absence only means unseen since tracking started)"
-            ).format(
+            tr("Last opened: {last}  ·  Blocker knows about the last {days} days").format(
                 last=last_txt,
                 days=watched_days,
             )
@@ -527,13 +514,10 @@ class UnusedAppsPage(QWidget):
         self.cmd_edit.setText(cmd)
         has_cmd = bool(cmd)
         self.copy_cmd_btn.setEnabled(has_cmd)
-        self.panel_copy_btn.setEnabled(has_cmd)
 
         ign_lbl = tr("Stop Ignoring") if g.ignored else tr("Ignore")
         self.ignore_btn.setEnabled(True)
-        self.panel_ignore_btn.setEnabled(True)
         self.ignore_btn.setText(ign_lbl)
-        self.panel_ignore_btn.setText(ign_lbl)
         in_native_workbench = bool(g.apps) and not (
             (g.package is not None and g.package.manager == "flatpak") or g.primary_app.app_id.startswith("appimage:")
         )
@@ -541,7 +525,7 @@ class UnusedAppsPage(QWidget):
         self.inspect_btn.setToolTip(
             ""
             if in_native_workbench
-            else tr("Flatpaks and unintegrated AppImages are not managed in Blocker's Applications tab")
+            else tr("Flatpaks, and AppImages without a menu entry, aren't listed under Applications")
         )
 
     def _copy_selected_command(self) -> None:

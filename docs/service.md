@@ -83,8 +83,8 @@ files**, and off until you turn it on (`blockerctl settings missing-files on`).
   makes sure it is that user's own process and in a mount namespace apart from the system's.
 - Two more eBPF programs then run where the kernel opens and looks up files, after it is done. They
   note a path only when that failed because the file isn't there, isn't allowed or is read-only,
-  only for that sandbox, and never for the system's own folders. Nothing is hooked while nobody asks: 30 seconds after the last
-  such sandbox closed, the programs are gone.
+  only for that sandbox, and never for the system's own folders. Nothing is hooked while nobody asks:
+  30 seconds after the last such sandbox closed, the programs are gone.
 - Only that launcher hears about it. It drops every path that doesn't exist outside the sandbox either,
   and never offers keys, browser profiles or anything else on the private list.
 - What is left is kept in `$XDG_RUNTIME_DIR/blocker/missing/`, in memory, until you log out.

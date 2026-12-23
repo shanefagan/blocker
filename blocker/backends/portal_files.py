@@ -30,7 +30,7 @@ from urllib.parse import unquote, urlsplit
 from blocker.models import BwrapProfile
 
 _APP_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+\.[A-Za-z_][A-Za-z0-9_-]*$")
-_SYSTEM_DIRS = ("/usr/", "/opt/", "/etc/", "/bin/", "/lib/", "/lib64/", "/sbin/")
+_SYSTEM_DIRS = ("/proc/", "/sys/", "/dev/", "/usr/", "/opt/", "/etc/", "/bin/", "/lib/", "/lib64/", "/sbin/")
 # AddFull flags: reuse the same document for the same file; allow a folder
 _REUSE, _DIRECTORY = 1, 8
 
@@ -122,7 +122,10 @@ def _local_path(arg: str) -> Path | None:
         p = Path(arg)
         if not p.is_absolute():
             p = Path.cwd() / p
-    return p if p.exists() else None
+    try:
+        return p if p.exists() else None
+    except (OSError, ValueError):  # not a file name at all: too long, or with a zero byte in it
+        return None
 
 
 def visible_in_sandbox(path: Path, profile: BwrapProfile, hidden: list[Path] | None = None) -> bool:

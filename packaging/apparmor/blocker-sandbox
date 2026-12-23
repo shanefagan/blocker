@@ -1,0 +1,55 @@
+# Blocker — what an app in a sandbox must not write in your home folder
+# Copyright (C) 2026 Shane Fagan
+# SPDX-License-Identifier: MIT
+#
+# Bubblewrap keeps these read-only by mounting them so, which it can't do for a file that doesn't
+# exist yet, for a symbolic link, or once another program has saved a new copy of a file. AppArmor
+# goes by path, so it can. Blocker adds this profile to a sandbox that may write in your home folder,
+# on top of the profile the app may have of its own: it takes only this away and gives nothing.
+# (tests/test_startup_guard.py keeps this list and blocker/backends/startup_guard.py the same.)
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile blocker-sandbox flags=(attach_disconnected) {
+  allow capability,
+  allow file rwlkm /{**,},
+  allow ix /**,
+  allow network,
+  allow unix,
+  allow dbus,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+
+  # What runs when you log in, open a terminal or start a program
+  deny @{HOME}/.{bashrc,bash_profile,bash_login,bash_logout,profile} wl,
+  deny @{HOME}/.{zshrc,zprofile,zshenv,zlogin,zlogout} wl,
+  deny @{HOME}/.{xprofile,xinitrc,xsession,xsessionrc,pam_environment} wl,
+  deny @{HOME}/{bin,.local/bin}/{,**} wl,
+  deny @{HOME}/.config/{autostart,autostart-scripts,systemd,environment.d,plasma-workspace,fish}/{,**} wl,
+  deny @{HOME}/.local/share/{applications,dbus-1,systemd}/{,**} wl,
+
+  # Settings other programs take commands from, or load code from
+  deny @{HOME}/.config/{kdeglobals,kwinrc,kwinrulesrc,kiorc,kioslaverc,khotkeysrc,kglobalshortcutsrc} wl,
+  deny @{HOME}/.config/{mimeapps.list,*-mimeapps.list,user-dirs.dirs} wl,
+  deny @{HOME}/.config/{dconf,gtk-2.0,gtk-3.0,gtk-4.0,pipewire,wireplumber}/{,**} wl,
+  deny @{HOME}/.{gtkrc,gtkrc-2.0,asoundrc,Xresources,Xdefaults,gitconfig} wl,
+  deny @{HOME}/.local/share/{vulkan,ladspa,lv2,frei0r-1,gstreamer-*}/{,**} wl,
+  deny @{HOME}/.local/share/{kwin,kio,kservices5,kservices6,plasma,gnome-shell,flatpak}/{,**} wl,
+  deny @{HOME}/.{ladspa,lv2,vst,vst3,clap,frei0r-1}/{,**} wl,
+  deny @{HOME}/.cache/gstreamer-*/{,**} wl,
+  deny @{HOME}/.cache/ksycoca* wl,
+
+  # What Blocker itself keeps, and the folders all of these are in: they can't be swapped for others
+  deny @{HOME}/{.config,.local/share}/blocker/{,**} wl,
+  deny @{HOME}/{,.config/,.local/,.local/share/,.cache/} wl,
+
+  include if exists <local/blocker-sandbox>
+}

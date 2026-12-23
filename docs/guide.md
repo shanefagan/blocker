@@ -1,0 +1,148 @@
+# Guide
+
+One section for each page of the app. `Ctrl+1` to `Ctrl+9` switch between them, and `F5` looks at
+everything again.
+
+The box at the bottom of the side bar shows what is running: your policy, AppArmor, the firewall,
+sandboxes, Secure Boot and, with the network monitor on, the traffic right now.
+
+## Review
+
+What is worth doing next, the most useful first. A card says what it is, why, and what an app keeps and
+loses. There are cards for:
+
+- a **recommended sandbox** for an app you have
+- an app that a limit keeps from **a file of yours**
+- an AppArmor profile that ran quietly long enough to **enforce**
+- apps you **don't use**, have twice, or that are past their end of life
+- suggestions from an **AI assistant**, if you turned those on
+- settings that **drifted** from your policy files
+
+Accept a card, put it off for a week, or never see it again. **Try It Now** starts an app once in the
+sandbox a card proposes and saves nothing. The list at the end is applied with one password and can be
+undone in one go.
+
+The **protection level** is how much of what your apps could do is held back. It comes from what really
+confines each of them, so only that raises it.
+
+### Relaxed and Strict
+
+Recommended sandboxes come in two levels:
+
+- **Relaxed** opens your files wherever they are, on every drive. It shows the app none of the hidden
+  folders where other apps keep settings, sign-ins, wallets and games, and keeps your start-up files from
+  it.
+- **Strict** has only the usual folders, and a home of its own that starts with a copy of the app's
+  settings. A file you open from elsewhere is handed over on its own.
+
+They are based on what Flathub grants the same apps, and tighter where Blocker can be.
+
+## Applications
+
+The list shows each app's **risk**, its **protection** and whether it uses the **network**. Point at one
+for the reasons.
+
+| Protection | |
+| --- | --- |
+| Sandbox + kernel | sandboxed on every start, and AppArmor or SELinux holds limits too |
+| Kernel | AppArmor enforces a profile, however the app is started |
+| Sandboxed | every start from the menu or at login is in its sandbox |
+| Kernel limits | SELinux holds the limits you chose |
+| On demand | it has a sandbox, but only starts in it through **Run Sandboxed** |
+| Logging | its AppArmor profile only logs |
+| None | nothing limits it beyond your user account |
+| ⚠ Outside | it should be in its sandbox, and is running without it |
+
+**Run Sandboxed** starts the app in its sandbox once. **Cut Network** takes the network away from every
+start. **★ Recommended…** opens the card with the sandbox made for this app.
+
+- **Permissions**: what the app can reach and what holds each limit. Changes to the sandbox count from the
+  next start; changes to kernel rules show their diff and ask for your password.
+- **Sandbox**: every setting of its sandbox, presets to start from, and the command behind it. **Test This
+  Sandbox** starts a small program in it that tries to get out.
+- **AppArmor**: its profile, or a new one made from that of a similar app.
+- **System Access**: what it runs as, what starts at login, what the desktop remembers you allowed, and
+  what your groups give it.
+- **Network**: what it does online, what it listens on, and whether the firewall lets others in.
+
+The menu entry of a sandboxed app has a right-click action to start it without the sandbox once.
+
+### Risk
+
+Low, medium or high, from what the app could do and what holds it back.
+[How it adds up](policy.md#risk).
+
+## Unused Apps
+
+Packages, Flatpaks and AppImages you haven't opened in 30 days or more, with their size, risk and the
+command that removes them. Blocker never runs it. **Part of the System** has what you'd better keep, and
+**Old or Double** has Flatpak runtimes past their end of life, apps installed twice and old Snap revisions.
+
+Blocker knows when an app was last open from its own record, KDE's activity history, systemd and Flatpak. It
+can't know about the time before it was installed.
+
+## Network
+
+Every app that is online now, was seen online, or is built for it. Select one to see its connections. The
+**map** draws the same.
+
+With the **network monitor** on, Blocker counts how much each app sends and receives, also while it is
+closed. It never sees what is sent, or to whom. [More about it](service.md#the-network-monitor).
+
+## AppArmor
+
+Only shown where AppArmor runs. Every profile, where it came from and its mode. Below the mode are Blocker's
+own rules for it, which go in `/etc/apparmor.d/local/`, so package updates keep them.
+
+- **What It Logged** turns recent denials into rules: allow it, or keep it blocked without logging it again.
+- **Switch to Enforce** appears once a profile has logged nothing for 7 days of use.
+- **AppArmor Log…** says where AppArmor reports, whether Blocker can read it, and how much is kept.
+
+Blocker doesn't edit packaged profiles. It links or copies them, and says when the original changed.
+
+## Firewall
+
+UFW's rules and presets, or firewalld's zones. Mark your home network as **trusted**, and a port only it can
+reach counts much less towards an app's risk. Trust follows the network's router, so another network with the
+same addresses isn't trusted.
+
+## History
+
+Every change, with its diff. A change is marked as a problem when an app closes right after it, when
+AppArmor denies something it didn't before, or when a profile no longer loads. Undo one change, all
+problems, or **Put Everything Back**.
+
+## System Security
+
+Secure Boot, the TPM, kernel lockdown, disk encryption and other protections of the system, read without
+root, and what to do about the ones that are off.
+
+## Settings
+
+- **Keep Blocker in the system tray**: it starts at login, and closing the window leaves it there.
+- **Tell me when an app can't open my files**: a notification with the fix.
+  [What is looked at for this](service.md#files-a-sandboxed-app-cant-find).
+- **Count network traffic per app, all the time**: the network monitor.
+- **Keep a daily summary of AppArmor's log**, so nothing is lost when the system clears it.
+- **Accept suggestions from AI assistants (MCP)**: lets an assistant you set up yourself read what confines
+  your apps and suggest changes. Each one waits on the Review page with its diff. Nothing is applied without
+  you, and no assistant can turn this on. Needs the `mcp` Python package.
+
+`blockerctl settings` changes all but the last.
+
+## Files Blocker keeps
+
+| What | Where |
+| --- | --- |
+| Your policies and presets | `~/.config/blocker/policy.d/`, `~/.config/blocker/presets/` |
+| Saved sandboxes, for older versions | `~/.config/blocker/bwrap/` |
+| Menu and login entries it made | `~/.local/share/applications/`, `~/.config/autostart/` |
+| Homes of sandboxed apps | `~/.local/share/blocker/homes/` |
+| History | `~/.local/share/blocker/history.db` |
+| Logs of sandboxed apps | `~/.local/state/blocker/logs/` |
+| AppArmor rules and copies | `/etc/apparmor.d/local/`, `/etc/apparmor.d/blocker.*` |
+| AppArmor modes, where `aa-install` runs | `/etc/apparmor/flags.d/99-blocker.conf` |
+| What it replaced on the system | `/var/lib/blocker/transactions/` |
+
+`blockerctl export DIR` writes your rules to a folder for Git or another computer, and `blockerctl import DIR`
+shows what they would change there.

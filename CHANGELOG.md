@@ -4,6 +4,30 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.36.0] - 2026-12-23
+
+A pass over the whole app: what it says, what it promises and what it holds.
+
+### Security
+- **An app allowed to write your home folder could still leave something there that ran outside its sandbox.** Your start-up files were read-only for it, but it could create one you don't have (`~/.bash_profile`), replace one that is a symbolic link, or put a command into settings that other programs run: KDE's, GTK's, PipeWire's, Vulkan's and others. Those settings are read-only now as well. Where AppArmor runs, a new profile, `blocker-sandbox`, holds files that don't exist yet and links too, on top of the profile an app has already. Without AppArmor, and on Ubuntu 25.04 and later, that part stays open, and `blockerctl probe` says so. If an app needs to change one of these files, choose Allowed next to Start-up files and settings with commands in its permissions.
+- **Cut Network only worked for starts from Blocker** unless the app was set to always start in its sandbox. It now sets that as well, after asking.
+- **Apps counted as protected, cut off or without your groups when their sandbox was only used on demand.** They no longer do, in the list, the counts, the risk and the network page. The Permissions tab says when an app starts without its sandbox, with a button to change that.
+- Names of apps, files and profiles are shown as they are: one with markup in it could change how a text looked.
+- Release packages come with a signed record of where they were built. `gh attestation verify FILE -R shanefagan/blocker` checks it. Every GitHub action the build uses is pinned to a commit.
+
+### Changed
+- **Every text in the app is rewritten in plain words**, and shorter. Technical names are still there, in small print.
+- **Simpler names**: Network (was Network Radar), History, System Security (was System Posture), and for an app the tabs Permissions, Sandbox, AppArmor, System Access and Network. **Run Sandboxed** starts it in its sandbox, and **★ Recommended…** opens the card with the sandbox made for it. That card replaces Harden Access.
+- **The window fits smaller screens**: it can be 970 pixels wide, from 1290. Columns that don't fit are left out rather than cut off, and the settings of a sandbox go from two columns to one.
+- The side bar has a box that shows what is running, with colours, and the pages have shortcuts: Ctrl+1 to Ctrl+9, and F5 to look at everything again.
+- What worked is said in a short note at the bottom instead of a dialog to click away.
+- **The README is a third as long.** A new [guide](docs/guide.md) goes through the app page by page, and [what Blocker can't do](docs/limits.md) is in one place.
+
+### Fixed
+- Checkboxes that weren't ticked had no box in some styles.
+- An app started in a sandbox with a very long argument, such as a whole script, didn't start.
+- An app with a home of its own was shown as allowed to see other apps' hidden folders, though it has none of them.
+
 ## [0.35.0] - 2026-12-23
 
 ### Added

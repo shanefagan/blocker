@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -60,7 +60,7 @@ from blocker.backends.system_posture import SystemPostureReport, collect_system_
 from blocker.backends.ufw import load_ufw_state
 from blocker.backends.unused_apps import UnusedReport, analyze_unused_apps
 from blocker.i18n import tr, trn
-from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, UfwState, format_bytes
+from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, NetExposure, UfwState, format_bytes
 from blocker.plan import LAYER_LABELS, Plan, build_plan
 from blocker.ui import theme
 from blocker.ui.app_page import ApplicationsPage
@@ -81,13 +81,18 @@ NAV_ITEMS: tuple[tuple[str, tuple[str, ...], int], ...] = (
     ("Review", ("view-task", "task-due"), 7),
     ("Applications", ("applications-all", "view-app-grid"), 0),
     ("Unused Apps", ("user-trash",), 6),
-    ("Network Radar", ("network-workgroup",), 1),
-    ("AppArmor Policies", ("security-medium",), 2),
+    ("Network", ("network-workgroup",), 1),
+    ("AppArmor", ("security-medium",), 2),
     ("Firewall", ("preferences-security-firewall", "firewall-config", "network-vpn"), 3),
-    ("History & Rollback", ("edit-undo",), 4),
-    ("System Posture", ("security-high",), 5),
+    ("History", ("edit-undo",), 4),
+    ("System Security", ("security-high",), 5),
     ("Settings", ("configure", "preferences-system", "emblem-system"), 8),
 )
+
+
+def _state(label: QLabel, tone: str, text: str) -> None:
+    """One line of the box in the side bar: a coloured dot, and what it is about in words."""
+    label.setText(f'<span style="color: {theme.tone(tone)[1]};">●</span> {text}')
 
 
 @dataclass
@@ -342,7 +347,7 @@ class MainWindow(QMainWindow):
         brand_row.addStretch(1)
         rl.addLayout(brand_row)
 
-        ver_sub = QLabel(tr("v{version} · App Permissions").format(version=__version__))
+        ver_sub = QLabel(tr("Version {version}").format(version=__version__))
         vf = ver_sub.font()
         vf.setPointSize(max(8, vf.pointSize() - 2))
         ver_sub.setFont(vf)
@@ -363,6 +368,9 @@ class MainWindow(QMainWindow):
             if idx == self._first_page:
                 btn.setChecked(True)
             btn.clicked.connect(lambda _=False, p=idx: self.switch_to_page(p))
+            key = QKeySequence(f"Ctrl+{len(self.nav_group.buttons()) + 1}")
+            QShortcut(key, self).activated.connect(lambda p=idx: self.switch_to_page(p))
+            btn.setToolTip(key.toString(QKeySequence.SequenceFormat.NativeText))
             self.nav_group.addButton(btn, idx)
             rl.addWidget(btn)
             if idx == 7:
@@ -381,13 +389,12 @@ class MainWindow(QMainWindow):
         tl.setContentsMargins(9, 8, 9, 8)
         tl.setSpacing(3)
 
-        self.rail_lsm_lbl = QLabel(tr("AppArmor: …"))
-        self.rail_ufw_lbl = QLabel(tr("UFW: …"))
-        self.rail_bwrap_lbl = QLabel(tr("bwrap: …"))
-        self.rail_platform_lbl = QLabel(tr("Platform: …"))
-        self.rail_ebpf_lbl = QLabel(tr("○ Live Monitor: Idle"))
-        self.rail_plan_lbl = QLabel(tr("Policy: …"))
-        self.rail_plan_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.rail_lsm_lbl = QLabel("")
+        self.rail_ufw_lbl = QLabel("")
+        self.rail_bwrap_lbl = QLabel("")
+        self.rail_platform_lbl = QLabel("")
+        self.rail_ebpf_lbl = QLabel("")
+        self.rail_plan_lbl = QLabel("")
         self.rail_plan_lbl.linkActivated.connect(lambda _href: self._open_plan_dialog())
         for lbl in (
             self.rail_plan_lbl,
@@ -400,13 +407,15 @@ class MainWindow(QMainWindow):
             sf = lbl.font()
             sf.setPointSize(max(8, sf.pointSize() - 1))
             lbl.setFont(sf)
+            lbl.setTextFormat(Qt.TextFormat.RichText)
             lbl.setWordWrap(True)
             lbl.setStyleSheet("background: transparent;")
             tl.addWidget(lbl)
         rl.addWidget(telem_frame)
 
-        self.refresh_btn = QPushButton(tr("↻ Refresh State (F5)"))
-        self.refresh_btn.setAccessibleName(tr("Refresh system state"))
+        self.refresh_btn = QPushButton(tr("↻ Refresh"))
+        self.refresh_btn.setAccessibleName(tr("Refresh"))
+        self.refresh_btn.setToolTip(tr("Look at everything again (F5)"))
         self.refresh_btn.clicked.connect(self.reload_system_state)
         rl.addWidget(self.refresh_btn)
 
@@ -427,7 +436,7 @@ class MainWindow(QMainWindow):
         pb_l.setContentsMargins(14, 7, 14, 7)
         pb_l.setSpacing(10)
 
-        self.pending_lbl = QLabel(tr("0 privileged changes staged"))
+        self.pending_lbl = QLabel(tr("0 changes waiting"))
         pb_l.addWidget(self.pending_lbl, stretch=1)
 
         discard_btn = QPushButton(tr("Discard"))
@@ -456,6 +465,7 @@ class MainWindow(QMainWindow):
         self.settings_page.changed.connect(self._on_setting_changed)
 
         self.app_page.refreshRequested.connect(self.reload_system_state)
+        self.app_page.cardRequested.connect(self.show_card)
         self.app_page.reviewRequested.connect(self._open_review_dialog)
         self.apparmor_page.editor.reviewRequested.connect(self._open_review_dialog)
         self.radar_page.refreshRequested.connect(self.reload_system_state)
@@ -575,17 +585,16 @@ class MainWindow(QMainWindow):
         tx_r, rx_r = self.ebpf.total_rates
         self.radar_page.set_ebpf_state(running, msg, tx_r, rx_r, always_on=self.ebpf.always_on)
         if running:
-            self.rail_ebpf_lbl.setText(tr("● Live Monitor: Active"))
+            _state(self.rail_ebpf_lbl, "green", tr("Network monitor on"))
         else:
-            self.rail_ebpf_lbl.setText(tr("○ Live Monitor: Idle"))
+            _state(self.rail_ebpf_lbl, "gray", tr("Network monitor off"))
         self.rail_ebpf_lbl.setToolTip(msg)
 
     def _on_ebpf_tick(self) -> None:
         """Lightweight 1s refresh updating network exposure without re-reading /etc/apparmor.d."""
         tx_r, rx_r = self.ebpf.total_rates
-        self.rail_ebpf_lbl.setText(
-            tr("● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s").format(tx_r=format_bytes(tx_r), rx_r=format_bytes(rx_r))
-        )
+        self.rail_ebpf_lbl.setText(f"↑ {format_bytes(tx_r)}/s &nbsp; ↓ {format_bytes(rx_r)}/s")
+        self.rail_ebpf_lbl.setToolTip(tr("What all apps send and receive right now"))
         self.radar_page.set_ebpf_state(True, "", tx_r, rx_r, always_on=self.ebpf.always_on)
 
         if not self._cached_apps or self._closing:
@@ -704,7 +713,7 @@ class MainWindow(QMainWindow):
         self._refresh_queued = False
         self.refresh_btn.setEnabled(False)
         self.refresh_btn.setText(tr("↻ Refreshing…"))
-        self.statusBar().showMessage(tr("Refreshing AppArmor, UFW, privileges, and history…"))
+        self.statusBar().showMessage(tr("Looking at your apps…"))
 
         ebpf_map = dict(self.ebpf.traffic_by_exe) if self.ebpf.is_running else None
         worker = _StateRefreshWorker(self.db.path, ebpf_map, parent=self)
@@ -718,7 +727,7 @@ class MainWindow(QMainWindow):
     def _on_refresh_worker_finished(self) -> None:
         self._refresh_worker = None
         self.refresh_btn.setEnabled(True)
-        self.refresh_btn.setText(tr("↻ Refresh State (F5)"))
+        self.refresh_btn.setText(tr("↻ Refresh"))
         if self._refresh_queued:
             self._refresh_queued = False
             self.reload_system_state()
@@ -738,50 +747,49 @@ class MainWindow(QMainWindow):
         self.apparmor_page.editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
         self.app_page.aa_editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
 
-        repo_n = sum(1 for p in profiles if p.is_repo_owned)
-        self.rail_lsm_lbl.setText(
-            tr("● AppArmor: {value} ({repo_n} repo)").format(value="On" if snap.lsm_ok else "Off", repo_n=repo_n)
-        )
+        if snap.lsm_ok:
+            _state(self.rail_lsm_lbl, "green", tr("AppArmor on"))
+        else:
+            _state(self.rail_lsm_lbl, "red", tr("AppArmor off"))
         self.rail_lsm_lbl.setToolTip(
-            tr("apparmor.service: {svc_state} ({n_profiles} total files)").format(
-                svc_state=snap.svc_state, n_profiles=len(profiles)
-            )
+            tr("Its service is {state}; {n} profiles").format(state=snap.svc_state, n=len(profiles))
         )
 
-        ufw_on = ufw_state.service_active and ufw_state.enabled_in_conf
         fwd = snap.firewalld_state
         if fwd is not None and fwd.running:
-            self.rail_ufw_lbl.setText(tr("● firewalld: {default_zone}").format(default_zone=fwd.default_zone))
+            _state(self.rail_ufw_lbl, "green", tr("Firewall on"))
+            self.rail_ufw_lbl.setToolTip(tr("firewalld, zone {zone}").format(zone=fwd.default_zone))
+        elif ufw_state.service_active and ufw_state.enabled_in_conf:
+            _state(self.rail_ufw_lbl, "green", tr("Firewall on"))
+            n = len(ufw_state.rules)
+            self.rail_ufw_lbl.setToolTip(trn("UFW, {n} rule", "UFW, {n} rules", n).format(n=n))
         else:
-            self.rail_ufw_lbl.setText(
-                tr("● UFW: {value} ({n_rules} rules)").format(
-                    value="Active" if ufw_on else "Off", n_rules=len(ufw_state.rules)
-                )
-            )
-        self.rail_bwrap_lbl.setText(
-            tr("● bwrap: {value}").format(
-                value=tr("Missing") if not snap.bwrap_ok else tr("Blocked") if snap.bwrap_blocked else tr("Ready")
-            )
+            _state(self.rail_ufw_lbl, "amber", tr("Firewall off"))
+            self.rail_ufw_lbl.setToolTip(tr("Other machines on your network can reach whatever listens here"))
+        if not snap.bwrap_ok:
+            _state(self.rail_bwrap_lbl, "red", tr("Bubblewrap is missing"))
+            self.rail_bwrap_lbl.setToolTip(tr("Install the package bubblewrap: apps can't be sandboxed without it"))
+        elif snap.bwrap_blocked:
+            _state(self.rail_bwrap_lbl, "amber", tr("Sandboxes blocked"))
+            self.rail_bwrap_lbl.setToolTip(tr("This system stops them until you accept a sandbox on the Review page"))
+        else:
+            _state(self.rail_bwrap_lbl, "green", tr("Sandboxes ready"))
+            self.rail_bwrap_lbl.setToolTip("")
+        secure = snap.posture.secure_boot_variant == "green"
+        _state(
+            self.rail_platform_lbl,
+            "green" if secure else "gray",
+            tr("Secure Boot on") if secure else tr("Secure Boot off"),
         )
-        sb_dot = "●" if snap.posture.secure_boot_variant == "green" else "○"
-        self.rail_platform_lbl.setText(
-            tr("{sb_dot} SB: {secure_boot_state} · {tpm_state}").format(
-                sb_dot=sb_dot, secure_boot_state=snap.posture.secure_boot_state, tpm_state=snap.posture.tpm_state
-            )
-        )
-        self.rail_platform_lbl.setToolTip(
-            tr("Lockdown: {lockdown_state} · Boot: {boot_mode}").format(
-                lockdown_state=snap.posture.lockdown_state, boot_mode=snap.posture.boot_mode
-            )
-        )
+        self.rail_platform_lbl.setToolTip(tr("System Security has this and the other checks"))
 
         self.history_page.apply_history_snapshot(changes, snap.ufw_blocks)
         prob_n = sum(1 for c in changes if c.status == "problematic" and c.can_revert)
         if self._history_nav_btn is not None:
             if prob_n > 0:
-                self._history_nav_btn.setText(tr("  History && Rollback ({prob_n}⚠)").format(prob_n=prob_n))
+                self._history_nav_btn.setText(tr("  History ({prob_n}⚠)").format(prob_n=prob_n))
             else:
-                self._history_nav_btn.setText(tr("  History && Rollback"))
+                self._history_nav_btn.setText(tr("  History"))
             self._fit_rail()
 
         self.app_page.set_firewall(snap.firewall_backend, snap.firewalld_state, snap.networks)
@@ -811,19 +819,10 @@ class MainWindow(QMainWindow):
         self.posture_page.set_report(snap.posture)
         self.unused_page.set_report(snap.unused_report)
 
-        net_n = sum(1 for a in apps if a.net_report.uses_network)
-        live_n = sum(1 for a in apps if a.net_report.active_sockets > 0 or a.net_report.listening_ports)
+        held = sum(self.app_page._protection(a).holds for a in apps)
+        online = sum(a.net_report.exposure == NetExposure.LIVE for a in apps)
         self.statusBar().showMessage(
-            tr("{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · ").format(
-                n_apps=len(apps), net_n=net_n, live_n=live_n
-            )
-            + (tr("{n_profiles} AppArmor profiles · ").format(n_profiles=len(profiles)) if snap.mac.apparmor else "")
-            + (
-                tr("firewalld zone {default_zone} · ").format(default_zone=snap.firewalld_state.default_zone)
-                if snap.firewalld_state is not None and snap.firewalld_state.running
-                else tr("{n_rules} UFW rules · ").format(n_rules=len(ufw_state.rules))
-            )
-            + tr("{n_changes} DB history entries").format(n_changes=len(changes))
+            tr("{n} apps · {held} protected · {online} online now").format(n=len(apps), held=held, online=online)
         )
 
     def _on_queue_updated(self) -> None:
@@ -832,26 +831,28 @@ class MainWindow(QMainWindow):
         if count > 0:
             self.pending_lbl.setText(
                 trn(
-                    "⚡ {count} change to system files is staged. Review it and apply with your password.",
-                    "⚡ {count} changes to system files are staged. Review them and apply with your password.",
+                    "⚡ {count} change to system files is waiting. Review it and apply it with your password.",
+                    "⚡ {count} changes to system files are waiting. Review them and apply them with your password.",
                     count,
                 ).format(count=count)
             )
 
     def _show_plan_state(self, plan: Plan | None) -> None:
         if plan is None:
-            self.rail_plan_lbl.setText(tr("○ Policy: could not check"))
+            _state(self.rail_plan_lbl, "gray", tr("Policy not checked"))
             self.rail_plan_lbl.setToolTip(tr("Working out the plan failed; see the log."))
         elif not plan.items:
-            self.rail_plan_lbl.setText(tr("● Policy: in sync"))
+            _state(self.rail_plan_lbl, "green", tr("Policy in sync"))
             self.rail_plan_lbl.setToolTip(tr("The system matches its policy files and Blocker's records."))
         else:
-            self.rail_plan_lbl.setText(
+            _state(
+                self.rail_plan_lbl,
+                "amber",
                 trn(
-                    '▲ Policy: {n} change · <a href="plan">Review</a>',
-                    '▲ Policy: {n} changes · <a href="plan">Review</a>',
+                    '{n} policy change: <a href="plan">see it</a>',
+                    '{n} policy changes: <a href="plan">see them</a>',
                     len(plan.items),
-                ).format(n=len(plan.items))
+                ).format(n=len(plan.items)),
             )
             layers = ", ".join(f"{n} {tr(LAYER_LABELS[k]).lower()}" for k, n in plan.by_layer().items())
             self.rail_plan_lbl.setToolTip(

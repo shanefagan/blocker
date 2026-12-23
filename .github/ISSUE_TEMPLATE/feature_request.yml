@@ -8,12 +8,12 @@ body:
     attributes:
       label: Area
       options:
-        - Applications Workbench & Bubblewrap
-        - Network Radar & eBPF Monitor
+        - Sandboxes and permissions
+        - Network page and monitor
         - AppArmor Policies
-        - UFW Firewall
-        - Privilege & Group Inspector
-        - History & Rollback
+        - Firewall
+        - Review, Unused Apps or System Security
+        - History
         - CLI / Packaging
     validations:
       required: true

@@ -137,6 +137,11 @@ def choices_for(key: str, kernel: bool) -> list[Choice]:
     return []
 
 
+def held_by_home(key: str, bw: BwrapProfile, kernel: bool) -> bool:
+    """Nothing to choose: with a home of its own the app has none of your hidden or start-up files."""
+    return key in ("private", "startup") and bw.home_mode in ("sandbox", "tmpfs") and not kernel
+
+
 def _get(obj: object, path: str) -> Any:
     if "." in path:
         attr, sub = path.split(".", 1)
@@ -149,6 +154,9 @@ def current_index(choices: list[Choice], bw: BwrapProfile, ov: AppArmorManagedOv
     """The choice matching today's settings, or -1 when they were set some other way (e.g. unfiltered bus)."""
     for i, c in enumerate(choices):
         if all(_get(bw, f) == v for f, v in c.bwrap) and (ov is None or all(_get(ov, f) == v for f, v in c.kernel)):
+            return i
+    for i, c in enumerate(choices):  # what the kernel denies is denied, whatever the sandbox would allow
+        if ov is not None and any(v for _f, v in c.kernel) and all(_get(ov, f) == v for f, v in c.kernel):
             return i
     return -1
 

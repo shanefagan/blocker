@@ -258,19 +258,19 @@ def _elevation_reasons(
     tier = PrivilegeTier.USER
     if escalation:
         as_root = True
-        reasons.append(f"Launcher escalates to root via {escalation}")
+        reasons.append(f"Becomes root through {escalation}")
     if setuid_user == "root" or live_euid == 0:
         as_root = True
-        reasons.append("Runs with effective UID 0 (root)")
+        reasons.append("Runs as root")
     elif setuid_user:
         tier = PrivilegeTier.ELEVATED
-        reasons.append(f"Setuid binary owned by '{setuid_user}'")
+        reasons.append(f"Always runs as {setuid_user} (setuid)")
     if setgid_group:
-        reasons.append(f"Setgid binary ('{setgid_group}' group)")
+        reasons.append(f"Always runs in the group {setgid_group} (setgid)")
     if file_caps:
-        reasons.append(f"File capabilities on binary: {', '.join(file_caps)}")
+        reasons.append(f"Has file capabilities: {', '.join(file_caps)}")
     if polkit:
-        reasons.append(f"Polkit privileged helper: {', '.join(polkit[:2])}")
+        reasons.append(f"Has a helper that runs as root: {', '.join(polkit[:2])}")
     if as_root:
         tier = PrivilegeTier.ROOT
     elif setgid_group or file_caps or polkit:
@@ -281,11 +281,11 @@ def _elevation_reasons(
 def _user_reason(user_ctx: HostUserContext, groups_isolated: bool) -> str:
     who = f"{user_ctx.username} (uid={user_ctx.uid})"
     if groups_isolated:
-        return f"Runs as {who} with bwrap --unshare-user (supplementary host groups & file caps stripped)"
+        return f"Runs as {who}, in a sandbox where your groups count for nothing"
     if user_ctx.sensitive_groups:
         grp_list = ", ".join(g for g, _ in user_ctx.sensitive_groups[:6])
-        return f"Runs as {who} inheriting {len(user_ctx.groups)} groups including: {grp_list}"
-    return f"Runs as standard user {who}"
+        return f"Runs as {who}, with what these groups allow: {grp_list}"
+    return f"Runs as {who}"
 
 
 def analyze_app_privilege(
@@ -307,9 +307,9 @@ def analyze_app_privilege(
         (p.capabilities for f in app.matched_apparmor if (p := profiles_by_file.get(f)) and p.capabilities), None
     )
     if profile_caps:
-        reasons.append(f"AppArmor profile declares capabilities: {', '.join(profile_caps[:4])}")
+        reasons.append(f"Its AppArmor profile allows capabilities: {', '.join(profile_caps[:4])}")
 
-    groups_isolated = (app.is_bwrap_overridden or app.has_saved_bwrap) and app.bwrap_unshares_user
+    groups_isolated = app.is_bwrap_overridden and app.bwrap_unshares_user
     if tier == PrivilegeTier.USER:
         reasons.append(_user_reason(user_ctx, groups_isolated))
 

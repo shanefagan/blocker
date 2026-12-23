@@ -23,3 +23,4 @@ execute_after_dh_install:
 	    rm -f $$core/__pycache__/app.*; \
 	done
 	dh_apparmor --profile-name=blocker -pblocker
+	dh_apparmor --profile-name=blocker-sandbox -pblocker-core

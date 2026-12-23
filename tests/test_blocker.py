@@ -264,7 +264,7 @@ def test_root_launcher_wins_over_a_non_root_setuid_owner(monkeypatch) -> None:
     )
     rep = analyze_app_privilege(app, get_current_user_context(), polkit_index=[], profiles_by_file={})
     assert (rep.tier, rep.run_uid) == (PrivilegeTier.ROOT, 0)  # was shown as Elevated while running as root
-    assert "Setuid binary owned by 'games'" in rep.reasons
+    assert "Always runs as games (setuid)" in rep.reasons
 
 
 def test_privilege_intelligence_tiers_and_unshare_user() -> None:
@@ -328,13 +328,16 @@ def test_privilege_intelligence_tiers_and_unshare_user() -> None:
         exec_line="/usr/bin/kcalc",
         binary_path="/usr/bin/kcalc",
         binary_name="kcalc",
-        has_saved_bwrap=True,
+        is_bwrap_overridden=True,
         bwrap_unshares_user=True,
     )
     rep_iso = analyze_app_privilege(isolated_app, host_ctx, polkit_index=[], profiles_by_file={})
     assert rep_iso.tier == PrivilegeTier.USER
     assert rep_iso.groups_isolated_by_bwrap is True
-    assert "(isolated)" in rep_iso.short_label
+    assert "no groups" in rep_iso.short_label
+    isolated_app.is_bwrap_overridden, isolated_app.has_saved_bwrap = False, True  # it doesn't start in it
+    on_demand = analyze_app_privilege(isolated_app, host_ctx, polkit_index=[], profiles_by_file={})
+    assert on_demand.groups_isolated_by_bwrap is False
 
     # Ensure read_file_capabilities handles missing binaries safely
     assert read_file_capabilities(Path("/nonexistent/binary/path")) == []
@@ -416,7 +419,7 @@ def test_enforce_advisor_quiet_vs_noisy_complain_profiles() -> None:
         log_blind=False,
     )
     assert adv_unseen.ready is False
-    assert "hasn't seen this app running under the profile" in adv_unseen.summary
+    assert "hasn't seen this app run under the profile" in adv_unseen.summary
 
     # 3. Old enough (>= 7 days), observed running recently, 0 complaints -> READY
     adv_quiet = assess_promotion(
@@ -627,7 +630,7 @@ def test_elf_reader_and_network_exposure_classification() -> None:
     assert rep_live.exposure == NetExposure.LIVE
     assert rep_live.uses_network is True
     assert 6881 in rep_live.listening_ports
-    assert any("Live sockets" in s for s in rep_live.signals)
+    assert any("open connection" in s for s in rep_live.signals)
 
     # Burst network traffic detected solely via live eBPF monitor
     app_ebpf = DesktopApp(
@@ -652,7 +655,7 @@ def test_elf_reader_and_network_exposure_classification() -> None:
     )
     assert rep_ebpf.exposure == NetExposure.LIVE
     assert rep_ebpf.has_ebpf_traffic is True
-    assert any("eBPF live:" in s for s in rep_ebpf.signals)
+    assert any("monitor started" in s for s in rep_ebpf.signals)
 
     # Blocked app via bwrap --unshare-net
     app_blocked = DesktopApp(
@@ -663,12 +666,14 @@ def test_elf_reader_and_network_exposure_classification() -> None:
         binary_path="/usr/bin/discord",
         binary_name="discord",
         categories=["Network", "InstantMessaging"],
-        has_saved_bwrap=True,
+        is_bwrap_overridden=True,
         bwrap_shares_net=False,
     )
     rep_blocked = analyze_app_network(app_blocked, {}, {}, {}, {})
     assert rep_blocked.exposure == NetExposure.BLOCKED
     assert rep_blocked.is_blocked is True
+    app_blocked.is_bwrap_overridden, app_blocked.has_saved_bwrap = False, True  # it doesn't start in it
+    assert not analyze_app_network(app_blocked, {}, {}, {}, {}).is_blocked
 
     # Purely local app
     app_local = DesktopApp(
@@ -977,9 +982,9 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     with monkeypatch.context() as m:
         m.setattr(type(win.ebpf), "always_on", True)
         win._on_ebpf_state_changed(True, "")
-        assert button.text() == "Turn Off Network Monitor…"
+        assert button.isHidden()  # Settings has its switch
     win._on_ebpf_state_changed(False, "")
-    assert button.text() == "▶ Start Network Monitor"
+    assert button.text() == "▶ Start Network Monitor" and not button.isHidden()
     win.switch_to_page(8)
     assert set(win.settings_page.boxes) >= {"background", "mcp"} and "monitor" not in win.settings_page.boxes
     win.switch_to_page(4)  # History & Rollback

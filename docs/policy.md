@@ -7,7 +7,7 @@ for launches through the sandbox, and AppArmor deny rules where you ask the kern
 too. It follows the PipeWire pattern: one friendly policy on top, with plugins that speak to
 the lower layers.
 
-You never have to write one. Every change made in the app (the Permissions tab, the Bubblewrap
+You never have to write one. Every change made in the app (the Permissions tab, the Sandbox
 tab, presets, accepted AI suggestions, History reverts, rule imports) is saved to your policy
 file. Editing a file by hand is equally supported, and takes effect at the app's next launch.
 
@@ -67,7 +67,7 @@ permissions:
 
 launcher:                       # Bubblewrap-only settings
   landlock: true
-  args: []                      # extra bwrap arguments (flagged by --lint-bwrap)
+  args: []                      # extra bwrap arguments (blockerctl lint flags them)
 ```
 
 Every key is optional. A key nobody sets keeps Blocker's built-in default for the app.
@@ -103,8 +103,8 @@ is removed only when you pick a launcher-only choice in the app.
 
 ## Presets
 
-A preset is a policy without `app:`. Blocker ships five, which also appear as Quick-Harden presets
-in the app: `offline-app`, `network-app`, `media-viewer`, `strict-ephemeral` and `strict-files`. Admins can add
+A preset is a policy without `app:`. Blocker ships five, which the Sandbox tab offers
+under **Start from**: `offline-app`, `network-app`, `media-viewer`, `strict-ephemeral` and `strict-files`. Admins can add
 their own in `/etc/blocker/presets/`, and a preset with the same name in a stronger layer
 replaces a weaker one. Presets can extend other presets.
 
@@ -113,7 +113,7 @@ replaces a weaker one. Presets can extend other presets.
 Blocker ships presets for single apps in `apps/*.yaml`, next to `presets/`. Each names its app with
 `for:` (desktop IDs or program names). A
 recommendation is offered only for its app, and does nothing until you use it: pick
-**★ Recommended for ...** on the Bubblewrap tab, or
+**★ Recommended…** in the app, or
 
 ```bash
 blockerctl recommend                      # what there is for the apps installed here
@@ -286,17 +286,25 @@ offers it.
 
 ## Start-up files
 
-With `files.home: allow` the app can write your real home, and some files there run code outside
-the sandbox at the next login, shell or launch. `files.startup: read-only` (the default) keeps
-those read-only: shell start-up files, `~/.config/autostart`, systemd user units, fish and Plasma
-start-up scripts, app launchers, D-Bus services, `~/.local/bin` and `~/bin`. Use `allow` for an app
-you edit them with, such as a text editor. Blocker's own folders (`~/.config/blocker` and
-`~/.local/share/blocker`) stay read-only either way, since they decide what the sandbox is.
+With `files.home: allow` the app can write your real home, and other programs take commands from
+some files there. `files.startup: read-only` (the default) keeps those from it:
 
-Two limits: a start-up file that doesn't exist yet (say `~/.zshrc`) can still be created, and one
-that is a symlink can be replaced. The folders above are created when missing, so they can't be.
-`files.home: sandbox` avoids the question altogether. `internet-only` needs `pasta`; without it the
-app starts with no network rather than the whole one.
+- **what runs by itself**: shell start-up files, `~/.config/autostart`, systemd user units, fish's and
+  Plasma's start-up scripts, app launchers, D-Bus services, `~/.local/bin` and `~/bin`
+- **settings that hold commands or name code to load**: `kdeglobals`, KWin's and KIO's settings, GNOME's
+  (dconf), GTK's modules, `mimeapps.list`, `user-dirs.dirs`, PipeWire's and ALSA's configuration, Vulkan
+  layers, audio and video plug-ins, `~/.gitconfig` and KDE's copy of the menu
+
+They hold in two ways. Bubblewrap mounts what is there read-only. It can't do that for a file that
+doesn't exist yet or for a symbolic link, so where AppArmor runs, Blocker adds a profile to the sandbox
+(`blocker-sandbox`) that denies writing to those paths whatever is there. The app keeps the profile of
+its own. Without AppArmor, and on Ubuntu 25.04 and later, which lets no program choose its profile, an
+app could still create a `~/.bash_profile` you don't have.
+`blockerctl probe APP_ID` tries both.
+
+Use `allow` for an app you edit these files with. Blocker's own folders (`~/.config/blocker` and
+`~/.local/share/blocker`) stay read-only either way, since they decide what the sandbox is.
+`files.home: sandbox` avoids the question altogether.
 
 ## Incoming connections
 
@@ -306,9 +314,9 @@ app starts with no network rather than the whole one.
 opens each listed port the firewall blocks; firewalld ports can't be limited to a network, so an
 entry with `from:` there is a note to add a rich rule by hand. With no firewall or the firewall
 off, the plan notes the port is reachable already. Ports the policy doesn't list are never closed
-by Blocker: removing an entry leaves the rule in place for you to delete in the Firewall page.
+by Blocker: removing an entry leaves the rule in place for you to delete on the Firewall page.
 
-The app's **Network & Firewall** tab lists what the app listens on right now: the address (this
+The app's **Network** tab lists what the app listens on right now: the address (this
 machine only, a single address or every network), the service that port is usually for, whether
 that fits the app (an unknown game listening on 22 stands out), and whether the firewall lets
 other machines in, with the rule that decides it. **Allow in Policy** adds the port to the app's
@@ -374,8 +382,8 @@ each reloaded profile is loaded in the mode its file says and plans again; anyth
 is reported and the exit status is 4. A saved plan carries a digest of the exact changes and file
 contents, so it is refused if a policy file or a system file changed after it was made.
 
-In the app, the rail shows **Policy: in sync** or the number of changes with a **Review** link,
-which lists each change and its reason, previews the diff, and applies the ones you leave ticked.
+In the app, the box at the bottom of the side bar says **Policy in sync** or how many changes there are,
+with a link that lists each one with its reason and diff, and applies the ones you leave ticked.
 
 `status` exits 2 when the plan is not empty and 3 when something needs attention (an instance
 outside its sandbox, a stale launcher, a policy error or an enabled profile with missing

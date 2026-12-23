@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from blocker.backends.proc_sockets import process_sockets
+from blocker.i18n import count
 from blocker.models import (
     AppArmorMode,
     AppArmorProfile,
@@ -565,7 +566,7 @@ def _ebpf_traffic(
         rate_str = ""
         if (t.tx_rate + t.rx_rate) >= 16.0:
             rate_str = f" (↑ {format_bytes(t.tx_rate)}/s · ↓ {format_bytes(t.rx_rate)}/s)"
-        signals.append(f"eBPF live: ↑ {format_bytes(t.tx)} · ↓ {format_bytes(t.rx)}{rate_str}")
+        signals.append(f"Since the monitor started: ↑ {format_bytes(t.tx)} · ↓ {format_bytes(t.rx)}{rate_str}")
     return t
 
 
@@ -582,10 +583,10 @@ def _live_sockets(app: DesktopApp, live_sockets: dict[str, LiveExeSockets], wrap
         endpoints.extend(ls.endpoints)
         listeners.update(ls.listeners)
     if active > 0:
-        rports = ", ".join(f":{pt}" for pt in sorted(remote)[:4])
-        signals.append(f"Live sockets: {active} active" + (f" ({rports})" if rports else ""))
+        rports = ("port " if len(remote) == 1 else "ports ") + ", ".join(map(str, sorted(remote)[:4])) if remote else ""
+        signals.append(count(active, "open connection") + (f" to {rports}" if rports else ""))
     if listening:
-        signals.append(f"Listening ports: {', '.join(f':{pt}' for pt in sorted(listening)[:5])}")
+        signals.append(f"Listens on {', '.join(map(str, sorted(listening)[:5]))}")
     return active, listening, remote, endpoints, listeners
 
 
@@ -606,9 +607,7 @@ def _observed_before(
     entry = history[keys[0]]
     if quiet_now:
         ports = entry.get("ports", []) if isinstance(entry, dict) else []
-        via = "eBPF/sockets" if (isinstance(entry, dict) and entry.get("ebpf")) else "sockets"
-        pt_str = f" ({', '.join(f':{p}' for p in ports[:4])})" if ports else ""
-        signals.append(f"Observed previously via {via}{pt_str}")
+        signals.append("Seen online before" + (f" (port {', '.join(map(str, ports[:4]))})" if ports else ""))
     return True
 
 
@@ -628,11 +627,12 @@ def _linked_net_libs(
         raw_libs, uses_electron = elf_cache[bin_real]
         linked = [lib for lib in raw_libs if any(lib.startswith(pref) for pref in NETWORK_SHARED_LIB_PREFIXES)]
         if linked:
-            signals.append(f"Links network libs: {', '.join(linked[:3])}{'…' if len(linked) > 3 else ''}")
+            names = [lib.split(".so", 1)[0] for lib in linked[:3]]
+            signals.append(f"Uses {', '.join(names)}{'…' if len(linked) > 3 else ''}")
         if uses_electron:
-            signals.append("Electron / Chromium runtime")
+            signals.append("Built on Electron or Chromium")
     if app.binary_name.lower() in KNOWN_NET_RUNTIMES and not linked:
-        signals.append(f"Networked runtime ({app.binary_name})")
+        signals.append(f"{app.binary_name} programs often use the network")
     return linked
 
 
@@ -640,14 +640,14 @@ def _metadata_hints(app: DesktopApp, signals: list[str]) -> bool:
     """5 and 6. Desktop categories, URL handlers and UFW presets that imply network use."""
     net_cats = [c for c in app.categories if c in NETWORK_DESKTOP_CATEGORIES]
     if net_cats:
-        signals.append(f"Desktop category: {', '.join(net_cats[:2])}")
+        signals.append(f"Listed under {', '.join(net_cats[:2])}")
     schemes = [
         m.split("/", 1)[1] for m in app.mime_types if any(m.startswith(s) for s in NETWORK_URL_SCHEMES) and "/" in m
     ]
     if schemes:
-        signals.append(f"Handles network URIs: {', '.join(schemes[:3])}")
+        signals.append(f"Opens links: {', '.join(schemes[:3])}")
     if app.matched_ufw_presets:
-        signals.append(f"UFW port preset: {', '.join(app.matched_ufw_presets[:2])}")
+        signals.append(f"UFW has a preset for it: {', '.join(app.matched_ufw_presets[:2])}")
     return bool(net_cats or schemes or app.matched_ufw_presets)
 
 
@@ -662,7 +662,7 @@ def _apparmor_blocks_network(app: DesktopApp, profiles_by_file: dict[str, AppArm
         if prof.mode == AppArmorMode.ENFORCE and ov.deny_network_ipv4 and ov.deny_network_ipv6:
             blocks = True
         if any(not r.startswith("deny") for r in prof.network_rules) or "nameservice" in prof.abstractions:
-            signals.append(f"AppArmor '{prof.filename}' declares network rules")
+            signals.append("Its AppArmor profile mentions the network")
             break
     return blocks
 
@@ -691,16 +691,17 @@ def analyze_app_network(
     hinted = _metadata_hints(app, signals)
     aa_blocks = _apparmor_blocks_network(app, profiles_by_file, signals)
 
-    bwrap_blocks = (app.is_bwrap_overridden or app.has_saved_bwrap) and not app.bwrap_shares_net
+    # Only a sandbox it always starts in: one that is merely saved changes nothing for a normal start
+    bwrap_blocks = app.is_bwrap_overridden and not app.bwrap_shares_net
     if bwrap_blocks:
-        signals.insert(0, "Blocked via bwrap (--unshare-net)")
+        signals.insert(0, "Its sandbox has no network")
     if aa_blocks:
-        signals.insert(0, "Blocked via AppArmor (deny network)")
+        signals.insert(0, "AppArmor denies it the network")
     is_blocked = aa_blocks or bwrap_blocks
     is_live = not quiet_now
     uses_network = is_live or observed or bool(linked_net) or hinted or app.binary_name.lower() in KNOWN_NET_RUNTIMES
 
-    if is_blocked:
+    if is_blocked and not active:  # (one that was open before, or runs outside its sandbox, is still online)
         exposure = NetExposure.BLOCKED
     elif is_live:
         exposure = NetExposure.LIVE

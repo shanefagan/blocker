@@ -87,6 +87,16 @@ def with_recommendation(profile: BwrapProfile, preset: str, *, strict: bool) -> 
     return apply_bwrap_preset(out, STRICT) if strict else out
 
 
+def proposed(app: DesktopApp) -> tuple[BwrapProfile, Recommendation | None]:
+    """The app's sandbox, or the one to offer an app that has none: its recommendation if there is one
+    (returned too, for `extend` when the sandbox is saved), else Blocker's defaults."""
+    from blocker.backends.bwrap import load_bwrap_profile
+
+    profile = load_bwrap_profile(app)
+    rec = None if app.has_saved_bwrap or app.is_bwrap_overridden else for_app(app)
+    return (with_recommendation(profile, rec.preset, strict=False) if rec is not None else profile), rec
+
+
 def extend(app_id: str, preset: str, *, strict: bool) -> None:
     """Build the app's policy on its recommendation."""
     if strict:

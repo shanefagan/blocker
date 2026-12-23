@@ -10,9 +10,6 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 - [ ] **Formats that stay.** Write down what 1.x keeps stable (policy files, `blockerctl` output with
       `--json` and its exit codes, the D-Bus interface, the history database) and test it against
       files saved by older versions.
-- [ ] **Docs for people who don't know the project:** known limits in one place, new screenshots, and
-      a README half as long.
-
 ## Should be done
 
 - [ ] SELinux denials turned into readable suggestions, as AppArmor's are.
@@ -28,10 +25,15 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 
 - A web interface on the system service, for one remote machine; read-only first.
 - Managing several machines.
+- Without AppArmor, and on Ubuntu 25.04 and later: keep apps from creating start-up files that don't exist yet.
 - Translations: the texts are ready, `po/blocker.pot` is the template.
 
 ## Done on the way
 
+- [x] Docs for people who don't know the project: a short README, a guide by page and
+      [what Blocker can't do](docs/limits.md) in one place (0.36.0)
+- [x] An app that may write your home folder can't leave something there that runs outside its sandbox,
+      where AppArmor runs (0.36.0)
 - [x] A review of everything that runs as root: the helper, the service, the SELinux module writer
       and the monitor, each fed malformed input in `tests/test_root_input.py` (0.35.0)
 - [x] Removing Blocker breaks nothing, and `blockerctl undo-all` puts everything back (0.33.0)

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from blocker import settings
-from blocker.backends import drives, hidden_home, portal_files
+from blocker.backends import drives, hidden_home, portal_files, startup_guard
 from blocker.backends.bwrap import hidden_paths
 from blocker.helper.netmon import WATCH_PATH
 from blocker.i18n import tr
@@ -87,7 +87,7 @@ def _never_offered(rel: str) -> bool:
     from blocker.backends import bwrap
 
     never = [*bwrap.SENSITIVE_HOME_DIRS, *bwrap.BLOCKER_HOME_DIRS, *(p for p, _ in bwrap.PRIVATE_HOME_PATHS)]
-    never += [*bwrap.STARTUP_HOME_DIRS, *bwrap.STARTUP_HOME_FILES]
+    never += [*startup_guard.STARTUP_DIRS, *startup_guard.STARTUP_FILES]
     return any(rel == n or rel.startswith(f"{n}/") or n.startswith(f"{rel}/") for n in never)
 
 

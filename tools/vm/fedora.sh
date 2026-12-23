@@ -88,7 +88,7 @@ want "the sandbox probe passes" "PASS +keyctl" cat /tmp/probe.log
 want "no probe check fails" "^0$" grep -c FAIL /tmp/probe.log
 want "Blocker itself isn't denied anything" "^0$" sh -c "journalctl -b --no-pager -o cat -g 'avc: +denied' | grep -c 'comm=\"\\(blockerd\\|blocker-apply\\|blocker-netmon\\|blockerctl\\)'"
 
-sandboxes_and_removal dnf -y -q remove blocker-core
+STARTUP=WARN sandboxes_and_removal dnf -y -q remove blocker-core # (only AppArmor can hold files that don't exist yet)
 want "the internet is back for the limited app" "got 200" "${fetch[@]}"
 want "no SELinux module is left" "^0$" sh -c 'semodule -lfull | grep -c blocker_'
 want "labels are the normal ones" "bin_t" ls -Z /usr/bin/lab-fetch

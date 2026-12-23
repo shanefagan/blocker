@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blocker"
-version = "0.35.0"
+version = "0.36.0"
 description = "Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)"
 readme = "README.md"
 license = "MIT"
@@ -59,6 +59,8 @@ include = [
     "packaging/blockerd",
     "packaging/blocker-netmon",
     "README.md",
+    "docs/guide.md",
+    "docs/limits.md",
     "docs/policy.md",
     "docs/service.md",
     "docs/selinux.md",

@@ -1,6 +1,19 @@
 # The network monitor is off until you turn it on. When it runs, an update restarts it.
 
+# What sandboxed apps must not write in your home folder. (apparmor.service loads it at boot too)
+_aa_running() {
+    [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1
+}
+
+post_install() {
+    if _aa_running; then
+        apparmor_parser -r -T -W /etc/apparmor.d/blocker-sandbox 2>/dev/null \
+            || echo ":: Could not load the AppArmor profile blocker-sandbox now; it loads at the next boot."
+    fi
+}
+
 post_upgrade() {
+    post_install
     [ -d /run/systemd/system ] && systemctl try-restart blocker-netmon.service 2>/dev/null
     return 0
 }
@@ -9,6 +22,7 @@ pre_remove() {
     [ -d /run/systemd/system ] && systemctl disable --now blocker-netmon.service 2>/dev/null
     # Without this, apps with SELinux limits would keep them with no way left to change them
     [ -d /var/lib/blocker/selinux ] && /usr/bin/python3 -I -m blocker.helper.selinux_module remove-all
+    _aa_running && apparmor_parser -R /etc/apparmor.d/blocker-sandbox 2>/dev/null
     return 0
 }
 

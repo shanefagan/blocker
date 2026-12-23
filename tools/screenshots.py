@@ -46,6 +46,7 @@ from blocker.backends.mac import MacSupport  # noqa: E402
 from blocker.backends.risk import Reason, Risk, assess, protection_label  # noqa: E402
 from blocker.backends.system_posture import PostureCheck, SystemPostureReport  # noqa: E402
 from blocker.backends.unused_apps import PackageMeta, UnusedGroup, UnusedReport  # noqa: E402
+from blocker.i18n import count  # noqa: E402
 from blocker.models import (  # noqa: E402
     AppArmorProfile,
     AppNetworkReport,
@@ -70,9 +71,9 @@ GROUPS = [("video", "GPU & V4L2 camera nodes"), ("audio", "direct ALSA sound dev
 def _user(**kw) -> AppPrivilegeReport:
     isolated = kw.get("groups_isolated_by_bwrap", False)
     reason = (
-        "Runs as alex (uid=1000) with bwrap --unshare-user (host groups dropped)"
+        "Runs as alex (uid=1000), in a sandbox where your groups count for nothing"
         if isolated
-        else "Runs as alex (uid=1000) inheriting 2 groups: video, audio"
+        else "Runs as alex (uid=1000), with what these groups allow: video, audio"
     )
     return AppPrivilegeReport(
         tier=PrivilegeTier.USER,
@@ -93,19 +94,20 @@ def _net(kind: str, *, peers=(), listen=(), libs=("libQt6Network.so.6",)) -> App
         kind, NetExposure.LOCAL
     )
     signals = []
+    ports, listens = sorted({p for _, p, _ in peers}), sorted({p for _, _, p in listen})
     if eps:
-        signals.append(f"Live sockets: {len(eps)} active")
-    if listen:
-        signals.append("Listening ports: " + ", ".join(f":{p}" for _, _, p in listen))
+        signals.append(f"{count(len(eps), 'open connection')} to port {', '.join(map(str, ports))}")
+    if listens:
+        signals.append("Listens on " + ", ".join(map(str, listens)))
     if kind != "local":
-        signals.append("Links network libs: " + ", ".join(libs))
+        signals.append("Uses " + ", ".join(lib.split(".so")[0] for lib in libs))
     return AppNetworkReport(
         exposure=exposure,
         uses_network=kind in ("live", "net"),
         is_blocked=kind == "cut",
         active_sockets=len(eps),
-        listening_ports=[p for _, _, p in listen],
-        remote_ports=[p for _, p, _ in peers],
+        listening_ports=listens,
+        remote_ports=ports,
         live_endpoints=eps,
         listeners=list(listen),
         linked_net_libs=list(libs) if kind != "local" else [],
@@ -217,7 +219,7 @@ def demo_apps() -> list[DesktopApp]:
                 tier=PrivilegeTier.ELEVATED,
                 run_user="alex",
                 polkit_actions=["org.kde.kinfocenter.dmidecode.exec"],
-                reasons=["Polkit helper: org.kde.kinfocenter.dmidecode.exec"],
+                reasons=["Has a helper that runs as root: org.kde.kinfocenter.dmidecode.exec"],
             ),
         ),
         _app(
@@ -226,7 +228,7 @@ def demo_apps() -> list[DesktopApp]:
             "partitionmanager",
             "partitionmanager",
             priv_report=AppPrivilegeReport(
-                tier=PrivilegeTier.ROOT, run_user="root", reasons=["Starts its helper through pkexec as root"]
+                tier=PrivilegeTier.ROOT, run_user="root", reasons=["Becomes root through pkexec"]
             ),
         ),
         _app(
@@ -257,7 +259,7 @@ def demo_apps() -> list[DesktopApp]:
                 tier=PrivilegeTier.ELEVATED,
                 run_user="alex",
                 file_caps=["cap_dac_read_search", "cap_perfmon"],
-                reasons=["File capabilities on binary: cap_dac_read_search, cap_perfmon"],
+                reasons=["Has file capabilities: cap_dac_read_search, cap_perfmon"],
             ),
         ),
         _app("vlc", "VLC media player", "vlc", "vlc", "net"),

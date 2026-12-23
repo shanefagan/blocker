@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QEventLoop, Qt, QThread
+from PySide6.QtCore import QEventLoop, Qt, QThread, QTimer
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -78,7 +78,7 @@ class StatusBadge(QLabel):
 
 
 class MetricTile(QFrame):
-    """Compact posture summary tile used in the Network Radar and Workbench headers."""
+    """Compact posture summary tile used on the Network page and in an app's header."""
 
     def __init__(
         self,
@@ -180,10 +180,8 @@ class PanelBox(QFrame):
         else:
             hdr.addStretch(1)
 
-        self.header_actions = QHBoxLayout()
-        self.header_actions.setSpacing(6)
-        hdr.addLayout(self.header_actions)
-        self.body_layout.addLayout(hdr)
+        if title or subtitle:
+            self.body_layout.addLayout(hdr)
         self._apply_style()
 
     def _apply_style(self) -> None:
@@ -209,8 +207,7 @@ class CheckItem(QWidget):
         on_change=None,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent)
-        self.setStyleSheet("background: transparent;")
+        super().__init__(parent)  # (no style sheet here: it would reach the box to tick and hide it)
         vbox = QVBoxLayout(self)
         vbox.setContentsMargins(2, 2, 2, 2)
         vbox.setSpacing(1)
@@ -284,6 +281,41 @@ class BannerBox(QFrame):
 
     def restyle(self) -> None:
         self.set_variant(self._variant)
+
+
+class _Notice(QLabel):
+    """One line at the bottom of a window that goes away by itself."""
+
+    SHOWN_MS = 5000
+
+    def __init__(self, window: QWidget) -> None:
+        super().__init__(window)
+        self.setObjectName("Notice")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._timer = QTimer(self, singleShot=True, interval=self.SHOWN_MS)
+        self._timer.timeout.connect(self.hide)
+        self.hide()
+
+    def say(self, text: str) -> None:
+        bg, fg = theme.tone("green")
+        self.setStyleSheet(
+            f"QLabel#Notice {{ background-color: {bg}; color: {fg}; border: 1px solid {fg}; "
+            "border-radius: 6px; padding: 8px 16px; font-weight: 600; }"
+        )
+        self.setText(text)
+        self.adjustSize()
+        window = self.parentWidget()
+        self.move((window.width() - self.width()) // 2, window.height() - self.height() - 44)
+        self.show()
+        self.raise_()
+        self._timer.start()
+
+
+def notice(widget: QWidget, text: str) -> None:
+    """Say that something was done, without a window to click away. What went wrong gets a real one."""
+    window = widget.window()
+    label = window.findChild(_Notice) or _Notice(window)
+    label.say(text)
 
 
 class _CallThread(QThread):

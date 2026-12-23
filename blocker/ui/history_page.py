@@ -1,4 +1,4 @@
-"""History & Rollback workbench: inspect SQLite change timeline, flag/detect issues, and revert."""
+"""The History page: every change with its diff, the problems found after it, and undoing it."""
 
 from __future__ import annotations
 
@@ -30,13 +30,14 @@ from blocker.backends.history_db import (
     read_recent_ufw_blocks,
 )
 from blocker.backends.polkit import ChangeQueue
-from blocker.i18n import tr, trn
+from blocker.i18n import N_, tr, trn
 from blocker.ui.diff_dialog import DiffHighlighter
 from blocker.ui.widgets import (
     MetricTile,
     PanelBox,
     StatusBadge,
     make_filter_tabs,
+    notice,
     qcolor_for_variant,
     run_off_gui_thread,
 )
@@ -66,9 +67,30 @@ class _RevertWorker(QThread):
             if not ok:
                 errors.append(f"#{cid}: {msg}")
         n = len(self._change_ids)
-        self.finishedRevert.emit(
-            not errors, trn("Rolled back {n} change.", "Rolled back {n} changes.", n).format(n=n), errors
-        )
+        self.finishedRevert.emit(not errors, trn("Undid {n} change.", "Undid {n} changes.", n).format(n=n), errors)
+
+
+LAYERS = {
+    "bwrap": N_("Sandbox"),
+    "launcher": N_("Menu entry"),
+    "apparmor": N_("AppArmor"),
+    "selinux": N_("SELinux"),
+    "ufw": N_("Firewall"),
+    "firewalld": N_("Firewall"),
+    "auditd": N_("AppArmor log"),
+    "monitor": N_("Monitor"),
+    "mixed": N_("Several"),
+}
+
+
+def _when(ts: float) -> str:
+    """Today 14:03, Yesterday 14:03, or the date and time."""
+    then, now = time.localtime(ts), time.time()
+    clock = time.strftime("%H:%M", then)
+    for days, word in ((0, tr("Today {clock}")), (1, tr("Yesterday {clock}"))):
+        if then[:3] == time.localtime(now - days * 86400)[:3]:
+            return word.format(clock=clock)
+    return time.strftime("%Y-%m-%d %H:%M", then)
 
 
 class HistoryPage(QWidget):
@@ -92,10 +114,10 @@ class HistoryPage(QWidget):
         # Top KPI Metric Strip
         metrics = QHBoxLayout()
         metrics.setSpacing(10)
-        self.tile_total = MetricTile(tr("Recorded Changes"), "0", str(self.db.path), "blue")
-        self.tile_active = MetricTile(tr("Active Changes"), "0", tr("Can be rolled back anytime"), "teal")
-        self.tile_prob = MetricTile(tr("Problematic"), "0", tr("Crash / AppArmor DENIED / flagged"), "gray")
-        self.tile_rev = MetricTile(tr("Rolled Back"), "0", tr("Previously reverted changes"), "purple")
+        self.tile_total = MetricTile(tr("Changes"), "0", str(self.db.path), "blue")
+        self.tile_active = MetricTile(tr("Applied"), "0", tr("Can be undone"), "teal")
+        self.tile_prob = MetricTile(tr("Problems"), "0", tr("Followed by a crash, denials or errors"), "gray")
+        self.tile_rev = MetricTile(tr("Undone"), "0", tr("Taken back"), "purple")
         for t in (self.tile_total, self.tile_active, self.tile_prob, self.tile_rev):
             metrics.addWidget(t, stretch=1)
         root.addLayout(metrics)
@@ -104,17 +126,17 @@ class HistoryPage(QWidget):
         bar = QHBoxLayout()
         bar.setSpacing(8)
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText(tr("Filter history by app, profile, or rule…"))
+        self.search_edit.setPlaceholderText(tr("Search changes…"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._populate_table)
         bar.addWidget(self.search_edit, stretch=1)
 
-        scan_btn = QPushButton(tr("Scan Journal for Issues"))
-        scan_btn.setToolTip(tr("Correlate journalctl AppArmor DENIED logs and profile checks with recent changes"))
+        scan_btn = QPushButton(tr("Look for Problems"))
+        scan_btn.setToolTip(tr("Checks the system log for denials and errors that followed a change"))
         scan_btn.clicked.connect(self._run_problem_scan)
         bar.addWidget(scan_btn)
 
-        self.revert_prob_btn = QPushButton(tr("↺ Revert All Problematic"))
+        self.revert_prob_btn = QPushButton(tr("↺ Undo All Problems"))
         self.revert_prob_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.revert_prob_btn.clicked.connect(self._revert_all_problematic)
         bar.addWidget(self.revert_prob_btn)
@@ -126,13 +148,13 @@ class HistoryPage(QWidget):
 
         self.filter_tabs = make_filter_tabs(
             [
-                (tr("All History"), "all"),
-                (tr("⚠ Problematic"), "problematic"),
-                (tr("Active"), "active"),
-                (tr("Bubblewrap"), "bwrap"),
+                (tr("All"), "all"),
+                (tr("⚠ Problems"), "problematic"),
+                (tr("Can Be Undone"), "active"),
+                (tr("Sandbox"), "bwrap"),
                 (tr("AppArmor"), "apparmor"),
                 (tr("Firewall"), "firewall"),
-                (tr("Reverted"), "reverted"),
+                (tr("Undone"), "reverted"),
             ],
             self,
         )
@@ -144,9 +166,7 @@ class HistoryPage(QWidget):
         root.addWidget(splitter, stretch=1)
 
         self.table = QTableWidget(0, 6, splitter)
-        self.table.setHorizontalHeaderLabels(
-            [tr("ID"), tr("Timestamp"), tr("Layer"), tr("Subject"), tr("Change Summary"), tr("Status")]
-        )
+        self.table.setHorizontalHeaderLabels([tr("#"), tr("When"), tr("Where"), tr("What"), tr("Change"), tr("Status")])
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -162,27 +182,28 @@ class HistoryPage(QWidget):
         self.table.currentCellChanged.connect(lambda row, *_: self._on_row_selected(row))
 
         # Bottom Inspector Panel
-        insp = PanelBox(tr("Snapshot & Rollback Inspector"))
+        insp = PanelBox(tr("Details"))
         act_row = QHBoxLayout()
         act_row.setSpacing(8)
-        self.sel_title_lbl = QLabel(tr("Select a recorded change above"))
+        self.sel_title_lbl = QLabel(tr("Select a change above"))
         tf = self.sel_title_lbl.font()
         tf.setWeight(QFont.Weight.Bold)
         self.sel_title_lbl.setFont(tf)
+        self.sel_title_lbl.setTextFormat(Qt.TextFormat.PlainText)
         act_row.addWidget(self.sel_title_lbl, stretch=1)
 
         self.sel_badge = StatusBadge("—", "gray")
         act_row.addWidget(self.sel_badge)
 
-        self.flag_btn = QPushButton(tr("Flag as Problematic…"))
+        self.flag_btn = QPushButton(tr("Mark as a Problem…"))
         self.flag_btn.clicked.connect(self._flag_selected_problematic)
         act_row.addWidget(self.flag_btn)
 
-        self.stage_undo_btn = QPushButton(tr("Stage Rollback to Queue"))
+        self.stage_undo_btn = QPushButton(tr("Undo with Other Changes"))
         self.stage_undo_btn.clicked.connect(self._stage_selected_rollback)
         act_row.addWidget(self.stage_undo_btn)
 
-        self.revert_now_btn = QPushButton(tr("↺ Revert This Change Now"))
+        self.revert_now_btn = QPushButton(tr("↺ Undo This Change"))
         self.revert_now_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 14px; }")
         self.revert_now_btn.clicked.connect(self._revert_selected_now)
         act_row.addWidget(self.revert_now_btn)
@@ -199,12 +220,12 @@ class HistoryPage(QWidget):
         self.diff_view.setReadOnly(True)
         self.diff_view.setFont(mono)
         self._highlighter = DiffHighlighter(self.diff_view.document())
-        bottom_tabs.addTab(self.diff_view, tr("Recorded Snapshot Diff && Incidents"))
+        bottom_tabs.addTab(self.diff_view, tr("What Changed"))
 
         self.ufw_log_view = QPlainTextEdit()
         self.ufw_log_view.setReadOnly(True)
         self.ufw_log_view.setFont(mono)
-        bottom_tabs.addTab(self.ufw_log_view, tr("Recent [UFW BLOCK] Kernel Log"))
+        bottom_tabs.addTab(self.ufw_log_view, tr("Blocked by the Firewall"))
 
         insp.body_layout.addWidget(bottom_tabs, stretch=1)
         splitter.addWidget(insp)
@@ -223,14 +244,14 @@ class HistoryPage(QWidget):
         prob = sum(1 for r in self._records if r.status == "problematic")
         rev = sum(1 for r in self._records if r.status == "reverted")
 
-        self.tile_total.set_metric(str(total), tr("Recorded in {name}").format(name=self.db.path.name), "blue")
-        self.tile_active.set_metric(str(active), tr("Changes that can be rolled back"), "teal")
+        self.tile_total.set_metric(str(total), tr("All that Blocker did here"), "blue")
+        self.tile_active.set_metric(str(active), tr("Can be undone"), "teal")
         self.tile_prob.set_metric(
             str(prob),
-            tr("Followed by a crash, denials or a compile error"),
+            tr("Followed by a crash, denials or errors"),
             "red" if prob else "green",
         )
-        self.tile_rev.set_metric(str(rev), tr("Changes rolled back"), "purple")
+        self.tile_rev.set_metric(str(rev), tr("Taken back"), "purple")
         self.revert_prob_btn.setEnabled(prob > 0)
 
         self.ufw_log_view.setPlainText(
@@ -282,12 +303,10 @@ class HistoryPage(QWidget):
             self._displayed.append(rec)
 
             self.table.setItem(row, 0, QTableWidgetItem(f"#{rec.id}"))
-            ts_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(rec.created_at))
-            self.table.setItem(row, 1, QTableWidgetItem(ts_str))
-
-            layer_item = QTableWidgetItem(rec.layer.upper())
-            layer_item.setFont(bold)
-            self.table.setItem(row, 2, layer_item)
+            when_item = QTableWidgetItem(_when(rec.created_at))
+            when_item.setToolTip(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(rec.created_at)))
+            self.table.setItem(row, 1, when_item)
+            self.table.setItem(row, 2, QTableWidgetItem(tr(LAYERS.get(rec.layer, rec.layer))))
             self.table.setItem(row, 3, QTableWidgetItem(rec.subject))
 
             summary = rec.title
@@ -296,9 +315,9 @@ class HistoryPage(QWidget):
             self.table.setItem(row, 4, QTableWidgetItem(summary))
 
             st_map = {
-                "applied": ("● Applied", "green"),
-                "problematic": ("⚠ Problematic", "red"),
-                "reverted": ("↺ Reverted", "gray"),
+                "applied": (tr("● Applied"), "green"),
+                "problematic": (tr("⚠ Problem"), "red"),
+                "reverted": (tr("↺ Undone"), "gray"),
             }
             st_txt, st_var = st_map.get(rec.status, (rec.status, "gray"))
             st_item = QTableWidgetItem(st_txt)
@@ -321,9 +340,9 @@ class HistoryPage(QWidget):
 
     def _on_row_selected(self, row: int) -> None:
         if not (0 <= row < len(self._displayed)):
-            self.sel_title_lbl.setText(tr("No recorded changes match the current filter"))
+            self.sel_title_lbl.setText(tr("No changes match"))
             self.sel_badge.set_badge("—", "gray")
-            self.diff_view.setPlainText("# Changes you apply in Blocker will appear here with full rollback snapshots.")
+            self.diff_view.setPlainText(tr("Everything you change in Blocker is listed here and can be undone."))
             self.revert_now_btn.setEnabled(False)
             self.stage_undo_btn.setEnabled(False)
             self.flag_btn.setEnabled(False)
@@ -332,9 +351,9 @@ class HistoryPage(QWidget):
         rec = self._displayed[row]
         self.sel_title_lbl.setText(f"#{rec.id} · {rec.title}")
         bmap = {
-            "applied": ("Applied", "green"),
-            "problematic": ("Problematic", "red"),
-            "reverted": ("Reverted", "gray"),
+            "applied": (tr("Applied"), "green"),
+            "problematic": (tr("Problem"), "red"),
+            "reverted": (tr("Undone"), "gray"),
         }
         self.sel_badge.set_badge(*bmap.get(rec.status, (rec.status, "gray")))
         self.diff_view.setPlainText(self.db.format_change_diff(rec))
@@ -350,15 +369,14 @@ class HistoryPage(QWidget):
         if findings:
             QMessageBox.warning(
                 self,
-                tr("Problematic Changes Detected"),
-                tr("Blocker correlated the following errors/denials with recent changes:\n\n")
-                + "\n".join(f"• {f}" for f in findings[:8]),
+                tr("Problems Found"),
+                tr("These followed a recent change:\n\n") + "\n".join(f"• {f}" for f in findings[:8]),
             )
         else:
             QMessageBox.information(
                 self,
-                tr("No New Issues Found"),
-                tr("Scanned AppArmor profiles and journalctl logs — no new denials or syntax errors found."),
+                tr("No Problems Found"),
+                tr("No new denials in the log, and every profile is valid."),
             )
 
     def _flag_selected_problematic(self) -> None:
@@ -383,16 +401,15 @@ class HistoryPage(QWidget):
             return
         inv_actions = self.db.build_rollback_privileged_actions(rec)
         if not inv_actions:
-            QMessageBox.information(self, tr("Nothing to Stage"), tr("No reversible operations found for this entry."))
+            QMessageBox.information(self, tr("Nothing to Undo"), tr("This change left nothing to undo."))
             return
         for act in inv_actions:
             self.queue.stage(act)
-        QMessageBox.information(
+        notice(
             self,
-            tr("Rollback Staged"),
             trn(
-                "Staged {n} step to roll back change #{id}.",
-                "Staged {n} steps to roll back change #{id}.",
+                "Undoing change #{id} now waits with your other changes ({n} step).",
+                "Undoing change #{id} now waits with your other changes ({n} steps).",
                 len(inv_actions),
             ).format(n=len(inv_actions), id=rec.id),
         )
@@ -402,7 +419,7 @@ class HistoryPage(QWidget):
             return
         self.revert_now_btn.setEnabled(False)
         self.revert_prob_btn.setEnabled(False)
-        self.revert_now_btn.setText(tr("Rolling back…"))
+        self.revert_now_btn.setText(tr("Undoing…"))
 
         worker = _RevertWorker(self.db, change_ids, parent=self, force=force)
         worker.finishedRevert.connect(
@@ -416,23 +433,23 @@ class HistoryPage(QWidget):
         self, ok: bool, msg: str, errors: list[str], *, is_bulk: bool, change_ids: list[int] | None = None
     ) -> None:
         self._revert_worker = None
-        self.revert_now_btn.setText(tr("↺ Revert This Change Now"))
+        self.revert_now_btn.setText(tr("↺ Undo This Change"))
         self.reload_history()
         self.stateRestored.emit()
         if is_bulk:
             if errors:
                 QMessageBox.warning(
-                    self, tr("Partial Rollback"), tr("Some changes could not be reverted:\n") + "\n".join(errors)
+                    self, tr("Not Everything Was Undone"), tr("These couldn't be undone:\n") + "\n".join(errors)
                 )
             else:
-                QMessageBox.information(self, tr("All Problematic Changes Reverted"), msg)
+                notice(self, msg)
         elif ok:
-            QMessageBox.information(self, tr("Reverted"), msg)
+            notice(self, msg)
         elif "changed since this transaction" in msg and change_ids:
             ans = QMessageBox.warning(
                 self,
                 tr("Files Changed Since"),
-                tr("{msg}\n\nRevert anyway and overwrite those later changes?").format(msg=msg),
+                tr("{msg}\n\nUndo it anyway and lose those later changes?").format(msg=msg),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -473,8 +490,8 @@ class HistoryPage(QWidget):
             return
         ans = QMessageBox.question(
             self,
-            tr("Confirm Rollback"),
-            tr("Revert change #{id} now?\n\n{title}").format(id=rec.id, title=rec.title),
+            tr("Undo This Change?"),
+            tr("Undo change #{id}?\n\n{title}").format(id=rec.id, title=rec.title),
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
@@ -486,10 +503,10 @@ class HistoryPage(QWidget):
             return
         ans = QMessageBox.question(
             self,
-            tr("Revert All Problematic Changes"),
+            tr("Undo All Problems?"),
             trn(
-                "Roll back the {n} flagged change?",
-                "Roll back the {n} flagged changes, newest first?",
+                "Undo the {n} change that was followed by problems?",
+                "Undo the {n} changes that were followed by problems, newest first?",
                 len(prob_list),
             ).format(n=len(prob_list)),
         )

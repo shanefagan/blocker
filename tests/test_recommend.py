@@ -189,6 +189,13 @@ def test_only_files_the_sandbox_cannot_see_are_handed_over(tmp_path, monkeypatch
     assert out == [*args[:2], "/run/user/1/doc/abc/a b.txt", *args[3:]]
 
 
+def test_an_argument_that_is_no_file_name_is_passed_on(monkeypatch):
+    monkeypatch.setattr(portal_files, "export_file", lambda *a: (_ for _ in ()).throw(AssertionError))
+    prof = BwrapProfile(app_id="a.b.C", home_mode="allow")
+    args = ["-c", "import os\n" + "x = 1\n" * 2000, "a\0b", "/proc/self/attr/apparmor/current"]
+    assert portal_files.forward_files(args, prof) == (args, [])
+
+
 def test_a_refused_file_is_a_warning(tmp_path, monkeypatch):
     f = tmp_path / "x.txt"
     f.write_text("x")

@@ -39,10 +39,10 @@ class SystemPosturePage(QWidget):
         # Top KPI Metric Strip
         metrics = QHBoxLayout()
         metrics.setSpacing(10)
-        self.tile_sb = MetricTile(tr("UEFI Secure Boot"), "—", tr("Verified boot / anti-cheat prerequisite"), "gray")
-        self.tile_tpm = MetricTile(tr("TPM 2.0"), "—", tr("Hardware/firmware attestation module"), "gray")
-        self.tile_lock = MetricTile(tr("Kernel Lockdown"), "—", tr("Integrity / confidentiality LSM"), "gray")
-        self.tile_score = MetricTile(tr("Hardening Checks"), "—", tr("Active kernel & hardware protections"), "blue")
+        self.tile_sb = MetricTile(tr("UEFI Secure Boot"), "—", tr("Only signed systems start"), "gray")
+        self.tile_tpm = MetricTile(tr("TPM 2.0"), "—", tr("Security chip"), "gray")
+        self.tile_lock = MetricTile(tr("Kernel Lockdown"), "—", tr("Limits what root can do to the kernel"), "gray")
+        self.tile_score = MetricTile(tr("Checks"), "—", tr("Protections that are on"), "blue")
         for t in (self.tile_sb, self.tile_tpm, self.tile_lock, self.tile_score):
             metrics.addWidget(t, stretch=1)
         root.addLayout(metrics)
@@ -53,9 +53,9 @@ class SystemPosturePage(QWidget):
         self.filter_tabs = make_filter_tabs(
             [
                 (tr("All Checks"), "all"),
-                (tr("Platform && Anti-Cheat"), "platform"),
-                (tr("Kernel && LSM"), "kernel"),
-                (tr("Memory && Hardware"), "hardware"),
+                (tr("Boot and Firmware"), "platform"),
+                (tr("Kernel"), "kernel"),
+                (tr("Hardware"), "hardware"),
             ],
             self,
         )
@@ -67,14 +67,14 @@ class SystemPosturePage(QWidget):
         self.copy_btn.clicked.connect(self._copy_report)
         bar.addWidget(self.copy_btn)
 
-        refresh_btn = QPushButton(tr("↻ Re-Scan"))
+        refresh_btn = QPushButton(tr("↻ Check Again"))
         refresh_btn.clicked.connect(self.refreshRequested.emit)
         bar.addWidget(refresh_btn)
         root.addLayout(bar)
 
         # Main Checks Table
         self.table = QTableWidget(0, 4, self)
-        self.table.setHorizontalHeaderLabels([tr("Security Feature"), tr("Status"), tr("Current Value"), tr("Summary")])
+        self.table.setHorizontalHeaderLabels([tr("Check"), tr("Status"), tr("Value"), tr("What It Means")])
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -91,11 +91,10 @@ class SystemPosturePage(QWidget):
 
         # Bottom Inspector Panel
         detail = PanelBox(
-            tr("Feature Details & Guidance"),
-            tr("Read from /sys and /proc, without root"),
+            tr("Details"),
         )
         top_row = QHBoxLayout()
-        self.sel_name_lbl = QLabel(tr("Select a feature above to inspect details"))
+        self.sel_name_lbl = QLabel(tr("Select a check above"))
         nf = self.sel_name_lbl.font()
         nf.setWeight(QFont.Weight.Bold)
         self.sel_name_lbl.setFont(nf)
@@ -128,12 +127,12 @@ class SystemPosturePage(QWidget):
         )
         self.tile_tpm.set_metric(
             report.tpm_state,
-            tr("Platform attestation and disk unlock"),
+            tr("Keeps keys, for disk encryption for example"),
             report.tpm_variant,
         )
         self.tile_lock.set_metric(
             report.lockdown_state,
-            tr("Kernel integrity and confidentiality"),
+            tr("Whether root can change the running kernel"),
             report.lockdown_variant,
         )
         total = len(report.checks)
@@ -204,10 +203,10 @@ class SystemPosturePage(QWidget):
         self.sel_name_lbl.setText(chk.name)
         self.sel_badge.set_badge(chk.status_label, chk.variant)
         self.sel_source_lbl.setText(
-            tr("Source: {source_path}").format(source_path=chk.source_path) if chk.source_path else ""
+            tr("Read from {source_path}").format(source_path=chk.source_path) if chk.source_path else ""
         )
         self.sel_summary_lbl.setText(chk.summary)
-        self.sel_guidance_lbl.setText(tr("Guidance: {guidance}").format(guidance=chk.guidance) if chk.guidance else "")
+        self.sel_guidance_lbl.setText(tr("{guidance}").format(guidance=chk.guidance) if chk.guidance else "")
 
     def _copy_report(self) -> None:
         cb = QApplication.clipboard()

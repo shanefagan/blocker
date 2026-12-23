@@ -13,12 +13,12 @@ body:
     attributes:
       label: Component
       options:
-        - Applications Workbench & Bubblewrap
-        - Network Radar & eBPF Monitor
-        - AppArmor Policy Editor / aa-install
-        - UFW Firewall
-        - Privilege & Group Inspector
-        - SQLite History & Rollback
+        - Sandboxes and permissions
+        - Network page and monitor
+        - AppArmor
+        - Firewall
+        - Review, Unused Apps or System Security
+        - History
         - Packaging / Installer
     validations:
       required: true

@@ -796,16 +796,17 @@ class HistoryDB:
 
     def format_change_diff(self, rec: ChangeRecord) -> str:
         """Render both what this change modified and what reverting it will restore."""
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(rec.created_at))
         sections: list[str] = [
             f"Change #{rec.id}: {rec.title}",
-            f"Layer: {rec.layer.upper()}  |  Subject: {rec.subject}  |  Status: {rec.status.upper()}",
+            f"{when}, {rec.layer}, {rec.subject}, {rec.status}",
         ]
         if rec.problem_reason:
-            sections.append(f"⚠ Problem Reason: {rec.problem_reason}")
+            sections.append(f"⚠ {rec.problem_reason}")
         sections.append("")
 
         for op in rec.ops:
-            sections.append(f"=== Operation {op.seq + 1}: {op.op_kind} ({op.target}) ===")
+            sections.append(f"=== {op.seq + 1}. {op.op_kind}: {op.target} ===")
             if op.op_kind in ("write_file", "delete_file", "bwrap_profile", "bwrap_desktop"):
                 diff = list(
                     difflib.unified_diff(

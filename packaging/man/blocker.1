@@ -1,4 +1,4 @@
-.TH BLOCKER 1 "2026-12" "blocker 0.35.0"
+.TH BLOCKER 1 "2026-12" "blocker 0.36.0"
 .SH NAME
 blocker \- per-app permissions for native Linux apps
 .SH SYNOPSIS
@@ -13,7 +13,7 @@ blocker \- per-app permissions for native Linux apps
 .SH DESCRIPTION
 .B blocker
 gives native Linux apps Flatseal-style permissions. It shows what each app can reach and
-enforces your choices with
+holds it to what you choose, with
 .BR bwrap (1)
 sandboxes and, where AppArmor runs,
 .BR apparmor (7)
@@ -29,25 +29,32 @@ unused apps and removable packages, manages
 .BR ufw (8)
 or
 .BR firewalld (1),
-shows privilege levels, portal permissions and platform security, and records every change
-for rollback. The left rail says whether the system matches its policy files; see
+shows privileges, what the desktop remembers you allowed and the system's own security, and records every change
+so it can be undone. The box in the side bar says whether the system matches its policy files; see
 .BR blockerctl (1)
 for
 .BR plan ", " apply ", " status ", and " unused .
 .SH OPTIONS
 .TP
 .BI \-\-page " PAGE"
-Open directly on
-.BR apps ,
-.BR unused ,
-.BR radar ,
-.BR apparmor ,
-.BR ufw ,
-.BR history ,
-.BR review ,
-.BR settings ,
-or
-.BR posture .
+Open directly on Review
+.RB ( review ),
+Applications
+.RB ( apps ),
+Unused Apps
+.RB ( unused ),
+Network
+.RB ( radar ),
+AppArmor
+.RB ( apparmor ),
+Firewall
+.RB ( ufw ),
+History
+.RB ( history ),
+System Security
+.RB ( posture )
+or Settings
+.RB ( settings ).
 .TP
 .B \-\-background
 Start in the system tray, without a window. If Blocker is open already, nothing happens.
@@ -72,13 +79,12 @@ Add
 to overwrite files modified since.
 .TP
 .BI "unused " "\fR[\fPDAYS|never\fR]\fP"
-List apps never opened or idle at least
+List apps never opened, or not for at least
 .I DAYS
-(default 30), excluding meta-package/core session dependencies from automatic removal commands.
+(default 30), with the command that removes each.
 .TP
 .BI export " PATH"
-Export personal Bubblewrap profiles, AppArmor local overrides, persistent mode flags,
-and UFW rules to a directory (for Git/cloud sync) or a single
+Export your sandboxes, AppArmor rules and modes, and UFW rules to a directory (for Git/cloud sync) or a single
 .I .json
 bundle file.
 .TP
@@ -103,7 +109,9 @@ Print the version and exit.
 .I ~/.config/blocker/policy.d/
 Your per-application policies (YAML): what each app may reach and which layer enforces it.
 Every change made in Blocker is saved here, and hand edits apply at the next launch.
-See /usr/share/doc/blocker/policy.md or docs/policy.md in the source.
+See policy.md in
+.IR /usr/share/doc/blocker\-core/ ,
+or docs/policy.md in the source.
 .TP
 .IR /etc/blocker/policy.d/ ", " /etc/blocker/presets/
 Administrator policies and presets. They apply before the user's and can lock keys so user
@@ -116,10 +124,10 @@ Recommended sandboxes for single apps, used only once an app's policy extends th
 Distribution presets and policies (vendor layer).
 .TP
 .I ~/.config/blocker/bwrap/
-Saved per-application Bubblewrap container profiles (JSON), kept in step with the policies.
+Saved sandboxes (JSON), kept in step with the policies for older versions.
 .TP
 .I ~/.local/share/blocker/homes/
-Persistent isolated home directories for applications configured with sandbox homes.
+Homes of apps that have one of their own.
 .TP
 .I ~/.local/share/blocker/history.db
 SQLite database of every change Blocker made (sandboxes, policies, AppArmor, firewall) with
@@ -128,19 +136,22 @@ system files live in
 .IR /var/lib/blocker/transactions/ .
 .TP
 .I ~/.local/share/blocker/network_observed.json
-Local ledger of executables previously observed holding active network sockets.
+Programs that were seen online.
 .TP
 .I ~/.local/share/blocker/profile_seen.json
-Local timestamp ledger of AppArmor profiles observed running (used with the 7-day
-Complain soak check before recommending promotion to Enforce).
+When each AppArmor profile was seen running, for the 7 quiet days before Blocker suggests Enforce.
 .TP
 .I /etc/apparmor/flags.d/99-blocker.conf
-Persistent per-profile AppArmor mode overrides honored by
+The AppArmor modes you chose, which
 .BR aa\-install (8)
-across package upgrades.
+keeps when packages are updated.
 .TP
 .I /etc/apparmor.d/local/
 Local AppArmor overrides; Blocker's part sits between its BEGIN/END markers.
+.TP
+.I /etc/apparmor.d/blocker\-sandbox
+The profile added to a sandbox that may write your home folder. It keeps the app from start-up files
+and from settings that hold commands.
 .TP
 .I /etc/apparmor.d/blocker.*
 Blocker's copies of packaged profiles, used where changing a mode would otherwise edit the

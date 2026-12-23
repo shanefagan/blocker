@@ -1,4 +1,6 @@
 README.md
+docs/guide.md
+docs/limits.md
 docs/policy.md
 docs/service.md
 docs/selinux.md

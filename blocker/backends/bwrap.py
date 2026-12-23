@@ -18,7 +18,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from blocker.backends import drives, hidden_home, launcher_exec, open_outside
+from blocker.backends import drives, hidden_home, launcher_exec, open_outside, startup_guard
 from blocker.backends.desktop_apps import _clean_exec_to_binary, system_desktop_file
 from blocker.models import BwrapExtraBind, BwrapProfile, DesktopApp
 from blocker.xdg_dirs import user_dir
@@ -109,66 +109,30 @@ PRIVATE_HOME_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # With a writable real home, an app that can write these runs code outside its sandbox at the next
 # login, shell or launch. Blocker's own folders decide what the sandbox is, so they are read-only
-# whatever the policy says; the rest is files.startup.
+# whatever the policy says; the rest (startup_guard) is files.startup.
 BLOCKER_HOME_DIRS = (".config/blocker", ".local/share/blocker")
-STARTUP_HOME_DIRS = (
-    ".config/autostart",
-    ".config/autostart-scripts",
-    ".config/systemd/user",
-    ".local/share/systemd/user",
-    ".config/environment.d",
-    ".config/plasma-workspace",
-    ".config/fish",
-    ".local/share/applications",
-    ".local/share/dbus-1/services",
-    ".local/bin",
-    "bin",
-)
-STARTUP_HOME_FILES = (
-    ".bashrc",
-    ".bash_profile",
-    ".bash_login",
-    ".bash_logout",
-    ".profile",
-    ".zshrc",
-    ".zprofile",
-    ".zshenv",
-    ".zlogin",
-    ".xprofile",
-    ".xinitrc",
-    ".xsession",
-    ".xsessionrc",
-    ".pam_environment",
-)
-# Created empty when missing, so the app can't create them itself. Not the others: an empty
-# ~/.bash_profile would change how the shell starts, and ~/bin is the user's to make.
-_ENSURE_STARTUP_DIRS = (
-    ".config/autostart",
-    ".config/systemd/user",
-    ".config/environment.d",
-    ".config/plasma-workspace",
-    ".local/share/applications",
-    ".local/share/dbus-1/services",
-    ".local/share/systemd/user",
-    ".local/bin",
-)
 
 
-def startup_paths(profile: BwrapProfile) -> list[str]:
-    """Paths under a writable real home that this sandbox keeps read-only."""
+def startup_paths(profile: BwrapProfile, home: Path | None = None) -> list[str]:
+    """Paths under a writable real home that this sandbox keeps read-only. Not the app's own settings."""
     if profile.home_mode != "real_rw":
         return []
-    return [*BLOCKER_HOME_DIRS, *((*STARTUP_HOME_DIRS, *STARTUP_HOME_FILES) if profile.protect_startup else ())]
+    if not profile.protect_startup:
+        return list(BLOCKER_HOME_DIRS)
+    mine = hidden_home.Mine(profile)
+    always = (*startup_guard.STARTUP_DIRS, *startup_guard.STARTUP_FILES)
+    held = [rel for rel in startup_guard.paths(home or Path.home()) if rel in always or rel not in mine]
+    return [*BLOCKER_HOME_DIRS, *held]
 
 
 def _startup_args(profile: BwrapProfile, home: Path, ensure_dirs: bool) -> list[str]:
     """Read-only binds for `startup_paths`. Their parent folders are bound onto themselves first: a
     folder that isn't a mount point could be renamed away and replaced with a writable one."""
-    rels = startup_paths(profile)
+    rels = startup_paths(profile, home)
     if not rels:
         return []
     if ensure_dirs:
-        for rel in _ENSURE_STARTUP_DIRS if profile.protect_startup else ():
+        for rel in startup_guard.ENSURE_DIRS if profile.protect_startup else ():
             with contextlib.suppress(OSError):
                 (home / rel).mkdir(parents=True, exist_ok=True)
     try:

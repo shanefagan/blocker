@@ -103,7 +103,7 @@ def _failure_summary(parsed: dict, results: list[dict], txid: str | None) -> tup
     elif restore:
         summary += (
             f"\n\nBlocker could not fully restore the previous state (transaction {txid}). "
-            "Check History & Rollback before trying again."
+            "Check the History page before trying again."
         )
     if restore:
         details += "\n\nWhile restoring:\n" + "\n".join(restore)

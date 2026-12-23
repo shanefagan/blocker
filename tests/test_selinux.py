@@ -271,13 +271,13 @@ def test_the_permissions_tab_offers_and_stages_selinux(system, tmp_path, monkeyp
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QComboBox
 
+    from blocker.backends import bwrap
     from blocker.backends.history_db import HistoryDB
     from blocker.backends.polkit import ChangeQueue
     from blocker.models import UfwState
-    from blocker.ui import app_page
     from blocker.ui.app_page import ApplicationsPage
 
-    monkeypatch.setattr(app_page, "load_bwrap_profile", lambda app: BwrapProfile(app_id=app.app_id, share_net=False))
+    monkeypatch.setattr(bwrap, "load_bwrap_profile", lambda app: BwrapProfile(app_id=app.app_id, share_net=False))
     _ = QApplication.instance() or QApplication([])
     db = HistoryDB(tmp_path / "h.db")
     page = ApplicationsPage(queue=ChangeQueue(db=db), db=db, parent=None)

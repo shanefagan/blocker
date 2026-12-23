@@ -56,7 +56,7 @@ policy() { # policy NAME YAML: tester's policy for org.example.NAME
 
 # lab-where says which mount namespace it runs in: the login session's, or a sandbox's own
 set_up_where() {
-    printf '#!/bin/sh\necho "lab-where $(readlink /proc/self/ns/mnt) args:$*"\n' > /usr/bin/lab-where
+    printf '#!/bin/sh\n[ -r "$1" ] && [ "${1#/proc/}" != "$1" ] && exec cat "$1"\necho "lab-where $(readlink /proc/self/ns/mnt) args:$*"\n' > /usr/bin/lab-where
     chmod 755 /usr/bin/lab-where
     menu_entry lab-where
 }
@@ -120,6 +120,21 @@ missing_files() {
     want "off again" "missing-files is off" as blockerctl settings missing-files off
 }
 
+startup_files() { # an app that may write your home folder can't leave something there that runs outside
+    say "What runs at login"
+    set_up_where
+    policy lab-where 'sandbox: every-launch
+permissions: {files: {home: allow}}'
+    as sh -c 'cd && mkdir -p dotfiles && echo "# mine" > dotfiles/bashrc && ln -sf dotfiles/bashrc .bashrc && rm -f .bash_profile'
+    as blockerctl probe org.example.lab-where > /tmp/startup.log 2>&1
+    want "what is there is read-only" "PASS +startup_files" cat /tmp/startup.log
+    want "what isn't there yet can't be made" "$1 +new_startup_files" cat /tmp/startup.log
+    want "the probe left nothing" "No such file" ls /home/tester/.bash_profile
+    [ "$1" = PASS ] && want "AppArmor's part is on top of what the app has" "blocker-sandbox" \
+        as blocker-bwrap-exec --app-id org.example.lab-where -- /proc/self/attr/apparmor/current
+    policy lab-where 'sandbox: every-launch'
+}
+
 internet_only() { # through pasta, with every other limit still there
     say "Internet only"
     cp /usr/bin/curl /usr/bin/lab-net
@@ -152,6 +167,9 @@ sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real laun
     links
     missing_files
     internet_only
+    # Ubuntu since 25.04 lets no program choose its AppArmor profile
+    [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined 2>/dev/null)" = 1 ] && STARTUP=WARN
+    startup_files "${STARTUP:-PASS}"
 
     say "Put everything back"
     want "undo-all lists it" "lab-where" as blockerctl undo-all

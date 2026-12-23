@@ -1,46 +1,61 @@
-# Security Policy
+# Security policy
 
-## Security Model
+## Reporting a vulnerability
 
-Blocker is designed around least privilege and auditability:
+Please don't open a public issue. Report it through
+[GitHub's security advisories](https://github.com/shanefagan/blocker/security/advisories/new) or by email to
+`shane@performativenonsense.com`, with:
 
-- **Unprivileged by default**: Reading `/etc/apparmor.d/`, `/etc/ufw/`, `/proc/net`, ELF headers, file capabilities, desktop/package/Flatpak metadata, and running Bubblewrap containers requires no root privileges.
-- **Sandboxes are layered**: Bubblewrap namespaces, a filtered session bus (`xdg-dbus-proxy`), a seccomp filter, Landlock scoping of abstract Unix sockets and signals (Linux 6.12+), and secret scrubbing of the environment. Bubblewrap only applies to launches through Blocker's `.desktop` override; AppArmor is the layer the kernel enforces on every `exec`.
-- **Minimal, transactional Polkit surface**: privileged writes go through `/usr/lib/blocker/blocker-apply` via `pkexec` (`auth_admin`, no cached grant) with strict allowlists (`/etc/apparmor.d/*` outside shared abstractions/tunables, `/etc/apparmor/flags.d/99-blocker.conf`, `apparmor_parser`, `ufw`, typed `firewall-cmd` port and service changes, auditd's `log_group` (only `root`, `wheel`, `sudo` or `adm`, which also sets the current files in `/var/log/audit` to that group, and `/etc/tmpfiles.d/zz-blocker-audit-log.conf`, one line that keeps that folder readable after a reboot) and its `max_log_file` / `num_logs` (8–1024 MB, 2–99 files); Blocker never signals or restarts auditd, `systemctl` for `apparmor`/`ufw`, and `pacman -S` for `apparmor.d`). Every plan is validated and compiled before it changes anything, applied as one transaction with root-owned pre-images in `/var/lib/blocker/transactions/`, rolled back automatically on failure (a rollback that stops halfway can be tried again), and logged to the journal with the caller's UID.
-- **Rollback by transaction ID**: the helper restores its own pre-images; the user's `~/.local/share/blocker/history.db` (`0600`) is only an index and cannot supply content to root.
-- **Self-confined, honestly**: Blocker's AppArmor profile blocks its IP/raw networking, credential stores (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, keyrings) and writes to shell/login start-up files. Because Blocker talks to the session bus and starts sandboxed apps, the profile is defence in depth rather than a security boundary.
-- **eBPF monitor**: opt-in only. It runs while Blocker is open, or all the time as `blocker-netmon.service` once you turn that on. It counts bytes and packets per program, detaches from the kernel when it stops, and shows each user only their own programs and the system's.
-- **AI suggestions are review-only and off by default**: the optional `blocker-mcp` server refuses every request until the user enables it in the GUI, and no tool can change that setting. It can read app confinement and queue suggestions in a restricted vocabulary; it cannot apply changes or propose raw rules, custom arguments or weaker hardening. Each suggestion is accepted individually after its diff is shown, never in bulk. Once enabled, data returned by its read tools (app names, confinement settings, recent denials with home paths normalised to `@{HOME}`) goes to whichever AI provider your MCP client uses.
+- the version (`blocker --version`) and your distribution
+- how to reproduce it
+- a fix, if you have one in mind
 
-- **SELinux limits are typed.** A caller names a program, limits from a fixed list and a mode; the root helper writes the policy itself. It refuses programs that aren't root's own, links, setuid programs and anything that runs other programs (shells, interpreters, session tools).
+You can expect a first answer within 72 hours. The parts that matter most are everything in
+`blocker/helper/` (it runs as root), the Polkit policy, how the sandbox is put together
+(`bwrap.py`, `sandbox_launch.py`, `startup_guard.py`, `seccomp_filter.py`, `landlock.py`) and
+`blocker/mcp_server.py`.
 
-## What a sandbox does not stop
+The latest release gets fixes. [docs/limits.md](docs/limits.md) lists what Blocker doesn't stop; a report that
+only repeats one of those isn't a vulnerability, but a way to close one is very welcome.
 
-- **A writable real home (`files.home: allow`) is the weakest setting.** Blocker's own folders, shell start-up files, autostart entries, launchers and `~/.local/bin` are mounted read-only there (`files.startup`), but a start-up file that doesn't exist yet can be created and a symlinked one replaced. Use a separate sandbox home where the app allows it.
-- **Sound includes the microphone.** PulseAudio's socket doesn't separate the two, so `audio: allow` lets the app record as well as play.
-- **Screen capture is only held back from sandboxes.** Sway, other wlroots desktops and KDE from Plasma 6.8 let every other app capture the screen and fake input without asking. System Security shows whether yours does.
-- **SELinux limits are denials, not a sandbox.** The app's domain may do everything your login may, minus those limits. It could still ask another program to act for it, for example over the session bus, unless its sandbox prevents that.
-- **Admin locks bind launches through Blocker**, not a program started directly. AppArmor in Enforce covers every launch.
-- **Only the desktop app runs under Blocker's AppArmor profile.** `blockerctl` and `blocker-mcp` run as your user.
+## How it is built
 
-## What Blocker's own profile does not stop
+- **Most of it needs no root.** Blocker reads the system's state and starts sandboxes as you.
+- **Sandboxes have several layers**: Bubblewrap's namespaces, a filtered session bus, a seccomp filter,
+  Landlock scoping of abstract sockets and signals (Linux 6.12 and later), a Wayland security context, an
+  AppArmor profile for your start-up files, and an environment without tokens. When a part that enforces a
+  limit is missing, the app gets less access, not more.
+- **The root side is small and decides for itself.** Changes to the system go through a D-Bus service
+  ([docs/service.md](docs/service.md)), or `pkexec` where that can't run. Either way it accepts a short list of
+  typed actions, checks and compiles the whole plan before it touches anything, applies it as one
+  transaction and rolls it back if a part fails. Polkit asks for an administrator's password, with a
+  separate permission for each kind of change. The service works out the kind from the change itself, never
+  from what the caller says.
+- **Undo never trusts your history.** Root restores its own copies from `/var/lib/blocker/transactions/`. The
+  history file in your home folder is only an index to them.
+- **SELinux limits are typed too.** A caller names a program, limits from a fixed list and a mode; root writes
+  the policy. It refuses links, setuid programs, programs that others than root can change, and those that
+  run other programs.
+- **The network monitor is off by default** and counts bytes and packets per program. It never sees
+  contents or addresses, and shows each user only their own programs and the system's.
+- **AI suggestions are off by default** and can only be turned on in the app. An assistant can read what
+  confines your apps and queue suggestions from a fixed vocabulary. It can't apply one, ask for weaker
+  hardening or write raw rules. You accept each by itself, after seeing its diff. What it reads (app names, their
+  limits, recent denials with your home folder's name removed) goes to the AI provider you chose.
 
-These are by design, so reports about them alone are not vulnerabilities:
+## Blocker's own AppArmor profile
 
-- **`bwrap`, `pasta` and `pkexec` run outside Blocker's AppArmor profile (`ux`).** An app started in a sandbox must not inherit the rules written for Blocker itself, and the Polkit helper has to run as root with its own checks.
-- **A compromised Blocker can change how apps launch.** It writes your policy files, sandbox profiles and launcher overrides under `~/.config` and `~/.local/share`, and the next launch follows them. The same user account can edit those files directly, so confining Blocker harder would not protect them.
-- **Root changes still need you.** Every change to the system goes through `pkexec` with `auth_admin` and no cached grant, and the helper re-validates the plan whoever sends it. A compromised Blocker can ask; it cannot approve.
+The desktop app runs in a profile that keeps it from the internet, your credentials and your start-up files.
+It limits what a bug in Blocker can reach. It isn't a boundary, by design:
 
-Moving policy ownership into a root service (with policies the user process cannot write) is what would turn the profile into a boundary. Until then it limits what a bug in Blocker can reach, nothing more.
+- `bwrap`, `pasta` and `pkexec` run outside it. A sandboxed app must not inherit rules written for Blocker, and
+  the root helper has checks of its own.
+- Blocker writes your policy files and menu entries, and the next start of an app follows them. Any program
+  of yours that isn't sandboxed can edit those files too.
+- `blockerctl` and `blocker-mcp` have no profile.
 
-## Reporting a Vulnerability
+## Checking a download
 
-If you discover a security vulnerability (especially in `blocker/helper/privileged_apply.py`, `blocker/helper/ebpf_monitor.py`, the Polkit policy, Bubblewrap command generation, the seccomp/Landlock/D-Bus proxy layers, or `blocker/mcp_server.py`):
-
-1. **Do not** open a public GitHub issue with exploit details.
-2. Report it privately via GitHub Security Advisories or email `shane@performativenonsense.com` with:
-   - Affected component and version (`blocker --version`)
-   - Steps to reproduce or proof of concept
-   - Suggested mitigation, if any
-
-You can expect an initial response within 72 hours.
+Packages are built by GitHub Actions from the tagged commit, with every action pinned to a commit.
+`gh attestation verify FILE -R shanefagan/blocker` checks that a file came from there. Tags and commits are
+signed.

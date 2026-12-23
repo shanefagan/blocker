@@ -56,7 +56,7 @@ enforce: [launcher, kernel]'
 want "the plan has it" "lab-fetch" as blockerctl plan
 want "apply" "Applied" as blockerctl apply --yes
 want "no internet any more" "Could not resolve|Could not connect|Failed to connect" "${fetch[@]}"
-want "permissions say so" "Network access +Blocked +Launcher . Kernel" as blockerctl permissions org.example.lab-fetch
+want "permissions say so" "Network access +Blocked +Sandbox . Kernel" as blockerctl permissions org.example.lab-fetch
 want "the plan is done" "[Ii]n sync" as blockerctl plan
 want "monitor on" "is on, now and after" as blockerctl monitor on
 sleep 3; as curl -sS -m 20 -o /dev/null $url; sleep 3

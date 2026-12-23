@@ -37,7 +37,7 @@ class AddUfwRuleDialog(QDialog):
 
     def __init__(self, presets: list[UfwAppPreset], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(tr("Add UFW Firewall Rule"))
+        self.setWindowTitle(tr("Add a Firewall Rule"))
         self.resize(480, 360)
 
         root = QVBoxLayout(self)
@@ -50,20 +50,20 @@ class AddUfwRuleDialog(QDialog):
         form.addRow(tr("Action:"), self.action_cb)
 
         self.dir_cb = QComboBox()
-        self.dir_cb.addItem(tr("Incoming (in)"), "in")
-        self.dir_cb.addItem(tr("Outgoing (out)"), "out")
+        self.dir_cb.addItem(tr("Incoming"), "in")
+        self.dir_cb.addItem(tr("Outgoing"), "out")
         form.addRow(tr("Direction:"), self.dir_cb)
 
         self.preset_cb = QComboBox()
-        self.preset_cb.addItem(tr("(Custom Port / Protocol)"), "")
+        self.preset_cb.addItem(tr("(none: the port below)"), "")
         for pr in presets:
             self.preset_cb.addItem(f"{pr.name} — {pr.ports}", pr.name)
         self.preset_cb.currentIndexChanged.connect(self._on_preset_changed)
-        form.addRow(tr("UFW App Preset:"), self.preset_cb)
+        form.addRow(tr("Preset:"), self.preset_cb)
 
         self.port_edit = QLineEdit()
-        self.port_edit.setPlaceholderText(tr("e.g. 22, 8080, 1714:1764, or blank for all ports"))
-        form.addRow(tr("Port / Range:"), self.port_edit)
+        self.port_edit.setPlaceholderText(tr("e.g. 22, 8080 or 1714:1764; empty for every port"))
+        form.addRow(tr("Port or range:"), self.port_edit)
 
         self.proto_cb = QComboBox()
         for p in ("any", "tcp", "udp"):
@@ -71,15 +71,15 @@ class AddUfwRuleDialog(QDialog):
         form.addRow(tr("Protocol:"), self.proto_cb)
 
         self.peer_edit = QLineEdit("any")
-        self.peer_edit.setPlaceholderText(tr("any, 192.168.1.0/24, 10.0.0.0/8, etc."))
-        form.addRow(tr("Remote IP / Subnet:"), self.peer_edit)
+        self.peer_edit.setPlaceholderText(tr("any, or e.g. 192.168.1.0/24"))
+        form.addRow(tr("From or to address:"), self.peer_edit)
 
         self.iface_edit = QLineEdit()
-        self.iface_edit.setPlaceholderText(tr("Optional interface (e.g. wlan0, eno1, tailscale0)"))
-        form.addRow(tr("Network Interface:"), self.iface_edit)
+        self.iface_edit.setPlaceholderText(tr("optional, e.g. wlan0 or tailscale0"))
+        form.addRow(tr("Interface:"), self.iface_edit)
 
         self.comment_edit = QLineEdit()
-        self.comment_edit.setPlaceholderText(tr("Optional label (e.g. Local Dev Server)"))
+        self.comment_edit.setPlaceholderText(tr("optional, e.g. test server"))
         form.addRow(tr("Comment:"), self.comment_edit)
 
         root.addLayout(form)
@@ -91,7 +91,7 @@ class AddUfwRuleDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         btns.addWidget(cancel_btn)
 
-        ok_btn = QPushButton(tr("Stage UFW Rule"))
+        ok_btn = QPushButton(tr("Add Rule"))
         ok_btn.setDefault(True)
         ok_btn.clicked.connect(self.accept)
         btns.addWidget(ok_btn)
@@ -175,8 +175,8 @@ class UfwPage(QWidget):
         _ = page_root
 
         top_panel = PanelBox(
-            tr("Host Firewall Posture & Default Policies"),
-            tr("Reads /etc/ufw/ufw.conf, /etc/default/ufw, user.rules, and user6.rules without root"),
+            tr("Firewall"),
+            tr("UFW, and what it does with connections that no rule is about"),
         )
         ctrl_bar = QHBoxLayout()
         ctrl_bar.setSpacing(10)
@@ -184,25 +184,25 @@ class UfwPage(QWidget):
         self.svc_badge = StatusBadge(tr("Checking…"), "gray")
         ctrl_bar.addWidget(self.svc_badge)
 
-        self.toggle_ufw_btn = QPushButton(tr("Enable / Disable UFW"))
+        self.toggle_ufw_btn = QPushButton(tr("Turn On or Off"))
         self.toggle_ufw_btn.clicked.connect(self._stage_toggle_ufw)
         ctrl_bar.addWidget(self.toggle_ufw_btn)
 
         ctrl_bar.addStretch(1)
 
-        ctrl_bar.addWidget(QLabel(tr("Default Incoming:")))
+        ctrl_bar.addWidget(QLabel(tr("Incoming:")))
         self.in_pol_cb = QComboBox()
         for pol in ("deny", "reject", "allow"):
             self.in_pol_cb.addItem(pol.upper(), pol)
         ctrl_bar.addWidget(self.in_pol_cb)
 
-        ctrl_bar.addWidget(QLabel(tr("Default Outgoing:")))
+        ctrl_bar.addWidget(QLabel(tr("Outgoing:")))
         self.out_pol_cb = QComboBox()
         for pol in ("allow", "deny", "reject"):
             self.out_pol_cb.addItem(pol.upper(), pol)
         ctrl_bar.addWidget(self.out_pol_cb)
 
-        apply_pol_btn = QPushButton(tr("Stage Defaults"))
+        apply_pol_btn = QPushButton(tr("Change"))
         apply_pol_btn.clicked.connect(self._stage_default_policies)
         ctrl_bar.addWidget(apply_pol_btn)
 
@@ -221,7 +221,7 @@ class UfwPage(QWidget):
 
         r_bar = QHBoxLayout()
         self.rule_search = QLineEdit()
-        self.rule_search.setPlaceholderText(tr("Filter IPv4 & IPv6 firewall rules…"))
+        self.rule_search.setPlaceholderText(tr("Search rules…"))
         self.rule_search.setClearButtonEnabled(True)
         self.rule_search.textChanged.connect(self._populate_rules_table)
         r_bar.addWidget(self.rule_search, stretch=1)
@@ -231,14 +231,14 @@ class UfwPage(QWidget):
         add_rule_btn.clicked.connect(self._open_add_rule_dialog)
         r_bar.addWidget(add_rule_btn)
 
-        del_rule_btn = QPushButton(tr("Stage Delete Selected"))
+        del_rule_btn = QPushButton(tr("Delete Rule"))
         del_rule_btn.clicked.connect(self._stage_delete_selected_rule)
         r_bar.addWidget(del_rule_btn)
         rt_l.addLayout(r_bar)
 
         self.rules_table = QTableWidget(0, 6)
         self.rules_table.setHorizontalHeaderLabels(
-            ["#", tr("IP"), tr("Action"), tr("Dir"), tr("To / Port"), tr("From & Comment")]
+            ["#", tr("IP"), tr("Action"), tr("Direction"), tr("Port"), tr("From")]
         )
         self.rules_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.rules_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -252,7 +252,7 @@ class UfwPage(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         rt_l.addWidget(self.rules_table, stretch=1)
-        tabs.addTab(rules_tab, tr("Active UFW Rules"))
+        tabs.addTab(rules_tab, tr("Rules"))
 
         # Tab 2: Application Port Presets
         presets_tab = QWidget()
@@ -262,16 +262,16 @@ class UfwPage(QWidget):
 
         p_bar = QHBoxLayout()
         self.preset_search = QLineEdit()
-        self.preset_search.setPlaceholderText(tr("Search /etc/ufw/applications.d/ presets…"))
+        self.preset_search.setPlaceholderText(tr("Search presets…"))
         self.preset_search.setClearButtonEnabled(True)
         self.preset_search.textChanged.connect(self._populate_presets_table)
         p_bar.addWidget(self.preset_search, stretch=1)
 
-        allow_any_btn = QPushButton(tr("Allow (Anywhere)"))
+        allow_any_btn = QPushButton(tr("Allow from Anywhere"))
         allow_any_btn.clicked.connect(lambda: self._stage_preset_rule("allow", "any"))
         p_bar.addWidget(allow_any_btn)
 
-        allow_lan_btn = QPushButton(tr("Allow (LAN 192.168.0.0/16)"))
+        allow_lan_btn = QPushButton(tr("Allow from 192.168.0.0/16"))
         allow_lan_btn.clicked.connect(lambda: self._stage_preset_rule("allow", "192.168.0.0/16"))
         p_bar.addWidget(allow_lan_btn)
 
@@ -281,7 +281,7 @@ class UfwPage(QWidget):
         pt_l.addLayout(p_bar)
 
         self.presets_table = QTableWidget(0, 4)
-        self.presets_table.setHorizontalHeaderLabels([tr("Preset Name"), tr("Ports"), tr("Title"), tr("Description")])
+        self.presets_table.setHorizontalHeaderLabels([tr("Preset"), tr("Ports"), tr("Name"), tr("Description")])
         self.presets_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.presets_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.presets_table.setAlternatingRowColors(True)
@@ -293,7 +293,7 @@ class UfwPage(QWidget):
         phdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         pt_l.addWidget(self.presets_table, stretch=1)
 
-        tabs.addTab(presets_tab, tr("Application Port Presets (/etc/ufw/applications.d)"))
+        tabs.addTab(presets_tab, tr("Presets"))
 
     def set_networks(self, view: nw.NetworkView) -> None:
         """One row per network this machine is on (and each trusted one it isn't on now)."""
@@ -341,13 +341,13 @@ class UfwPage(QWidget):
         if kind == "nftables":
             self.backend_banner.set_text(
                 tr(
-                    "<b>{kind} manages this machine's firewall.</b> Rules staged here would be applied by UFW "
-                    "and conflict with {kind}. Use your distribution's {kind} tools until Blocker supports it; "
+                    "<b>{kind} manages this machine's firewall.</b> Rules added here would go to UFW and get in "
+                    "its way. Use the tools {kind} has; "
                 ).format(kind=kind)
                 + (
-                    tr("per-app network blocking still works through AppArmor and Bubblewrap.")
+                    tr("cutting single apps off still works, through AppArmor and their sandbox.")
                     if self._aa_available
-                    else tr("per-app network blocking still works through Bubblewrap.")
+                    else tr("cutting single apps off still works, through their sandbox.")
                 )
             )
             self.backend_banner.setVisible(True)
@@ -363,12 +363,12 @@ class UfwPage(QWidget):
         state_lbl = "Active" if is_on else "Inactive"
         v6_lbl = "On" if state.ipv6_enabled else "Off"
         self.svc_badge.set_badge(
-            tr("{state_lbl} · IPv6={v6_lbl} · Log={log_level}").format(
+            tr("{state_lbl} · IPv6 {v6_lbl} · logging {log_level}").format(
                 state_lbl=state_lbl, v6_lbl=v6_lbl, log_level=state.log_level
             ),
             "green" if is_on else "amber",
         )
-        self.toggle_ufw_btn.setText(tr("Disable UFW") if is_on else tr("Enable UFW"))
+        self.toggle_ufw_btn.setText(tr("Turn UFW Off") if is_on else tr("Turn UFW On"))
 
         in_map = {"DROP": "deny", "REJECT": "reject", "ACCEPT": "allow"}
         in_val = in_map.get(state.default_input.upper(), "deny")

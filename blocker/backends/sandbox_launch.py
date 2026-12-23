@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.backends import hidden_home, landlock, portal_files, seccomp_filter, userns, wayland_context
+from blocker.backends import hidden_home, landlock, portal_files, seccomp_filter, startup_guard, userns, wayland_context
 from blocker.i18n import tr
 from blocker.models import BwrapProfile
 
@@ -414,6 +414,7 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
                 warnings.append(
                     "Kernel lacks Landlock ABI 6: abstract sockets (X11) stay reachable unless network is cut."
                 )
+        preexec = startup_guard.preexec(profile, preexec)
         if proxy is not None and profile.unshare_pid:
             with contextlib.suppress(OSError):
                 slot, slot_fd = _instance_slot(profile)

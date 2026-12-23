@@ -1072,11 +1072,16 @@ def check_installed_profiles(texts: dict[str, str]) -> dict[str, tuple[bool, str
         return dict(pool.map(check, texts.items()))
 
 
+_NOT_THE_APPS = ("", "unconfined", "blocker-sandbox", "bwrap", "unpriv_bwrap")
+
+
 def label_profile(label: str) -> str:
-    """The profile name in a process's AppArmor label: 'brave (complain)' -> 'brave'; '' if unconfined."""
-    name = label.rsplit(" (", 1)[0] if label.endswith(")") else label
-    name = name.split("//", 1)[0]
-    return "" if name in ("", "unconfined") else name
+    """The profile name in a process's AppArmor label: 'brave (complain)' -> 'brave'; '' if unconfined.
+
+    In a sandbox there can be several, 'blocker-sandbox//&brave': the app's own is the one that isn't
+    there for the sandbox."""
+    names = (label.rsplit(" (", 1)[0] if label.endswith(")") else label).split("//&")
+    return next((n.split("//", 1)[0] for n in names if n not in _NOT_THE_APPS), "")
 
 
 def scan_running_processes() -> dict[str, list[tuple[int, str]]]:

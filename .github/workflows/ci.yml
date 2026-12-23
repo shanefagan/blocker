@@ -30,7 +30,7 @@ jobs:
             bubblewrap desktop-file-utils python3 python3-venv python3-yaml python3-jeepney dbus-daemon \
             python3-pyside6.qtcore python3-pyside6.qtdbus \
             python3-pyside6.qtgui python3-pyside6.qtwidgets
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: uv
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -56,7 +56,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends just apparmor iproute2 python3-yaml python3-jeepney
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The core works under Blocker's own AppArmor profile
         run: just confined
 
@@ -70,7 +70,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git just lintian \
             dpkg-dev devscripts equivs
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the Build-Depends
         run: |
           mk-build-deps -i -r -t "apt-get -y --no-install-recommends" packaging/debian/control
@@ -83,7 +83,7 @@ jobs:
         run: just deb-lint
       - name: Install, check it loads, remove, purge
         run: just deb-smoke
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blocker-deb
           path: target/debian/*.deb
@@ -100,7 +100,7 @@ jobs:
           # Leave a crawling mirror for the next one instead of sitting out the job's time limit
           printf 'minrate=500k\ntimeout=10\nretries=10\nmax_parallel_downloads=10\n' >> /etc/dnf/dnf.conf
           dnf -y install git rpm-build rpmlint just dnf-plugins-core glibc-langpack-en
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the spec's BuildRequires
         run: dnf -y builddep packaging/rpm/blocker.spec
       - name: Build .src.rpm and .rpm
@@ -111,7 +111,7 @@ jobs:
         run: just rpm-lint
       - name: Install, check it loads, remove
         run: just rpm-smoke
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blocker-rpm
           path: |
@@ -134,8 +134,8 @@ jobs:
           - {distro: ubuntu-26.04, script: debian.sh, package: deb}
     name: vm (${{ matrix.distro }})
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: blocker-${{ matrix.package }}
           path: packages
@@ -158,14 +158,14 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel git just
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the package (makepkg runs the tests)
         run: |
           chown -R builder "$GITHUB_WORKSPACE"
           su builder -c "git config --global --add safe.directory '$GITHUB_WORKSPACE' && just arch"
       - name: Install, check it loads, remove
         run: just arch-smoke
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blocker-arch
           path: packaging/arch/blocker-*.pkg.tar.zst

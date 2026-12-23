@@ -5,7 +5,7 @@ validated vocabulary of Bubblewrap and AppArmor settings plus a plain-text ratio
 ever applied from here. The GUI loads an accepted suggestion into the normal editors, where the
 user saves it (Bubblewrap) or reviews the diff and authenticates (AppArmor).
 
-The MCP server is off until the user enables it in the GUI ("Enable MCP");
+The MCP server is off until the user turns it on in the app's settings;
 there is deliberately no MCP tool or CLI flag that turns it on. Enabling it never accepts
 anything: every suggestion is shown as an "AI suggestion" in the app list and must be reviewed
 (as a diff) and accepted individually. There is no bulk accept.

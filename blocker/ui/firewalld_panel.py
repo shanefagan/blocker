@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from html import escape
+
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -47,7 +49,7 @@ class OpenPortDialog(QDialog):
         self.proto_cb.setAccessibleName(tr("Protocol"))
         form.addRow(tr("Protocol:"), self.proto_cb)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Stage"))
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Add"))
         buttons.accepted.connect(self._check)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -76,7 +78,7 @@ class AllowServiceDialog(QDialog):
         form.addRow(tr("Service:"), self.svc_cb)
         form.addRow(QLabel(tr("A service opens the ports firewalld defines for it (for example ssh opens 22/tcp).")))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Stage"))
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Add"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -104,7 +106,7 @@ class FirewalldPanel(QWidget):
 
         top = PanelBox(
             tr("firewalld"),
-            tr("Read over the system bus without root; changes apply to the running firewall and the saved zone"),
+            tr("Changes count now and after a restart"),
         )
         bar = QHBoxLayout()
         bar.setSpacing(10)
@@ -159,7 +161,7 @@ class FirewalldPanel(QWidget):
     def set_state(self, state: FirewalldState) -> None:
         self._state = state
         if state.error:
-            self.error_banner.set_text(tr("<b>Can't read firewalld:</b> {error}.").format(error=state.error))
+            self.error_banner.set_text(tr("<b>Can't read firewalld:</b> {error}.").format(error=escape(state.error)))
         self.error_banner.setVisible(bool(state.error))
         self.state_badge.set_badge(
             tr("Running · default zone {default_zone}").format(default_zone=state.default_zone)

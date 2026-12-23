@@ -496,7 +496,7 @@ class _FlowCanvasSurface(QWidget):
         p.drawText(
             QRectF(self._host_box.left() + 14.0, self._host_box.top() + 8.0, self._host_box.width() - 20.0, 22.0),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-            f"HOST · {self._snapshot.hostname}",
+            tr("THIS COMPUTER"),
         )
 
         # Column headers for LAN / WAN
@@ -506,7 +506,7 @@ class _FlowCanvasSurface(QWidget):
             p.drawText(
                 QRectF(first_lan.left(), first_lan.top() - 28.0, self.REM_CARD_W, 20.0),
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                "LAN PEERS & LISTENING PORTS",
+                tr("YOUR NETWORK"),
             )
         if self._snapshot.wan_nodes:
             first_wan = self._rem_rects[self._snapshot.wan_nodes[0].node_id]
@@ -514,7 +514,7 @@ class _FlowCanvasSurface(QWidget):
             p.drawText(
                 QRectF(first_wan.left(), first_wan.top() - 28.0, self.REM_CARD_W, 20.0),
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                "EXTERNAL WAN & DNS",
+                tr("INTERNET"),
             )
 
         # 2. S-Curve Bezier Edges
@@ -798,7 +798,7 @@ class _FlowCanvasSurface(QWidget):
 
 
 class FlowMapWidget(QWidget):
-    """Self-contained optional Visual Flow Map panel for Network Radar."""
+    """Self-contained optional map on the Network page."""
 
     appSelected = Signal(str)
     inspectAppRequested = Signal(str)
@@ -813,10 +813,10 @@ class FlowMapWidget(QWidget):
         bar.setSpacing(12)
         legend = QLabel(
             tr(
-                "<b>Legend:</b> &nbsp;<span style='color:{viz};'>●</span> Protected WAN &nbsp;·&nbsp; <span "
-                "style='color:{viz2};'>●</span> Unprotected WAN &nbsp;·&nbsp; <span "
-                "style='color:{viz3};'>●</span> LAN Peer &nbsp;·&nbsp; <span style='color:{viz4};'>●</span> "
-                "Listening Port"
+                "<span style='color:{viz};'>●</span> Internet, protected app &nbsp;·&nbsp; <span "
+                "style='color:{viz2};'>●</span> Internet, unprotected app &nbsp;·&nbsp; <span "
+                "style='color:{viz3};'>●</span> Your network &nbsp;·&nbsp; <span style='color:{viz4};'>●</span> "
+                "Listening"
             ).format(
                 viz=theme.viz("cyan").name(),
                 viz2=theme.viz("amber").name(),
@@ -824,23 +824,20 @@ class FlowMapWidget(QWidget):
                 viz4=theme.viz("emerald").name(),
             )
         )
-        bar.addWidget(legend)
-        bar.addStretch(1)
+        legend.setWordWrap(True)  # so the window can be narrow
+        bar.addWidget(legend, stretch=1)
 
-        hint = QLabel(tr("Drag to pan · Wheel to zoom · Click app to focus · Double-click to open"))
-        hint.setStyleSheet("color: palette(placeholder-text);")
-        bar.addWidget(hint)
-
-        self.pause_ck = QCheckBox(tr("Pause FX"))
+        self.pause_ck = QCheckBox(tr("Pause"))
         self.pause_ck.toggled.connect(lambda checked: self.canvas.set_paused(checked))
         bar.addWidget(self.pause_ck)
 
-        fit_btn = QPushButton(tr("⊡ Fit View"))
+        fit_btn = QPushButton(tr("⊡ Fit"))
         fit_btn.clicked.connect(lambda: self.canvas.fit_view())
         bar.addWidget(fit_btn)
         vbox.addLayout(bar)
 
         self.canvas = _FlowCanvasSurface(self)
+        self.canvas.setToolTip(tr("Drag to move, scroll to zoom, double-click an app to open it"))
         self.canvas.appSelected.connect(self.appSelected.emit)
         self.canvas.appActivated.connect(self.inspectAppRequested.emit)
         vbox.addWidget(self.canvas, stretch=1)

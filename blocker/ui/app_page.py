@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
-import getpass
-import html
+from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -83,7 +82,9 @@ from blocker.models import (
     PrivilegedAction,
     PrivilegeTier,
     UfwState,
+    format_bytes,
 )
+from blocker.ui import network_cut
 from blocker.ui.apparmor_editor import AppArmorProfileEditor
 from blocker.ui.widgets import (
     BannerBox,
@@ -91,6 +92,7 @@ from blocker.ui.widgets import (
     PanelBox,
     StatusBadge,
     failure_details,
+    notice,
     qcolor_for_variant,
     run_off_gui_thread,
     warn_with_details,
@@ -103,10 +105,60 @@ def _risk_tip(risk: Risk) -> str:
     return f"{head} ({risk.score})\n{reasons}"
 
 
+class _Columns(QObject):
+    """Lays panels out in two columns, or in one where two would be cut off."""
+
+    NARROW = 660
+
+    def __init__(self, scroll: QScrollArea, grid: QGridLayout, panels: list[PanelBox]) -> None:
+        super().__init__(scroll)
+        self.scroll, self.grid, self.panels, self.columns = scroll, grid, panels, 0
+        scroll.viewport().installEventFilter(self)
+        self.arrange(2)
+
+    def arrange(self, columns: int) -> None:
+        if columns == self.columns:
+            return
+        self.columns = columns
+        for i, panel in enumerate(self.panels):
+            self.grid.addWidget(panel, *divmod(i, columns))
+        self.grid.setColumnStretch(0, 1)
+        self.grid.setColumnStretch(1, columns - 1)
+
+    def eventFilter(self, _watched, event) -> bool:
+        if event.type() == QEvent.Type.Resize:
+            self.arrange(1 if event.size().width() < self.NARROW else 2)
+        return False
+
+
+class _AppTable(QTableWidget):
+    """The app list. In a narrow window its last column goes before the names do."""
+
+    NARROW = 380
+
+    def resizeEvent(self, event) -> None:
+        self.setColumnHidden(2, self.viewport().width() < self.NARROW)
+        super().resizeEvent(event)
+
+
+class _PermissionTree(QTreeWidget):
+    """The permissions. Their notes get a third of the room, or none in a narrow window; what is cut
+    short is whole in its tooltip."""
+
+    NARROW = 560
+
+    def resizeEvent(self, event) -> None:
+        width = self.viewport().width()
+        self.setColumnHidden(3, width < self.NARROW)
+        self.header().resizeSection(3, width // 3)
+        super().resizeEvent(event)
+
+
 def clear_layout(layout) -> None:
     while layout.count():
         child = layout.takeAt(0)
         if child.widget():
+            child.widget().hide()  # it goes away a little later, and would show through what comes next
             child.widget().deleteLater()
 
 
@@ -120,6 +172,7 @@ class ApplicationsPage(QWidget):
 
     refreshRequested = Signal()
     reviewRequested = Signal()
+    cardRequested = Signal(str)  # a card on the Review page, by its key
 
     def __init__(self, queue: ChangeQueue, db: HistoryDB | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -153,7 +206,7 @@ class ApplicationsPage(QWidget):
         left_l.setSpacing(6)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText(tr("Filter applications, binaries, caps, or groups…"))
+        self.search_edit.setPlaceholderText(tr("Search apps…"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._apply_filter)
         left_l.addWidget(self.search_edit)
@@ -161,21 +214,21 @@ class ApplicationsPage(QWidget):
         filter_row = QHBoxLayout()
         filter_row.setSpacing(6)
         self.filter_cb = QComboBox()
-        self.filter_cb.addItem(tr("All Native Apps"), "all")
-        self.filter_cb.addItem(tr("Root / File Caps / Polkit"), "priv_elevated")
-        self.filter_cb.addItem(tr("Flagged: Uses Network"), "net")
-        self.filter_cb.addItem(tr("Live Network Activity"), "live")
-        self.filter_cb.addItem(tr("Network Apps Without Protection"), "unconf_net")
+        self.filter_cb.addItem(tr("All Apps"), "all")
+        self.filter_cb.addItem(tr("Root or Extra Privileges"), "priv_elevated")
+        self.filter_cb.addItem(tr("Uses the Network"), "net")
+        self.filter_cb.addItem(tr("Online Now"), "live")
+        self.filter_cb.addItem(tr("Uses the Network, Unprotected"), "unconf_net")
         self.filter_cb.addItem(tr("Has AppArmor Profile"), "aa")
         self.filter_cb.addItem(tr("Sandboxed"), "bwrap")
-        self.filter_cb.addItem(tr("Has Autostart / Background Helper"), "autostart")
-        self.filter_cb.addItem(tr("Running under XWayland"), "xwayland")
+        self.filter_cb.addItem(tr("Runs at Login or in the Background"), "autostart")
+        self.filter_cb.addItem(tr("Uses X11 (XWayland)"), "xwayland")
         self.filter_cb.addItem(tr("Records Sound, Camera or Screen"), "records")
         self.filter_cb.addItem(tr("✦ AI Suggestions to Review"), "ai")
         self.filter_cb.addItem(tr("Running Now"), "running")
-        self.filter_cb.addItem(tr("▲ Medium or High Risk"), "risk")
+        self.filter_cb.addItem(tr("Medium or High Risk"), "risk")
         self.filter_cb.addItem(tr("Accepts Incoming Connections"), "inbound")
-        self.filter_cb.addItem(tr("⚠ Running Outside Its Sandbox"), "outside")
+        self.filter_cb.addItem(tr("Running Outside Its Sandbox"), "outside")
         self.filter_cb.currentIndexChanged.connect(self._apply_filter)
         filter_row.addWidget(self.filter_cb, stretch=1)
 
@@ -183,10 +236,11 @@ class ApplicationsPage(QWidget):
         filter_row.addWidget(self.app_count_lbl)
         left_l.addLayout(filter_row)
 
-        self.app_table = QTableWidget(0, 5, left)
+        self.app_table = _AppTable(0, 5, left)
         self.app_table.setHorizontalHeaderLabels(
-            [tr("Application"), tr("Priv"), tr("Net"), tr("Protection"), tr("Risk")]
+            [tr("Application"), tr("Priv"), tr("Network"), tr("Protection"), tr("Risk")]
         )
+        self.app_table.setColumnHidden(1, True)  # privileges count in Risk, and have a filter
         self.app_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.app_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.app_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -198,17 +252,20 @@ class ApplicationsPage(QWidget):
         self.app_table.setWordWrap(False)
         thdr = self.app_table.horizontalHeader()
         thdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for glyph_col in (1, 2):
-            thdr.setSectionResizeMode(glyph_col, QHeaderView.ResizeMode.Fixed)
-            thdr.resizeSection(glyph_col, max(36, self.fontMetrics().horizontalAdvance("Priv") + 14))
+        thdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         thdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        # Risk and Protection read first, right after the name; Priv and Net are one glyph each
+        # Risk and Protection read first, right after the name
         thdr.moveSection(thdr.visualIndex(4), 1)
         thdr.moveSection(thdr.visualIndex(3), 2)
         for col, tip in (
-            (1, tr("▲ runs as root · ◆ extra privileges (capabilities, Polkit) · ○ your user · ● host groups dropped")),
-            (2, tr("● live connections · ◉ uses the network · ⊘ network cut · ○ no network seen")),
+            (
+                2,
+                tr(
+                    "Online: it has connections now · Yes: it uses the network · Cut off: its sandbox has none · No: "
+                    "none seen"
+                ),
+            ),
             (3, tr("What confines the app: its sandbox, AppArmor, both, or nothing")),
             (4, tr("Low, medium or high risk; hover a row for the reasons")),
         ):
@@ -227,7 +284,7 @@ class ApplicationsPage(QWidget):
         right_l.setSpacing(8)
 
         # Top Identity, Privilege & Network Telemetry Strip
-        hdr_panel = PanelBox(tr("Selected Application"))
+        hdr_panel = PanelBox("")
         hdr = QHBoxLayout()
         hdr.setSpacing(10)
         self.app_icon_lbl = QLabel()
@@ -244,6 +301,7 @@ class ApplicationsPage(QWidget):
         nf.setPointSize(nf.pointSize() + 3)
         nf.setWeight(QFont.Weight.Bold)
         self.app_name_lbl.setFont(nf)
+        self.app_name_lbl.setTextFormat(Qt.TextFormat.PlainText)
         title_row.addWidget(self.app_name_lbl)
 
         self.run_badge = StatusBadge("", "green")
@@ -260,17 +318,12 @@ class ApplicationsPage(QWidget):
         badge_row.setSpacing(6)
         self.risk_badge = StatusBadge(tr("Low risk"), "green")
         badge_row.addWidget(self.risk_badge)
-        self.priv_badge = StatusBadge(tr("User"), "blue")
+        self.prot_badge = StatusBadge("", "gray")
+        badge_row.addWidget(self.prot_badge)
+        self.priv_badge = StatusBadge("", "amber")
         badge_row.addWidget(self.priv_badge)
-
-        self.net_badge = StatusBadge(tr("Local"), "gray")
+        self.net_badge = StatusBadge("", "gray")
         badge_row.addWidget(self.net_badge)
-
-        self.aa_badge = StatusBadge(tr("No AppArmor"), "gray")
-        badge_row.addWidget(self.aa_badge)
-
-        self.bwrap_badge = StatusBadge(tr("bwrap Off"), "gray")
-        badge_row.addWidget(self.bwrap_badge)
         badge_row.addStretch(1)
         title_col.addLayout(badge_row)
 
@@ -279,24 +332,15 @@ class ApplicationsPage(QWidget):
         self.app_sub_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         title_col.addWidget(self.app_sub_lbl)
 
-        self.priv_summary_lbl = QLabel("")
-        self.priv_summary_lbl.setWordWrap(True)
-        pf = self.priv_summary_lbl.font()
-        pf.setPointSize(max(8, pf.pointSize() - 1))
-        self.priv_summary_lbl.setFont(pf)
-        title_col.addWidget(self.priv_summary_lbl)
-
-        self.net_signals_lbl = QLabel("")
-        self.net_signals_lbl.setWordWrap(True)
-        sf = self.net_signals_lbl.font()
-        sf.setPointSize(max(8, sf.pointSize() - 1))
-        self.net_signals_lbl.setFont(sf)
-        title_col.addWidget(self.net_signals_lbl)
+        self.why_lbl = QLabel("")
+        self.why_lbl.setWordWrap(True)
+        self.why_lbl.setStyleSheet("color: palette(placeholder-text);")
+        title_col.addWidget(self.why_lbl)
         hdr.addLayout(title_col, stretch=1)
 
         btn_col = QVBoxLayout()
         btn_col.setSpacing(4)
-        self.launch_bwrap_btn = QPushButton(tr("▶ Run in bwrap"))
+        self.launch_bwrap_btn = QPushButton(tr("▶ Run Sandboxed"))
         self.launch_bwrap_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.launch_bwrap_btn.clicked.connect(self._launch_sandboxed_now)
         btn_col.addWidget(self.launch_bwrap_btn)
@@ -305,15 +349,13 @@ class ApplicationsPage(QWidget):
         self.quick_net_btn.clicked.connect(self._toggle_quick_network_cut)
         btn_col.addWidget(self.quick_net_btn)
 
-        self.harden_btn = QPushButton(tr("🔒 Harden Access"))
-        self.harden_btn.setToolTip(
-            tr(
-                "Configure a strict bwrap container: strip host supplementary groups (--unshare-user), "
-                "isolate $HOME, mask secrets, and restrict /dev & X11"
-            )
+        self.recommended_btn = QPushButton(tr("★ Recommended…"))
+        self.recommended_btn.setToolTip(tr("There is a tried sandbox for this app. See what it keeps and loses."))
+        self.recommended_btn.clicked.connect(
+            lambda: self._current_app and self.cardRequested.emit(f"sandbox:{self._current_app.app_id}")
         )
-        self.harden_btn.clicked.connect(self._apply_hardened_bwrap_preset)
-        btn_col.addWidget(self.harden_btn)
+        btn_col.addWidget(self.recommended_btn)
+        btn_col.addStretch(1)
         hdr.addLayout(btn_col)
 
         hdr_panel.body_layout.addLayout(hdr)
@@ -321,7 +363,7 @@ class ApplicationsPage(QWidget):
 
         # Problematic Change Alert Banner
         self.prob_banner = BannerBox("", variant="red")
-        self.prob_revert_btn = QPushButton(tr("↺ Revert Problematic Change"))
+        self.prob_revert_btn = QPushButton(tr("↺ Undo This Change"))
         self.prob_revert_btn.clicked.connect(self._revert_app_problematic_change)
         self.prob_banner.add_action_widget(self.prob_revert_btn)
         self.prob_banner.setVisible(False)
@@ -329,7 +371,7 @@ class ApplicationsPage(QWidget):
 
         # Blocker's copy of the launch command is older than the system launcher (package update)
         self.stale_banner = BannerBox("", variant="amber")
-        self.stale_refresh_btn = QPushButton(tr("Refresh Sandboxed Launcher"))
+        self.stale_refresh_btn = QPushButton(tr("Update the Sandbox"))
         self.stale_refresh_btn.clicked.connect(self._refresh_stale_launcher)
         self.stale_banner.add_action_widget(self.stale_refresh_btn)
         self.stale_banner.setVisible(False)
@@ -352,18 +394,13 @@ class ApplicationsPage(QWidget):
         # XWayland Exposure Alert Banner (shown when running app holds an X11 socket on Wayland)
         self.xwayland_banner = BannerBox(
             tr(
-                "<b>⚠ XWayland Exposure:</b> This running app is connected to the legacy X11/XWayland socket, "
-                "which weakens Wayland window &amp; input isolation."
+                "<b>It is using X11.</b> Every app on X11 can read what the others show and what you type in them. "
+                "Most apps work without it."
             ),
             variant="amber",
         )
-        self.force_wayland_btn = QPushButton(tr("Force Wayland && Deny X11 (bwrap)"))
-        self.force_wayland_btn.setToolTip(
-            tr(
-                "Saves a Bubblewrap profile with X11 disabled and Wayland native flags enabled "
-                "(QT_QPA_PLATFORM=wayland, GDK_BACKEND=wayland, ELECTRON_OZONE_PLATFORM_HINT=wayland)"
-            )
-        )
+        self.force_wayland_btn = QPushButton(tr("Switch to Wayland"))
+        self.force_wayland_btn.setToolTip(tr("Saves a sandbox without X11, and tells the app's toolkit to use Wayland"))
         self.force_wayland_btn.clicked.connect(self._force_wayland_bwrap)
         self.xwayland_banner.add_action_widget(self.force_wayland_btn)
         self.xwayland_banner.setVisible(False)
@@ -381,12 +418,12 @@ class ApplicationsPage(QWidget):
         self._build_privilege_tab()
         self._build_ufw_tab()
 
-        left.setMinimumWidth(300)  # keeps app names readable next to Priv / Net / Protection
+        left.setMinimumWidth(300)  # keeps app names readable next to the other columns
         splitter.addWidget(left)
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
-        splitter.setSizes([460, 740])
+        splitter.setSizes([420, 780])
 
     # ------------------------------------------------------------------
     # Tab 1: Bubblewrap Container Workbench (2-Column Grid)
@@ -405,13 +442,19 @@ class ApplicationsPage(QWidget):
         self.perm_policy_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.perm_policy_lbl.setStyleSheet("color: palette(placeholder-text);")
         lay.addWidget(self.perm_policy_lbl)
+        self.perm_launch_banner = BannerBox("", variant="amber")
+        self.perm_always_btn = QPushButton(tr("Always Use This Sandbox"))
+        self.perm_always_btn.setToolTip(tr("From the menu and at login. You can turn it off again in the Sandbox tab."))
+        self.perm_always_btn.clicked.connect(lambda: self._apply_permission_edits(always=True))
+        self.perm_launch_banner.add_action_widget(self.perm_always_btn)
+        lay.insertWidget(1, self.perm_launch_banner)
         self.perm_kernel_banner = BannerBox("", variant="amber")
         self.perm_kernel_btn = QPushButton(tr("Review Kernel Rules"))
         self.perm_kernel_btn.clicked.connect(self._stage_policy_kernel_rules)
         self.perm_kernel_banner.add_action_widget(self.perm_kernel_btn)
         self.perm_kernel_banner.setVisible(False)
         lay.addWidget(self.perm_kernel_banner)
-        self.perm_tree = QTreeWidget()
+        self.perm_tree = _PermissionTree()
         self.perm_tree.setHeaderLabels([tr("Permission"), tr("Access"), tr("Enforced by"), tr("Notes")])
         self.perm_tree.setRootIsDecorated(False)
         self.perm_tree.setIndentation(14)
@@ -419,13 +462,15 @@ class ApplicationsPage(QWidget):
         self.perm_tree.setAccessibleName(tr("Permissions of the selected app"))
         self.perm_tree.setStyleSheet("QTreeWidget::item { padding: 3px 2px; }")
         phdr = self.perm_tree.header()
-        for col in (0, 1, 2):
+        phdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2):
             phdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        phdr.setStretchLastSection(True)
+        phdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        phdr.setStretchLastSection(False)
         self.perm_tree.headerItem().setToolTip(
             2,
             tr(
-                "Launcher: the Bubblewrap sandbox, for launches that go through it.\n"
+                "Sandbox: for every start that goes through it.\n"
                 "Kernel: AppArmor deny rules Blocker manages (held in Enforce and Complain mode); "
                 "a profile's own rules may restrict more.\nNothing: no layer limits it."
             ),
@@ -436,7 +481,7 @@ class ApplicationsPage(QWidget):
         self.perm_hint_lbl.setWordWrap(True)
         self.perm_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
         foot.addWidget(self.perm_hint_lbl, stretch=1)
-        self.perm_revert_btn = QPushButton(tr("Revert"))
+        self.perm_revert_btn = QPushButton(tr("Reset"))
         self.perm_revert_btn.clicked.connect(lambda: self._refresh_permissions(self._current_app))
         self.perm_apply_btn = QPushButton(tr("Apply Changes"))
         self.perm_apply_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
@@ -463,10 +508,11 @@ class ApplicationsPage(QWidget):
         self.detail_tabs.addTab(tab, tr("Permissions"))
 
     def _refresh_permissions(self, app: DesktopApp) -> None:
-        from blocker.permission_edit import choices_for, current_index, kernel_capable, kernel_holds
+        from blocker.permission_edit import choices_for, current_index, held_by_home, kernel_capable, kernel_holds
         from blocker.permissions import (
             GROUPS,
             KERNEL,
+            LAUNCH_WRAPPED,
             enforced_label,
             launch_mode,
             launch_summary,
@@ -477,7 +523,7 @@ class ApplicationsPage(QWidget):
         launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
         names = app.matched_apparmor if self._aa_available else []
         aa = target_profile([self._profiles_by_file[f] for f in names if f in self._profiles_by_file], app)
-        bw = load_bwrap_profile(app)
+        bw = recommend.proposed(app)[0]
         rows = permission_rows(bw, launch, aa, app)
         kernel = kernel_capable(aa)
         ov = aa.managed_overrides if kernel and aa is not None else None
@@ -491,9 +537,15 @@ class ApplicationsPage(QWidget):
         self._perm_original.clear()
         self.perm_apply_btn.setEnabled(False)
         self.perm_revert_btn.setEnabled(False)
-        self.perm_summary_lbl.setText(launch_summary(app.name, launch, aa, len(app.outside_sandbox)))
+        summary = launch_summary(app.name, launch, aa, len(app.outside_sandbox))
+        wrapped, root = launch == LAUNCH_WRAPPED, app.priv_report.tier == PrivilegeTier.ROOT
+        self.perm_summary_lbl.setVisible(wrapped)
+        self.perm_summary_lbl.setText(summary)
+        self.perm_launch_banner.setVisible(not wrapped)
+        self.perm_launch_banner.set_text(escape(summary))
+        self.perm_always_btn.setVisible(not root)
         self.perm_hint_lbl.setText(
-            tr("Apply saves launcher changes to this app's sandbox")
+            tr("Changes are saved in this app's sandbox and count from its next start")
             + (tr("; kernel changes open the review and ask for your password.") if kernel else ".")
         )
         self.perm_tree.clear()
@@ -510,6 +562,7 @@ class ApplicationsPage(QWidget):
             for r in group_rows:
                 note = tr(r.note) if r.note else ""
                 item = QTreeWidgetItem([tr(r.label), tr(r.access), enforced_label(r), note])
+                item.setToolTip(0, f"{tr(r.label)}: {note}" if note else tr(r.label))
                 if r.restricted:
                     item.setForeground(1, qcolor_for_variant("green"))
                     item.setForeground(2, qcolor_for_variant("green" if KERNEL in r.enforced_by else "purple"))
@@ -518,7 +571,8 @@ class ApplicationsPage(QWidget):
                 if r.note:
                     item.setToolTip(3, note)
                 head.addChild(item)
-                choices = choices_for(r.key, kernel_holds(aa, r.key))
+                kernel_row = kernel_holds(aa, r.key)
+                choices = [] if held_by_home(r.key, bw, kernel_row) else choices_for(r.key, kernel_row)
                 if r.key in locks:
                     item.setToolTip(1, tr("Locked by {file}").format(file=locks[r.key]))
                     item.setText(3, (note + " " if note else "") + tr("Locked by your administrator's policy"))
@@ -534,8 +588,9 @@ class ApplicationsPage(QWidget):
         self.perm_kernel_banner.setVisible(False)
         self._perm_kernel_ov = None
         if not policy_render.policy_enabled():
-            self.perm_policy_lbl.setText("")
+            self.perm_policy_lbl.setVisible(False)
             return {}
+        self.perm_policy_lbl.setVisible(True)
         try:
             res = policy_render.resolve(app.app_id, app.binary_name)
         except (policy.PolicyError, OSError) as exc:
@@ -545,12 +600,13 @@ class ApplicationsPage(QWidget):
         if res.files:
             names = ", ".join(Path(f).name for f in res.files)
             parts.append(
-                f"Policy: {html.escape(names)}. <code>blockerctl cat-policy {html.escape(app.app_id)}</code> "
+                f"Policy: {escape(names)}. <code>blockerctl cat-policy {escape(app.app_id)}</code> "
                 "shows where each value comes from."
             )
         home = str(Path.home())
-        parts += [f"⚠ {html.escape(w.replace(home, '~'))}" for w in res.warnings]
+        parts += [f"⚠ {escape(w.replace(home, '~'))}" for w in res.warnings]
         self.perm_policy_lbl.setText("<br>".join(parts))
+        self.perm_policy_lbl.setVisible(bool(parts))
         if ov is not None:
             wanted = kernel_wanted(aa, res, ov)
             if wanted != ov:
@@ -583,7 +639,7 @@ class ApplicationsPage(QWidget):
         try:
             actions = run_off_gui_thread(local_override_actions, aa, wanted, f"(policy for {app.name})")
         except ValueError as exc:
-            QMessageBox.warning(self, tr("Kernel Change Not Staged"), str(exc))
+            QMessageBox.warning(self, tr("Kernel Change Not Added"), str(exc))
             return
         for act in actions:
             self.queue.stage(act)
@@ -614,14 +670,15 @@ class ApplicationsPage(QWidget):
         self.perm_apply_btn.setEnabled(dirty)
         self.perm_revert_btn.setEnabled(dirty)
 
-    def _apply_permission_edits(self) -> None:
+    def _apply_permission_edits(self, *, always: bool = False) -> None:
+        """Save what was picked. `always`: and make this sandbox the app's normal way to start."""
         from blocker.backends.bwrap import lint_bwrap_profile
         from blocker.permission_edit import apply_choices, local_override_actions
 
         app = self._current_app
-        if app is None or not self._perm_pending:
+        if app is None or not (self._perm_pending or always):
             return
-        bw_old = load_bwrap_profile(app)
+        bw_old, rec = recommend.proposed(app)
         aa = self._perm_aa
         ov_old = aa.managed_overrides if aa is not None else None
         new_bw, new_ov = apply_choices(bw_old, ov_old, list(self._perm_pending.values()))
@@ -642,20 +699,31 @@ class ApplicationsPage(QWidget):
             try:
                 aa_actions = run_off_gui_thread(local_override_actions, aa, new_ov, f"(permissions for {app.name})")
             except ValueError as exc:
-                QMessageBox.warning(self, tr("Kernel Change Not Staged"), str(exc))
+                QMessageBox.warning(self, tr("Kernel Change Not Added"), str(exc))
                 return
 
-        if new_bw != bw_old or not app.has_saved_bwrap:
+        if new_bw != bw_old or always or not app.has_saved_bwrap:
+            if rec is not None:
+                recommend.extend(app.app_id, rec.preset, strict=False)
+            if always:
+                self._offer_settings_copy(new_bw)
             save_bwrap_profile(new_bw, title=f"Changed permissions of {app.name}")
             app.has_saved_bwrap = True
-            if app.is_bwrap_overridden:
-                install_desktop_override(app, new_bw, record_history=False)
+            if app.is_bwrap_overridden or always:
+                install_desktop_override(app, new_bw, record_history=always and not app.is_bwrap_overridden)
+                app.is_bwrap_overridden = True
         self._record_kernel_picks(app, new_bw)
         self._warn_overridden_choices(app, new_bw)
         for act in aa_actions:
             self.queue.stage(act)
         self._perm_pending.clear()
         self.refreshRequested.emit()
+        notice(
+            self,
+            tr("Saved. {name} always starts in its sandbox").format(name=app.name)
+            if app.is_bwrap_overridden
+            else tr("Saved for Run Sandboxed. From the menu, {name} still starts without it").format(name=app.name),
+        )
         if aa_actions:
             self.reviewRequested.emit()  # kernel rules apply only after review and Polkit
 
@@ -714,94 +782,97 @@ class ApplicationsPage(QWidget):
         scroll.setWidget(body)
 
         ctrl_panel = PanelBox(
-            tr("Container Persistence & Menu Integration"),
-            tr("Saved per-app in ~/.config/blocker/bwrap/"),
+            tr("How It Starts"),
         )
         ctrl_row = QHBoxLayout()
         ctrl_row.setSpacing(10)
-        self.ck_desktop_override = QCheckBox(tr("Wrap Desktop Launcher (~/.local/share/applications)"))
+        self.ck_desktop_override = QCheckBox(tr("Always start it in this sandbox, from the menu and at login"))
         self.ck_desktop_override.setToolTip(
             tr(
-                "Automatically wraps desktop launches in bwrap and adds a right-click "
-                "'Launch Without Blocker Sandbox' action"
+                "Gives it a menu entry of your own that goes through Blocker. Right-click it to start the app "
+                "without the sandbox once."
             )
         )
         self.ck_desktop_override.toggled.connect(self._on_desktop_override_toggled)
         ctrl_row.addWidget(self.ck_desktop_override)
         ctrl_row.addStretch(1)
 
-        save_btn = QPushButton(tr("Save Profile"))
-        save_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
-        save_btn.clicked.connect(self._save_current_bwrap)
-        ctrl_row.addWidget(save_btn)
-
-        reset_btn = QPushButton(tr("Reset"))
-        reset_btn.clicked.connect(self._reset_current_bwrap)
-        ctrl_row.addWidget(reset_btn)
         ctrl_panel.body_layout.addLayout(ctrl_row)
 
         preset_row = QHBoxLayout()
         preset_row.setSpacing(8)
-        preset_row.addWidget(QLabel(tr("Quick-Harden Preset:")))
+        preset_row.addWidget(QLabel(tr("Start from:")))
         self.bw_preset_cb = QComboBox()
         for pid, plabel, pdesc in bwrap_presets():
             self.bw_preset_cb.addItem(plabel, pid)
             self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, pdesc, Qt.ItemDataRole.ToolTipRole)
+        self.bw_preset_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.bw_preset_cb.setMinimumContentsLength(16)
+        self.bw_preset_cb.setMaximumWidth(280)
         self.bw_preset_cb.currentIndexChanged.connect(self._update_preset_hint)
         preset_row.addWidget(self.bw_preset_cb)
 
-        apply_preset_btn = QPushButton(tr("Apply Preset"))
-        apply_preset_btn.setToolTip(
-            tr("Populate toggles below from this preset (preview changes before clicking Save)")
-        )
+        apply_preset_btn = QPushButton(tr("Fill In"))
+        apply_preset_btn.setToolTip(tr("Fills in the settings below. Nothing changes until you press Save."))
         apply_preset_btn.clicked.connect(self._apply_selected_bwrap_preset)
         preset_row.addWidget(apply_preset_btn)
+        preset_row.addStretch(1)
+
+        save_btn = QPushButton(tr("Save"))
+        save_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
+        save_btn.clicked.connect(self._save_current_bwrap)
+        preset_row.addWidget(save_btn)
+
+        reset_btn = QPushButton(tr("Reset"))
+        reset_btn.clicked.connect(self._reset_current_bwrap)
+        preset_row.addWidget(reset_btn)
 
         self.bw_preset_hint = QLabel("")
         self.bw_preset_hint.setStyleSheet("color: palette(placeholder-text);")
         self.bw_preset_hint.setWordWrap(True)
-        preset_row.addWidget(self.bw_preset_hint, stretch=1)
         self._update_preset_hint()
         ctrl_panel.body_layout.addLayout(preset_row)
+        ctrl_panel.body_layout.addWidget(self.bw_preset_hint)
         vbox.addWidget(ctrl_panel)
 
         grid = QGridLayout()
         grid.setSpacing(10)
+        panels: list[PanelBox] = []
 
-        ns_panel = PanelBox(tr("Namespaces, Groups & Environment"), tr("Kernel namespace & credential isolation"))
+        ns_panel = PanelBox(tr("Isolation"), tr("What it sees of the rest of the system"))
         self.bw_net = CheckItem(
-            tr("Allow Network (--share-net)"),
-            tr("Uncheck for --unshare-net (loopback-only offline container)"),
+            tr("Network"),
+            tr("Off: no network at all (--unshare-net)"),
             on_change=self._on_bwrap_changed,
         )
         self.bw_user = CheckItem(
-            tr("Strip Host Groups & File Caps (--unshare-user)"),
-            tr("Maps wheel, storage, i2c, uucp, etc. to nogroup (65534) & drops file caps"),
+            tr("Drop groups and capabilities"),
+            tr("wheel, storage, i2c and the like count for nothing in it (--unshare-user)"),
             on_change=self._on_bwrap_changed,
         )
         self.bw_pid = CheckItem(
-            tr("Isolate Process Tree (--unshare-pid)"),
-            tr("Hide other host PIDs in /proc"),
+            tr("Hide other processes"),
+            tr("It sees only its own (--unshare-pid)"),
             on_change=self._on_bwrap_changed,
         )
         self.bw_ipc = CheckItem(
-            tr("Isolate Shared Memory (--unshare-ipc)"),
-            tr("Separate SysV/POSIX IPC namespace"),
+            tr("Separate shared memory"),
+            tr("Not the one other programs use (--unshare-ipc)"),
             on_change=self._on_bwrap_changed,
         )
         self.bw_clearenv = CheckItem(
-            tr("Sanitize Environment (--clearenv)"),
-            tr("Strip shell tokens; pass only display/locale vars"),
+            tr("Clean environment"),
+            tr("No tokens or other variables from your session, only display and language (--clearenv)"),
             on_change=self._on_bwrap_changed,
         )
         self.bw_opt_ro = CheckItem(
-            tr("Mount /opt Read-Only"),
-            tr("Needed by binaries in /opt (Brave, Discord, Obsidian…)"),
+            tr("Show /opt"),
+            tr("Read-only. Apps installed there need it, such as Brave and Discord."),
             on_change=self._on_bwrap_changed,
         )
         self.bw_pasta = CheckItem(
-            tr("Private Network Namespace (pasta)"),
-            tr("Internet only: hides host localhost services and abstract sockets (needs passt)"),
+            tr("Only the internet"),
+            tr("Hides services on this computer. Needs pasta (package passt)."),
             on_change=self._on_bwrap_changed,
         )
         for w in (
@@ -815,39 +886,35 @@ class ApplicationsPage(QWidget):
         ):
             ns_panel.body_layout.addWidget(w)
         ns_panel.body_layout.addStretch(1)
-        grid.addWidget(ns_panel, 0, 0)
+        panels.append(ns_panel)
 
-        sock_panel = PanelBox(tr("Session & Hardware Access"), tr("Sockets in /run/user/$UID and /dev nodes"))
-        self.bw_wayland = CheckItem(tr("Wayland Socket"), tr("Bind $WAYLAND_DISPLAY"), on_change=self._on_bwrap_changed)
+        sock_panel = PanelBox(tr("Session and Devices"), tr("What it may use of your desktop"))
+        self.bw_wayland = CheckItem(tr("Wayland"), tr("Its windows"), on_change=self._on_bwrap_changed)
         self.bw_x11 = CheckItem(
-            tr("X11 / XWayland Socket"),
-            tr("Bind /tmp/.X11-unix (leave off on native Wayland)"),
+            tr("X11 (XWayland)"),
+            tr("Lets it read other X11 apps. Leave it off if the app works on Wayland."),
             on_change=self._on_bwrap_changed,
         )
         self.bw_audio = CheckItem(
-            tr("Audio (PipeWire & PulseAudio)"),
-            tr("Playback AND microphone recording + /dev/snd; never the PipeWire manager socket"),
+            tr("Sound and microphone"),
+            tr("PipeWire, PulseAudio and /dev/snd. Playing and recording can't be told apart here."),
             on_change=self._on_bwrap_changed,
         )
         self.bw_dbus_session = CheckItem(
-            tr("Session D-Bus (filtered)"),
-            tr("Via xdg-dbus-proxy: portals, tray, notifications only"),
+            tr("Session bus, filtered"),
+            tr("Portals, tray and notifications, through xdg-dbus-proxy"),
             on_change=self._on_bwrap_changed,
         )
         self.bw_dbus_system = CheckItem(
-            tr("System D-Bus"), "/run/dbus/system_bus_socket", on_change=self._on_bwrap_changed
+            tr("System bus"), "/run/dbus/system_bus_socket", on_change=self._on_bwrap_changed
         )
         self.bw_gpu = CheckItem(
-            tr("3D GPU (/dev/dri & /dev/nvidia*)"),
-            tr("Hardware Vulkan/OpenGL rendering"),
+            tr("Graphics card"),
+            tr("3D and video decoding (/dev/dri, /dev/nvidia*)"),
             on_change=self._on_bwrap_changed,
         )
-        self.bw_camera = CheckItem(
-            tr("Webcams (/dev/video*)"), tr("Video4Linux capture nodes"), on_change=self._on_bwrap_changed
-        )
-        self.bw_usb = CheckItem(
-            tr("Raw USB (/dev/bus/usb)"), tr("Direct USB device access"), on_change=self._on_bwrap_changed
-        )
+        self.bw_camera = CheckItem(tr("Cameras"), tr("/dev/video*"), on_change=self._on_bwrap_changed)
+        self.bw_usb = CheckItem(tr("USB devices"), tr("/dev/bus/usb"), on_change=self._on_bwrap_changed)
         for w in (
             self.bw_wayland,
             self.bw_x11,
@@ -860,17 +927,19 @@ class ApplicationsPage(QWidget):
         ):
             sock_panel.body_layout.addWidget(w)
         sock_panel.body_layout.addStretch(1)
-        grid.addWidget(sock_panel, 0, 1)
+        panels.append(sock_panel)
 
-        home_panel = PanelBox(tr("Home Isolation & User Folders"), tr("KDE/GTK themes pass through read-only"))
+        home_panel = PanelBox(tr("Files"), tr("Themes and fonts are always readable"))
         hm_row = QHBoxLayout()
-        hm_row.addWidget(QLabel(tr("Home Mode:")))
+        hm_row.addWidget(QLabel(tr("Home folder:")))
         self.bw_home_cb = QComboBox()
-        self.bw_home_cb.addItem(tr("Persistent Sandbox (~/.local/share/blocker/homes/)"), "sandbox")
-        self.bw_home_cb.addItem(tr("Ephemeral RAM Home (tmpfs — wiped on exit)"), "tmpfs")
-        self.bw_home_cb.addItem(tr("Real Home (Read-Only)"), "real_ro")
-        self.bw_home_cb.addItem(tr("Real Home (Read & Write)"), "real_rw")
+        self.bw_home_cb.addItem(tr("One of its own (~/.local/share/blocker/homes/)"), "sandbox")
+        self.bw_home_cb.addItem(tr("One of its own, gone when it closes"), "tmpfs")
+        self.bw_home_cb.addItem(tr("Yours, read-only"), "real_ro")
+        self.bw_home_cb.addItem(tr("Yours"), "real_rw")
         self.bw_home_cb.currentIndexChanged.connect(self._on_bwrap_changed)
+        self.bw_home_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.bw_home_cb.setMinimumContentsLength(14)
         hm_row.addWidget(self.bw_home_cb, stretch=1)
         home_panel.body_layout.addLayout(hm_row)
 
@@ -883,8 +952,8 @@ class ApplicationsPage(QWidget):
         home_panel.body_layout.addWidget(self.bw_implication_lbl)
 
         self.bw_hide_secrets = CheckItem(
-            tr("Mask ~/.ssh, ~/.gnupg, ~/.aws, ~/.kube"),
-            tr("Mounts empty tmpfs over credential dirs in Real Home modes"),
+            tr("Hide SSH, GPG and cloud keys"),
+            tr("~/.ssh, ~/.gnupg, ~/.aws and ~/.kube look empty to it"),
             on_change=self._on_bwrap_changed,
         )
         home_panel.body_layout.addWidget(self.bw_hide_secrets)
@@ -903,9 +972,10 @@ class ApplicationsPage(QWidget):
             xdg_grid.addWidget(QLabel(f"~/{folder}:"), r, c * 2)
             xdg_grid.addWidget(cb, r, c * 2 + 1)
         home_panel.body_layout.addLayout(xdg_grid)
-        grid.addWidget(home_panel, 1, 0)
+        home_panel.body_layout.addStretch(1)
+        panels.append(home_panel)
 
-        eb_panel = PanelBox(tr("Extra Folder Mounts"), tr("Bind specific project directories or drives"))
+        eb_panel = PanelBox(tr("Extra Folders"), tr("Other places it may use"))
         eb_row = QHBoxLayout()
         self.eb_path_edit = QLineEdit()
         self.eb_path_edit.setPlaceholderText("/path/to/folder")
@@ -914,16 +984,19 @@ class ApplicationsPage(QWidget):
         browse_btn.setFixedWidth(30)
         browse_btn.clicked.connect(self._browse_bwrap_folder)
         eb_row.addWidget(browse_btn)
+        eb_panel.body_layout.addLayout(eb_row)
+        eb_row = QHBoxLayout()
         self.eb_mode_cb = QComboBox()
-        self.eb_mode_cb.addItem(tr("ro"), "ro")
-        self.eb_mode_cb.addItem(tr("rw"), "rw")
-        self.eb_mode_cb.addItem(tr("tmpfs"), "tmpfs")
+        self.eb_mode_cb.addItem(tr("Read-only"), "ro")
+        self.eb_mode_cb.addItem(tr("Read and write"), "rw")
+        self.eb_mode_cb.addItem(tr("Looks empty"), "tmpfs")
         eb_row.addWidget(self.eb_mode_cb)
-        add_eb_btn = QPushButton(tr("+ Bind"))
+        add_eb_btn = QPushButton(tr("+ Add"))
         add_eb_btn.clicked.connect(self._add_bwrap_bind)
         eb_row.addWidget(add_eb_btn)
         rm_eb_btn = QPushButton(tr("Remove"))
         rm_eb_btn.clicked.connect(self._remove_bwrap_bind)
+        eb_row.addStretch(1)
         eb_row.addWidget(rm_eb_btn)
         eb_panel.body_layout.addLayout(eb_row)
 
@@ -931,21 +1004,20 @@ class ApplicationsPage(QWidget):
         self.eb_list.setMaximumHeight(90)
         eb_panel.body_layout.addWidget(self.eb_list)
 
-        talk_lbl = QLabel(tr("Session D-Bus names this app may talk to (comma-separated, filtered by xdg-dbus-proxy):"))
+        talk_lbl = QLabel(tr("Other programs it may talk to over the session bus, by name, separated by commas:"))
         talk_lbl.setWordWrap(True)
         eb_panel.body_layout.addWidget(talk_lbl)
         self.bw_dbus_talk_edit = QLineEdit()
         self.bw_dbus_talk_edit.setPlaceholderText("org.freedesktop.portal.*, org.kde.kwalletd6")
-        self.bw_dbus_talk_edit.setAccessibleName(tr("Session D-Bus names this app may talk to"))
+        self.bw_dbus_talk_edit.setAccessibleName(tr("Session bus names this app may talk to"))
         self.bw_dbus_talk_edit.editingFinished.connect(self._on_bwrap_changed)
         eb_panel.body_layout.addWidget(self.bw_dbus_talk_edit)
-        grid.addWidget(eb_panel, 1, 1)
+        panels.append(eb_panel)
 
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
         vbox.addLayout(grid)
+        self._sandbox_columns = _Columns(scroll, grid, panels)
 
-        cmd_panel = PanelBox(tr("Generated Bubblewrap Invocation"))
+        cmd_panel = PanelBox(tr("The Command Behind It"))
         self.bwrap_cmd_view = QPlainTextEdit()
         self.bwrap_cmd_view.setReadOnly(True)
         mono = QFont("JetBrains Mono")
@@ -956,11 +1028,11 @@ class ApplicationsPage(QWidget):
         cmd_panel.body_layout.addWidget(self.bwrap_cmd_view)
         verify_row = QHBoxLayout()
         verify_row.addStretch(1)
-        self.verify_bwrap_btn = QPushButton(tr("✓ Verify Sandbox"))
+        self.verify_bwrap_btn = QPushButton(tr("✓ Test This Sandbox"))
         self.verify_bwrap_btn.setToolTip(
             tr(
-                "Runs a small probe inside this sandbox and checks each promise: session bus, X11, PipeWire, "
-                "seccomp, ~/.ssh, network, secrets"
+                "Starts a small program in this sandbox that tries to get at what it shouldn't, and tells you which "
+                "limits hold"
             )
         )
         self.verify_bwrap_btn.clicked.connect(self._verify_sandbox)
@@ -968,7 +1040,7 @@ class ApplicationsPage(QWidget):
         cmd_panel.body_layout.addLayout(verify_row)
         vbox.addWidget(cmd_panel)
 
-        self.detail_tabs.addTab(tab, tr("Bubblewrap"))
+        self.detail_tabs.addTab(tab, tr("Sandbox"))
 
     # ------------------------------------------------------------------
     # Tab 2: AppArmor Policy Tab
@@ -983,17 +1055,14 @@ class ApplicationsPage(QWidget):
         sb_l = QHBoxLayout(self.aa_selector_bar)
         sb_l.setContentsMargins(4, 0, 4, 0)
         sb_l.setSpacing(8)
-        sb_l.addWidget(QLabel(tr("<b>Matched Profile:</b>")))
+        sb_l.addWidget(QLabel(tr("<b>Profile:</b>")))
         self.aa_profile_cb = QComboBox()
         self.aa_profile_cb.currentIndexChanged.connect(self._on_aa_profile_combo_changed)
         sb_l.addWidget(self.aa_profile_cb, stretch=1)
 
-        self.aa_open_cloner_btn = QPushButton(tr("⇄ Clone / Adapt from Similar App…"))
+        self.aa_open_cloner_btn = QPushButton(tr("New Profile from a Similar App…"))
         self.aa_open_cloner_btn.setToolTip(
-            tr(
-                "Generate or replace this app's AppArmor profile by adapting a similar confined app's profile "
-                "or using the Blocker baseline template"
-            )
+            tr("Adapt the profile of an app like this one, or start from Blocker's template")
         )
         self.aa_open_cloner_btn.clicked.connect(self._show_aa_generator_view)
         sb_l.addWidget(self.aa_open_cloner_btn)
@@ -1011,14 +1080,12 @@ class ApplicationsPage(QWidget):
         ep_l.addWidget(self.aa_gen_banner)
 
         gen_panel = PanelBox(
-            tr("Generate or Clone AppArmor Confinement"),
-            tr(
-                "Pick a suggested similar app profile to adapt (preserving license headers) or use the Blocker template"
-            ),
+            tr("Make a Profile"),
+            tr("Adapt the one of a similar app, or start from Blocker's template"),
         )
         src_row = QHBoxLayout()
         src_row.setSpacing(8)
-        src_row.addWidget(QLabel(tr("<b>Starting Policy:</b>")))
+        src_row.addWidget(QLabel(tr("<b>Start from:</b>")))
         self.aa_gen_source_cb = QComboBox()
         self.aa_gen_source_cb.currentIndexChanged.connect(self._refresh_aa_gen_preview)
         src_row.addWidget(self.aa_gen_source_cb, stretch=1)
@@ -1034,19 +1101,22 @@ class ApplicationsPage(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self.aa_back_to_editor_btn = QPushButton(tr("← Back to Active Profile"))
+        self.aa_back_to_editor_btn = QPushButton(tr("← Back to Its Profile"))
         self.aa_back_to_editor_btn.clicked.connect(lambda: self.aa_stack.setCurrentIndex(1))
         self.aa_back_to_editor_btn.setVisible(False)
         btn_row.addWidget(self.aa_back_to_editor_btn)
 
         self.aa_gen_hint_lbl = QLabel(
-            tr("Starts safely in <b>Complain</b> mode (7-day soak). You can edit rules above before staging.")
+            tr(
+                "It starts in <b>Complain</b> mode, which only logs. After 7 quiet days Blocker offers to let it "
+                "block. You can edit the rules above."
+            )
         )
         self.aa_gen_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
         self.aa_gen_hint_lbl.setWordWrap(True)
         btn_row.addWidget(self.aa_gen_hint_lbl, stretch=1)
 
-        gen_btn = QPushButton(tr("Validate && Stage in Complain Mode…"))
+        gen_btn = QPushButton(tr("Check && Add in Complain Mode…"))
         gen_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 6px 14px; }")
         gen_btn.clicked.connect(self._generate_apparmor_profile_for_current_app)
         btn_row.addWidget(gen_btn)
@@ -1081,22 +1151,21 @@ class ApplicationsPage(QWidget):
         scroll.setWidget(tab)
 
         top_panel = PanelBox(
-            tr("Execution Account, File Capabilities & Privilege Escalation"),
-            tr("Apps with root escalation, file capabilities, or sensitive groups warrant stronger containerization"),
+            tr("What It Runs As"),
+            tr("Extra privileges count towards its risk"),
         )
-        self.priv_reasons_list = QListWidget()
-        self.priv_reasons_list.setMaximumHeight(95)
-        top_panel.body_layout.addWidget(self.priv_reasons_list)
+        self.runs_as_lbl = QLabel("")
+        self.runs_as_lbl.setWordWrap(True)
+        self.runs_as_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        top_panel.body_layout.addWidget(self.runs_as_lbl)
         vbox.addWidget(top_panel)
 
         bg_panel = PanelBox(
-            tr("Login Autostart & systemd --user Background Helpers"),
-            tr("Detects autostart entries and systemd --user services that may bypass launcher sandboxes"),
+            tr("At Login and in the Background"),
+            tr("These can start outside its sandbox"),
         )
         self.bg_table = QTableWidget(0, 4)
-        self.bg_table.setHorizontalHeaderLabels(
-            [tr("Type"), tr("Unit / Entry"), tr("Login Status"), tr("Exec Command")]
-        )
+        self.bg_table.setHorizontalHeaderLabels([tr("Type"), tr("Name"), tr("At Login"), tr("Command")])
         self.bg_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.bg_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.bg_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -1111,11 +1180,11 @@ class ApplicationsPage(QWidget):
         bg_panel.body_layout.addWidget(self.bg_table)
 
         bg_btn_row = QHBoxLayout()
-        self.bg_hint_lbl = QLabel(tr("No login autostart entries or enabled systemd --user services detected."))
+        self.bg_hint_lbl = QLabel(tr("It doesn't start at login and has no background services."))
         self.bg_hint_lbl.setWordWrap(True)
         self.bg_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
         bg_btn_row.addWidget(self.bg_hint_lbl, stretch=1)
-        self.toggle_autostart_btn = QPushButton(tr("Toggle Login Autostart"))
+        self.toggle_autostart_btn = QPushButton(tr("Turn On or Off"))
         self.toggle_autostart_btn.setEnabled(False)
         self.toggle_autostart_btn.clicked.connect(self._toggle_selected_autostart)
         bg_btn_row.addWidget(self.toggle_autostart_btn)
@@ -1123,11 +1192,11 @@ class ApplicationsPage(QWidget):
         vbox.addWidget(bg_panel)
 
         portal_panel = PanelBox(
-            tr("XDG Desktop Portal Permissions (Wayland / Session Store)"),
-            tr("Persisted ScreenCast, Camera, Microphone, Remote Desktop, and Background grants"),
+            tr("What You Allowed When It Asked"),
+            tr("Screen, camera, microphone and other answers the desktop remembers"),
         )
         self.portal_table = QTableWidget(0, 3)
-        self.portal_table.setHorizontalHeaderLabels([tr("Portal Scope"), tr("App ID"), tr("Granted Permission")])
+        self.portal_table.setHorizontalHeaderLabels([tr("Permission"), tr("App ID"), tr("Answer")])
         self.portal_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.portal_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.portal_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -1141,24 +1210,22 @@ class ApplicationsPage(QWidget):
         portal_panel.body_layout.addWidget(self.portal_table)
 
         p_btn_row = QHBoxLayout()
-        self.portal_hint_lbl = QLabel(tr("No persisted XDG Desktop Portal permissions recorded for this app."))
+        self.portal_hint_lbl = QLabel(tr("The desktop remembers nothing for this app."))
         self.portal_hint_lbl.setStyleSheet("color: palette(placeholder-text);")
         p_btn_row.addWidget(self.portal_hint_lbl, stretch=1)
-        self.revoke_portal_btn = QPushButton(tr("Revoke Selected Portal Grant"))
+        self.revoke_portal_btn = QPushButton(tr("Ask Again Next Time"))
         self.revoke_portal_btn.clicked.connect(self._revoke_selected_portal)
         self.revoke_portal_btn.setEnabled(False)
         p_btn_row.addWidget(self.revoke_portal_btn)
         portal_panel.body_layout.addLayout(p_btn_row)
         vbox.addWidget(portal_panel)
 
-        grp_panel = PanelBox(
-            tr("Inherited User Account & Supplementary Groups"),
-            tr("Unsandboxed user-level apps inherit all supplementary groups of your login session"),
+        self.grp_panel = grp_panel = PanelBox(
+            tr("Groups"),
+            tr("Outside a sandbox it can use whatever your user's groups may"),
         )
         self.grp_table = QTableWidget(0, 3)
-        self.grp_table.setHorizontalHeaderLabels(
-            [tr("Group"), tr("Access / Device Scope Granted"), tr("Container Status")]
-        )
+        self.grp_table.setHorizontalHeaderLabels([tr("Group"), tr("What It Gives"), tr("Now")])
         self.grp_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.grp_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.grp_table.setAlternatingRowColors(True)
@@ -1170,8 +1237,9 @@ class ApplicationsPage(QWidget):
         grp_panel.body_layout.addWidget(self.grp_table, stretch=1)
         self.grp_table.setMinimumHeight(180)
         vbox.addWidget(grp_panel, stretch=1)
+        vbox.addStretch(0)
 
-        self.detail_tabs.addTab(outer, tr("Privileges && Portals"))
+        self.detail_tabs.addTab(outer, tr("System Access"))
 
     # ------------------------------------------------------------------
     # Tab 4: Network & UFW Port Presets
@@ -1183,17 +1251,18 @@ class ApplicationsPage(QWidget):
         vbox.setSpacing(10)
 
         self.net_detail_panel = PanelBox(
-            tr("Detected Network Footprint"),
-            tr("Signals collected from live eBPF, /proc/net, ELF DT_NEEDED, .desktop metadata and installed policy"),
+            tr("What It Does on the Network"),
+            tr("From its connections, the network monitor and what the program is built with"),
         )
-        self.net_detail_list = QListWidget()
-        self.net_detail_list.setMaximumHeight(130)
-        self.net_detail_panel.body_layout.addWidget(self.net_detail_list)
+        self.net_detail_lbl = QLabel("")
+        self.net_detail_lbl.setWordWrap(True)
+        self.net_detail_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.net_detail_panel.body_layout.addWidget(self.net_detail_lbl)
         vbox.addWidget(self.net_detail_panel)
 
         self.inbound_panel = PanelBox(
             tr("Incoming Connections"),
-            tr("Ports this app listens on, what they are usually for, and whether the firewall lets other machines in"),
+            tr("What it listens on, and whether the firewall lets other machines in"),
         )
         self.inbound_layout = QVBoxLayout()
         self.inbound_layout.setSpacing(4)
@@ -1201,8 +1270,8 @@ class ApplicationsPage(QWidget):
         vbox.addWidget(self.inbound_panel)
 
         self.ufw_app_panel = PanelBox(
-            tr("Inbound UFW Port Presets (/etc/ufw/applications.d)"),
-            tr("Stage incoming host port rules for LAN discovery or P2P services"),
+            tr("Firewall Presets"),
+            tr("Rules that UFW has ready for this app"),
         )
         self.ufw_presets_layout = QVBoxLayout()
         self.ufw_presets_layout.setSpacing(6)
@@ -1210,7 +1279,7 @@ class ApplicationsPage(QWidget):
         vbox.addWidget(self.ufw_app_panel)
 
         vbox.addStretch(1)
-        self.detail_tabs.addTab(tab, tr("Network && Firewall"))
+        self.detail_tabs.addTab(tab, tr("Network"))
 
     # ------------------------------------------------------------------
     # Data Binding & Filtering
@@ -1249,12 +1318,7 @@ class ApplicationsPage(QWidget):
                 break
 
     def _is_confined(self, app: DesktopApp) -> bool:
-        if app.is_bwrap_overridden or app.has_saved_bwrap:
-            return True
-        return any(
-            (p := self._profiles_by_file.get(fn)) is not None and p.mode == AppArmorMode.ENFORCE
-            for fn in app.matched_apparmor
-        )
+        return self._protection(app).holds
 
     def _on_header_clicked(self, col: int) -> None:
         if col == self._sort_col:
@@ -1272,19 +1336,6 @@ class ApplicationsPage(QWidget):
         name_low = app.name.lower()
         if self._sort_col == 0:
             return (name_low,)
-        if self._sort_col == 1:
-            pr = app.priv_report
-            if pr.tier == PrivilegeTier.ROOT:
-                rank = 4
-            elif pr.tier == PrivilegeTier.ELEVATED and pr.file_caps:
-                rank = 3
-            elif pr.tier == PrivilegeTier.ELEVATED:
-                rank = 2
-            elif not pr.groups_isolated_by_bwrap:
-                rank = 1
-            else:
-                rank = 0
-            return (rank, name_low)
         if self._sort_col == 2:
             nr = app.net_report
             net_rank = {
@@ -1370,14 +1421,14 @@ class ApplicationsPage(QWidget):
             self.app_name_lbl.setText(tr("No matching applications"))
 
     def _add_app_row(self, idx: int, app: DesktopApp, ai_pending: set[str], bold: QFont, fallback_ic: QIcon) -> None:
-        """One row of the app list: name (with any AI-suggestion marker), privilege, network, protection, risk."""
+        """One row of the app list: name (with any AI-suggestion marker), network, protection, risk."""
         self.app_table.insertRow(idx)
         has_ai = app.app_id in ai_pending
         # Marker goes on its own line so it never pushes the app name out of a narrow column
         name_item = QTableWidgetItem(f"{app.name}\n{tr('✦ AI suggestion')}" if has_ai else app.name)
         if has_ai:
             name_item.setForeground(qcolor_for_variant("blue"))
-            name_item.setToolTip(tr("An assistant suggested confinement changes; select the app to review the diff"))
+            name_item.setToolTip(tr("An assistant suggested changes. Select the app to see them."))
         ic = QIcon.fromTheme(app.icon_name)
         if ic.isNull() and Path(app.icon_name).exists():
             ic = QIcon(app.icon_name)
@@ -1387,37 +1438,17 @@ class ApplicationsPage(QWidget):
         if has_ai:
             self.app_table.resizeRowToContents(idx)
 
-        # Column 1: Privilege Level, as one glyph (the header and tooltip explain it)
-        pr = app.priv_report
-        if pr.tier == PrivilegeTier.ROOT:
-            pglyph, plabel, pvar = "▲", tr("Runs as root"), "red"
-        elif pr.tier == PrivilegeTier.ELEVATED:
-            plabel = tr("File capabilities") if pr.file_caps else tr("Polkit helper")
-            pglyph, pvar = "◆", "amber"
-        elif pr.groups_isolated_by_bwrap:
-            pglyph, plabel, pvar = "●", tr("Your user, host groups dropped"), "green"
-        else:
-            user = pr.run_user or getpass.getuser()
-            pglyph, plabel, pvar = "○", tr("Runs as {user}").format(user=user), "gray"
-        priv_item = QTableWidgetItem(pglyph)
-        priv_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        priv_item.setForeground(qcolor_for_variant(pvar))
-        priv_item.setToolTip("\n".join([plabel, *pr.reasons]))
-        self.app_table.setItem(idx, 1, priv_item)
-
-        # Column 2: Network Exposure, as one glyph
+        # Column 2: Network, in one word
         nr = app.net_report
-        net_map = {
-            NetExposure.LIVE: ("●", tr("Live connections"), "teal"),
-            NetExposure.KNOWN: ("◉", tr("Uses the network"), "blue"),
-            NetExposure.BLOCKED: ("⊘", tr("Network cut"), "red"),
-            NetExposure.LOCAL: ("○", tr("No network use seen"), "gray"),
-        }
-        nglyph, nlabel, nvar = net_map[nr.exposure]
-        net_item = QTableWidgetItem(nglyph)
-        net_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        nlabel, nvar = {
+            NetExposure.LIVE: (tr("Online"), "teal"),
+            NetExposure.KNOWN: (tr("Yes"), "blue"),
+            NetExposure.BLOCKED: (tr("Cut off"), "green"),
+            NetExposure.LOCAL: ("—", "gray"),
+        }[nr.exposure]
+        net_item = QTableWidgetItem(nlabel)
         net_item.setForeground(qcolor_for_variant(nvar))
-        net_item.setToolTip("\n".join([nlabel, *nr.signals]))
+        net_item.setToolTip("\n".join([self._network_words(app)[0], *nr.signals]))
         self.app_table.setItem(idx, 2, net_item)
 
         # Column 3: Protection, in plain words
@@ -1482,112 +1513,11 @@ class ApplicationsPage(QWidget):
         self.app_icon_lbl.setPixmap(ic.pixmap(40, 40))
 
         self.app_name_lbl.setText(app.name)
-        sub = f"<code>{app.binary_path or app.exec_line}</code>"
-        if app.comment:
-            sub += f" &nbsp;·&nbsp; {app.comment}"
-        self.app_sub_lbl.setText(sub)
-
-        risk = self._risk(app)[0]
-        self.risk_badge.set_badge(
-            {"low": tr("Low risk"), "medium": tr("Medium risk"), "high": tr("High risk")}[risk.level], risk.tone
-        )
-        self.risk_badge.setToolTip(_risk_tip(risk))
-
-        # Privilege Badge & Summary
-        pr = app.priv_report
-        if pr.tier == PrivilegeTier.ROOT:
-            self.priv_badge.set_badge(tr("Root Level"), "red")
-        elif pr.tier == PrivilegeTier.ELEVATED:
-            if pr.file_caps:
-                first_cap = pr.file_caps[0].removeprefix("cap_")
-                extra_caps = f" +{len(pr.file_caps) - 1}" if len(pr.file_caps) > 1 else ""
-                lbl = f"Caps: {first_cap}{extra_caps}"
-            else:
-                lbl = "Polkit Root Helper"
-            self.priv_badge.set_badge(lbl, "amber")
-        elif pr.groups_isolated_by_bwrap:
-            self.priv_badge.set_badge(tr("User: {run_user} (Groups Stripped)").format(run_user=pr.run_user), "green")
-        else:
-            self.priv_badge.set_badge(
-                tr("User: {run_user} ({n_supplementary_groups} groups)").format(
-                    run_user=pr.run_user, n_supplementary_groups=len(pr.supplementary_groups)
-                ),
-                "blue",
-            )
-
-        self.priv_summary_lbl.setText(tr("<b>Privilege & groups:</b> ") + " &nbsp;·&nbsp; ".join(pr.reasons[:2]))
-
-        # Network Badge & Signals Readout
-        nr = app.net_report
-        nb_map = {
-            NetExposure.LIVE: (f"Net: {nr.badge_text}", "teal"),
-            NetExposure.KNOWN: ("Known Network App", "blue"),
-            NetExposure.BLOCKED: ("Network Blocked", "red"),
-            NetExposure.LOCAL: ("Local / Offline App", "gray"),
-        }
-        nt, nv = nb_map[nr.exposure]
-        self.net_badge.set_badge(nt, nv)
-        if nr.signals:
-            self.net_signals_lbl.setText(tr("<b>Network signals:</b> ") + " &nbsp;·&nbsp; ".join(nr.signals[:4]))
-        else:
-            self.net_signals_lbl.setText(
-                tr("<b>Network signals:</b> None detected (no network libs, sockets, or URI handlers)")
-            )
-
-        # Confinement Badges
-        if app.matched_apparmor:
-            p0 = self._profiles_by_file.get(app.matched_apparmor[0])
-            if p0:
-                vmap = {
-                    AppArmorMode.ENFORCE: ("AppArmor: enforced", "green"),
-                    AppArmorMode.COMPLAIN: ("AppArmor: logging only", "amber"),
-                    AppArmorMode.UNCONFINED: ("AppArmor: allows all", "blue"),
-                    AppArmorMode.DISABLED: ("AppArmor: disabled", "gray"),
-                }
-                self.aa_badge.set_badge(*vmap[p0.mode])
-        else:
-            self.aa_badge.set_badge(tr("No AppArmor"), "gray")
-
-        if app.is_bwrap_overridden:
-            self.bwrap_badge.set_badge(tr("Sandboxed at launch"), "purple")
-        elif app.has_saved_bwrap:
-            self.bwrap_badge.set_badge(tr("Sandbox on demand"), "blue")
-        else:
-            self.bwrap_badge.set_badge(tr("Not sandboxed"), "gray")
-
-        if app.running_pids:
-            labels = sorted({lbl for _, lbl in app.running_pids})
-            self.run_badge.set_badge(
-                tr("{n_running_pids} PID ({labels})").format(n_running_pids=len(app.running_pids), labels=labels[0]),
-                "green",
-            )
-            self.run_badge.setVisible(True)
-        else:
-            self.run_badge.setVisible(False)
-
-        if app.display_session == "wayland":
-            self.display_badge.set_badge(tr("Wayland Native"), "green")
-            self.display_badge.setToolTip(tr("Connected directly to Wayland compositor (isolated input/windows)"))
-            self.display_badge.setVisible(True)
-            self.xwayland_banner.setVisible(False)
-        elif app.display_session == "xwayland":
-            self.display_badge.set_badge(tr("⚠ XWayland (X11)"), "amber")
-            self.display_badge.setToolTip(
-                tr("Connected to XWayland (/tmp/.X11-unix) — can observe other XWayland windows/keystrokes")
-            )
-            self.display_badge.setVisible(True)
-            self.xwayland_banner.setVisible(True)
-        elif app.display_session == "x11":
-            self.display_badge.set_badge("X11", "gray")
-            self.display_badge.setToolTip(tr("Connected to X11 display server"))
-            self.display_badge.setVisible(True)
-            self.xwayland_banner.setVisible(False)
-        else:
-            self.display_badge.setVisible(False)
-            self.xwayland_banner.setVisible(False)
-
+        path = f"<code>{escape(app.binary_path or app.exec_line)}</code>"
+        self.app_sub_lbl.setText(f"{escape(app.comment)} &nbsp;·&nbsp; {path}" if app.comment else path)
+        self._show_verdict(app)
         self._load_bwrap_into_ui(app)
-        self.quick_net_btn.setText(tr("Allow Network") if not self.bw_net.isChecked() else tr("⊘ Cut Network"))
+        self.quick_net_btn.setText(tr("Allow Network Again") if network_cut.is_cut(app) else tr("⊘ Cut Network"))
 
         # AppArmor tab
         self.aa_profile_cb.blockSignals(True)
@@ -1617,29 +1547,80 @@ class ApplicationsPage(QWidget):
         self._refresh_permissions(app)
         self._refresh_ai_banner(app)
 
+    def _show_verdict(self, app: DesktopApp) -> None:
+        """The badges under the app's name, and why in one sentence. The tabs have the details."""
+        risk = self._risk(app)[0]
+        self.risk_badge.set_badge(
+            {"low": tr("Low risk"), "medium": tr("Medium risk"), "high": tr("High risk")}[risk.level], risk.tone
+        )
+        self.risk_badge.setToolTip(_risk_tip(risk))
+        prot = self._protection(app)
+        self.prot_badge.set_badge(tr("Not protected") if prot.label == "None" else tr(prot.label), prot.variant)
+        self.prot_badge.setToolTip(tr(prot.detail))
+        # (that nothing holds it back is what the sentence before already says)
+        reasons = "; ".join(r.text(tr) for r in risk.parts if r.points > 0 and r.template != "nothing confines it")
+        self.why_lbl.setText(
+            tr("{protection} Risk: {reasons}.").format(protection=tr(prot.detail), reasons=reasons)
+            if reasons
+            else tr(prot.detail)
+        )
+
+        pr, root = app.priv_report, app.priv_report.tier == PrivilegeTier.ROOT
+        self.priv_badge.setVisible(pr.tier != PrivilegeTier.USER)
+        self.priv_badge.set_badge(tr("Runs as root") if root else tr("Extra privileges"), "red" if root else "amber")
+        self.priv_badge.setToolTip("\n".join(pr.reasons))
+
+        text, variant = self._network_words(app)
+        self.net_badge.setVisible(app.net_report.exposure != NetExposure.LOCAL)
+        self.net_badge.set_badge(text, variant)
+        self.net_badge.setToolTip("\n".join(app.net_report.signals))
+
+        n = len(app.running_pids)
+        self.run_badge.setVisible(n > 0)
+        self.run_badge.set_badge(tr("Running"), "green")
+        labels = ", ".join(sorted({label for _, label in app.running_pids}))
+        processes = trn("{n} process ({labels})", "{n} processes ({labels})", n)
+        self.run_badge.setToolTip(processes.format(n=n, labels=labels))
+        x11 = app.display_session == "xwayland"
+        self.display_badge.setVisible(x11)
+        self.xwayland_banner.setVisible(x11)
+        if x11:
+            self.display_badge.set_badge(tr("⚠ Uses X11"), "amber")
+            self.display_badge.setToolTip(tr("It can read what other X11 apps show, and what you type in them"))
+
+        self.launch_bwrap_btn.setEnabled(not root)
+        self.launch_bwrap_btn.setToolTip(tr("It becomes root, and root can't be held in a sandbox.") if root else "")
+        self.quick_net_btn.setEnabled(not root)
+        self.recommended_btn.setVisible(not root and not app.is_bwrap_overridden and recommend.for_app(app) is not None)
+
+    @staticmethod
+    def _network_words(app: DesktopApp) -> tuple[str, str]:
+        nr = app.net_report
+        if nr.exposure == NetExposure.LIVE:
+            rate = nr.ebpf_tx_rate + nr.ebpf_rx_rate
+            return (tr("Online · {rate}/s").format(rate=format_bytes(rate)) if rate >= 64 else tr("Online")), "teal"
+        if nr.exposure == NetExposure.BLOCKED:
+            return tr("No network"), "green"
+        if nr.exposure == NetExposure.KNOWN:
+            return tr("Uses the network"), "blue"
+        return tr("No network use seen"), "gray"
+
     def _populate_privilege_tab(self, app: DesktopApp) -> None:
         pr = app.priv_report
-        self.priv_reasons_list.clear()
-        self.priv_reasons_list.addItem(
-            tr(
-                "• Execution Level: {value}  (Account: {run_user}, UID: {run_uid}, Primary Group: {primary_group})"
-            ).format(
-                value=pr.tier.value.upper(), run_user=pr.run_user, run_uid=pr.run_uid, primary_group=pr.primary_group
-            )
-        )
-        for reason in pr.reasons:
-            self.priv_reasons_list.addItem(f"• {reason}")
+        lines = [*pr.reasons]
         if pr.tier == PrivilegeTier.ROOT:
-            self.priv_reasons_list.addItem(
-                tr("• Note: Root-escalating apps bypass unprivileged bwrap user namespaces")
-                + (tr("; enforce AppArmor MAC rules for root daemons/helpers.") if self._aa_available else ".")
+            lines.append(
+                tr("A sandbox can't hold a program that becomes root")
+                + (tr("; AppArmor can.") if self._aa_available else ".")
             )
+        self.runs_as_lbl.setText("\n".join(f"• {line}" for line in lines))
 
         self.grp_table.setRowCount(0)
         sens_dict = dict(pr.sensitive_groups)
         bold = QFont()
         bold.setWeight(QFont.Weight.DemiBold)
 
+        self.grp_panel.setVisible(bool(pr.supplementary_groups))
         for gname in pr.supplementary_groups:
             row = self.grp_table.rowCount()
             self.grp_table.insertRow(row)
@@ -1651,17 +1632,17 @@ class ApplicationsPage(QWidget):
                 g_item.setForeground(qcolor_for_variant("amber"))
             self.grp_table.setItem(row, 0, g_item)
 
-            note = sens_dict.get(gname, "Standard user group")
+            note = sens_dict.get(gname, tr("nothing special"))
             self.grp_table.setItem(row, 1, QTableWidgetItem(note))
 
             if gname == pr.primary_group:
-                st_txt, st_var = "Primary GID (Kept)", "blue"
+                st_txt, st_var = tr("Kept"), "blue"
             elif pr.groups_isolated_by_bwrap:
-                st_txt, st_var = "Stripped -> nogroup (65534)", "green"
+                st_txt, st_var = tr("Counts for nothing"), "green"
             elif is_sens:
-                st_txt, st_var = "Inherited (Active)", "amber"
+                st_txt, st_var = tr("Counts"), "amber"
             else:
-                st_txt, st_var = "Inherited", "gray"
+                st_txt, st_var = tr("Counts"), "gray"
 
             st_item = QTableWidgetItem(st_txt)
             st_item.setForeground(qcolor_for_variant(st_var))
@@ -1684,6 +1665,8 @@ class ApplicationsPage(QWidget):
             self.portal_table.setItem(prow, 2, p_item)
 
         has_portals = len(app.portal_grants) > 0
+        self.portal_table.setVisible(has_portals)
+        self.revoke_portal_btn.setVisible(has_portals)
         self.revoke_portal_btn.setEnabled(has_portals)
         if has_portals:
             self.portal_table.selectRow(0)
@@ -1695,7 +1678,7 @@ class ApplicationsPage(QWidget):
                 ).format(n=len(app.portal_grants))
             )
         else:
-            self.portal_hint_lbl.setText(tr("No persisted XDG Desktop Portal permissions recorded for this app."))
+            self.portal_hint_lbl.setText(tr("The desktop remembers nothing for this app."))
 
         # Populate Login Autostart & systemd --user Background Helpers
         self.bg_table.setRowCount(0)
@@ -1703,7 +1686,7 @@ class ApplicationsPage(QWidget):
         for bh in app.background_helpers:
             brow = self.bg_table.rowCount()
             self.bg_table.insertRow(brow)
-            kind_lbl = "Autostart" if bh.kind == "autostart" else "systemd --user"
+            kind_lbl = tr("Login start") if bh.kind == "autostart" else tr("Service")
             self.bg_table.setItem(brow, 0, QTableWidgetItem(kind_lbl))
             n_it = QTableWidgetItem(bh.name)
             n_it.setFont(bold)
@@ -1711,14 +1694,14 @@ class ApplicationsPage(QWidget):
             self.bg_table.setItem(brow, 1, n_it)
 
             if not bh.enabled:
-                st_lbl, st_var = "Disabled (Hidden)", "gray"
+                st_lbl, st_var = tr("Off"), "gray"
             elif bh.bwrap_wrapped:
-                st_lbl, st_var = "Active (bwrap)", "green"
-            elif app.is_bwrap_overridden or app.has_saved_bwrap:
-                st_lbl, st_var = "⚠ Active (Unsandboxed!)", "amber"
+                st_lbl, st_var = tr("On, sandboxed"), "green"
+            elif app.is_bwrap_overridden:
+                st_lbl, st_var = tr("⚠ On, outside its sandbox"), "amber"
                 bypass_warn = True
             else:
-                st_lbl, st_var = "Active at Login", "blue"
+                st_lbl, st_var = tr("On"), "blue"
 
             st_it = QTableWidgetItem(st_lbl)
             st_it.setForeground(qcolor_for_variant(st_var))
@@ -1727,13 +1710,13 @@ class ApplicationsPage(QWidget):
             self.bg_table.setItem(brow, 3, QTableWidgetItem(bh.exec_line))
 
         has_autostart = any(b.kind == "autostart" for b in app.background_helpers)
+        self.bg_table.setVisible(bool(app.background_helpers))
+        self.toggle_autostart_btn.setVisible(has_autostart)
         self.toggle_autostart_btn.setEnabled(has_autostart)
         if app.background_helpers:
             self.bg_table.selectRow(0)
             if bypass_warn:
-                self.bg_hint_lbl.setText(
-                    tr("⚠ Autostart runs this app unsandboxed at login even if the desktop launcher uses bwrap.")
-                )
+                self.bg_hint_lbl.setText(tr("⚠ At login it starts outside its sandbox."))
             else:
                 self.bg_hint_lbl.setText(
                     trn(
@@ -1743,7 +1726,7 @@ class ApplicationsPage(QWidget):
                     ).format(n=len(app.background_helpers))
                 )
         else:
-            self.bg_hint_lbl.setText(tr("No login autostart entries or enabled systemd --user services detected."))
+            self.bg_hint_lbl.setText(tr("It doesn't start at login and has no background services."))
 
     def _toggle_selected_autostart(self) -> None:
         if self._current_app is None:
@@ -1755,8 +1738,10 @@ class ApplicationsPage(QWidget):
         if bh.kind != "autostart":
             QMessageBox.information(
                 self,
-                tr("systemd --user Service"),
-                tr("'{name}' is managed by systemd (`systemctl --user enable/disable {name}`).").format(name=bh.name),
+                tr("A Service of systemd"),
+                tr("systemd starts {name}. To change that, use systemctl --user enable or disable {name}.").format(
+                    name=bh.name
+                ),
             )
             return
         unit = BackgroundUnitInfo(
@@ -1771,9 +1756,9 @@ class ApplicationsPage(QWidget):
         ok, msg = set_user_autostart_enabled(unit, enabled=not bh.enabled)
         if ok:
             self.refreshRequested.emit()
-            QMessageBox.information(self, tr("Autostart Updated"), msg)
+            notice(self, msg)
         else:
-            QMessageBox.warning(self, tr("Autostart Update Failed"), msg)
+            QMessageBox.warning(self, tr("Login Start Not Changed"), msg)
 
     def _revoke_selected_portal(self) -> None:
         if self._current_app is None:
@@ -1784,26 +1769,22 @@ class ApplicationsPage(QWidget):
         pg = self._current_app.portal_grants[row]
         ans = QMessageBox.question(
             self,
-            tr("Revoke XDG Portal Permission?"),
-            tr(
-                "Revoke '{table_label}' permission for {app_id}?\n\nThe app will have to ask for user "
-                "permission again via the desktop portal."
-            ).format(table_label=pg.table_label, app_id=pg.app_id),
+            tr("Forget This Answer?"),
+            tr("{app_id} has to ask you again for: {table_label}").format(table_label=pg.table_label, app_id=pg.app_id),
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
         ok, msg = run_off_gui_thread(revoke_portal_grant, pg.table, pg.resource_id, pg.app_id)
         if ok:
             self.refreshRequested.emit()
-            QMessageBox.information(self, tr("Portal Permission Revoked"), msg)
+            notice(self, msg)
         else:
-            QMessageBox.warning(self, tr("Revoke Failed"), msg)
+            QMessageBox.warning(self, tr("Not Changed"), msg)
 
     def set_apparmor_available(self, on: bool) -> None:
         """Hide every AppArmor control when AppArmor is not usable on this machine."""
         self._aa_available = on
         self.detail_tabs.setTabVisible(self._aa_tab_index, on)
-        self.aa_badge.setVisible(on)
         i = self.filter_cb.findData("aa")
         if i >= 0:
             self.filter_cb.view().setRowHidden(i, not on)
@@ -1824,11 +1805,11 @@ class ApplicationsPage(QWidget):
         pending = self._pending_ai_suggestions(app.app_id)
         self._active_ai_suggestion = pending[0] if pending else None
         if self._active_ai_suggestion is not None:
-            more = f" ({len(pending)} pending, reviewed one at a time)" if len(pending) > 1 else ""
+            more = tr(" (1 of {n})").format(n=len(pending)) if len(pending) > 1 else ""
             self.ai_banner.set_text(
                 tr(
-                    "<b>✦ AI suggestion{more}:</b> an assistant proposed confinement changes for this app. "
-                    "Review the diff and accept or dismiss it; nothing has changed yet."
+                    "<b>✦ AI suggestion{more}:</b> an assistant suggested changes for this app. Look at them "
+                    "and accept or dismiss them. Nothing has changed yet."
                 ).format(more=more)
             )
             self.ai_banner.setVisible(True)
@@ -1870,7 +1851,7 @@ class ApplicationsPage(QWidget):
         head.setReadOnly(True)
         head.setMaximumHeight(170)
         lay.addWidget(head)
-        lay.addWidget(QLabel(tr("Exactly what accepting this suggestion changes:"), dlg))
+        lay.addWidget(QLabel(tr("Exactly what changes if you accept:"), dlg))
         diff_view = QPlainTextEdit(plan_diff(plan), dlg)
         diff_view.setReadOnly(True)
         diff_view.setFont(self.bwrap_cmd_view.font())
@@ -1878,9 +1859,9 @@ class ApplicationsPage(QWidget):
         DiffHighlighter(diff_view.document())
         lay.addWidget(diff_view)
         note = QLabel(
-            tr("Accepting applies only this suggestion. Bubblewrap changes are saved now")
+            tr("Accepting applies only this one. Changes to its sandbox are saved now")
             + (tr("; AppArmor changes ask for your password") if plan.apparmor_actions else "")
-            + tr(". Everything appears in History & Rollback."),
+            + tr(". History can undo all of it."),
             dlg,
         )
         note.setWordWrap(True)
@@ -1905,7 +1886,7 @@ class ApplicationsPage(QWidget):
             if plan.bwrap_after is not None:
                 save_bwrap_profile(plan.bwrap_after, title=f"Accepted AI suggestion for {app.name}")
                 app.has_saved_bwrap = True
-                done.append("Bubblewrap profile saved.")
+                done.append(tr("Its sandbox is saved."))
             if plan.apparmor_actions:
                 ok, msg, results, paired = run_off_gui_thread(self.queue.execute_pkexec_actions, plan.apparmor_actions)
                 if ok:
@@ -1931,13 +1912,11 @@ class ApplicationsPage(QWidget):
         if not app.launcher_stale:
             self.stale_banner.setVisible(False)
             return
-        where = "wrapped launcher" if app.is_bwrap_overridden else "saved sandbox"
         self.stale_banner.set_text(
             tr(
-                "<b>{name}'s system launcher changed</b>, probably in a package update, but its {where} "
-                "still starts the old command. Refresh it so the sandbox starts "
-                "<code>{launcher_stale}</code>."
-            ).format(name=html.escape(app.name), where=where, launcher_stale=html.escape(app.launcher_stale))
+                "<b>{name} is started with another command now</b>, probably since a package update, but its "
+                "sandbox still starts the old one. Refresh it to start <code>{launcher_stale}</code>."
+            ).format(name=escape(app.name), launcher_stale=escape(app.launcher_stale))
         )
         self.stale_banner.setVisible(True)
 
@@ -1953,7 +1932,7 @@ class ApplicationsPage(QWidget):
             else:
                 save_bwrap_profile(profile, title=f"Refreshed launch command for {app.name}")
         except OSError as exc:
-            QMessageBox.warning(self, tr("Could Not Refresh Launcher"), str(exc))
+            QMessageBox.warning(self, tr("Not Refreshed"), str(exc))
             return
         self.refreshRequested.emit()
 
@@ -1968,14 +1947,13 @@ class ApplicationsPage(QWidget):
         self.coverage_banner.set_text(
             tr(
                 "<b>⚠ {n} running instance{value} of {name} {value2} outside its sandbox</b>, started from "
-                "{escape} (PID {pids}). Close {value3} and start {name} from its launcher so the sandbox "
-                "applies."
+                "{escape} (PID {pids}). Close {value3} and start {name} from the menu, in its sandbox."
             ).format(
                 n=n,
                 value="" if one else "s",
-                name=html.escape(app.name),
+                name=escape(app.name),
                 value2="is" if one else "are",
-                escape=html.escape(_gap_places(app)),
+                escape=escape(_gap_places(app)),
                 pids=pids,
                 value3="it" if one else "them",
             )
@@ -1994,8 +1972,8 @@ class ApplicationsPage(QWidget):
         if prob is not None:
             reason = prob.problem_reason or "Detected error after applying this change"
             self.prob_banner.set_text(
-                tr("<b>⚠ Problematic change #{id}:</b> {title}<br><i>{reason}</i>").format(
-                    id=prob.id, title=prob.title, reason=reason
+                tr("<b>⚠ A change caused problems:</b> {title}<br><i>{reason}</i>").format(
+                    title=escape(prob.title), reason=escape(reason)
                 )
             )
             self.prob_banner.setVisible(True)
@@ -2008,9 +1986,9 @@ class ApplicationsPage(QWidget):
         ok, msg = self.db.revert_change(self._active_prob_record.id)
         if ok:
             self.refreshRequested.emit()
-            QMessageBox.information(self, tr("Reverted"), msg)
+            notice(self, msg)
         else:
-            QMessageBox.warning(self, tr("Rollback Failed"), msg)
+            QMessageBox.warning(self, tr("Not Undone"), msg)
 
     # ------------------------------------------------------------------
     # Bubblewrap Handlers
@@ -2020,11 +1998,10 @@ class ApplicationsPage(QWidget):
         self.bw_preset_cb.clear()
         self._pending_recommendation = ""
         if (rec := recommend.for_app(app)) is not None:
-            self.bw_preset_cb.addItem(tr("★ Recommended for {name}").format(name=app.name), f"recommended:{rec.preset}")
+            self.bw_preset_cb.addItem(tr("★ Recommended"), f"recommended:{rec.preset}")
             self.bw_preset_cb.setItemData(0, rec.description, Qt.ItemDataRole.ToolTipRole)
             if rec.has_strict:
-                label = tr("★ Recommended for {name}, strict").format(name=app.name)
-                self.bw_preset_cb.addItem(label, f"recommended-strict:{rec.preset}")
+                self.bw_preset_cb.addItem(tr("★ Recommended, strict"), f"recommended-strict:{rec.preset}")
                 tip = tr("Only the usual folders. What you open from elsewhere is handed over one file at a time.")
                 self.bw_preset_cb.setItemData(1, tip, Qt.ItemDataRole.ToolTipRole)
         for pid, plabel, pdesc in bwrap_presets():
@@ -2034,8 +2011,8 @@ class ApplicationsPage(QWidget):
         similar_bw = suggest_similar_bwrap_apps(app, self._apps)
         for peer_app, reason in similar_bw[:6]:
             key = f"clone_app:{peer_app.app_id}"
-            lbl = f"★ Copy from {peer_app.name} ({reason})"
-            tip = f"Clone saved Bubblewrap sandbox flags & folder rules from {peer_app.name}"
+            lbl = tr("Like {name} ({reason})").format(name=peer_app.name, reason=reason)
+            tip = tr("The same settings as {name}'s sandbox").format(name=peer_app.name)
             self.bw_preset_cb.addItem(lbl, key)
             self.bw_preset_cb.setItemData(self.bw_preset_cb.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
         self.bw_preset_cb.blockSignals(False)
@@ -2082,29 +2059,27 @@ class ApplicationsPage(QWidget):
         prof.x11 = False
         save_bwrap_profile(
             prof,
-            title=f"Force Wayland & deny X11 in Bubblewrap for {app.name}",
+            title=f"Keep {app.name} off X11",
             db=self.db,
         )
         self._current_bwrap = prof
         self._apply_bwrap_model_to_widgets(prof)
         self._update_bwrap_preview()
-        self.detail_tabs.setCurrentIndex(0)
         self.refreshRequested.emit()
-        QMessageBox.information(
-            self,
-            tr("Wayland-Only Sandbox Saved"),
-            tr(
-                "Saved Bubblewrap profile for {name} with X11 disabled and Wayland native flags "
-                "enabled.\n\nRelaunch the app via '▶ Run in bwrap' (or enable Wrap Desktop Launcher) to run "
-                "without XWayland."
-            ).format(name=app.name),
+        how = (
+            tr("Close {name} and open it again to use Wayland")
+            if app.is_bwrap_overridden
+            else tr("Saved. Close {name} and start it with Run Sandboxed to use Wayland")
         )
+        notice(self, how.format(name=app.name))
 
     def _load_bwrap_into_ui(self, app: DesktopApp) -> None:
         self._updating_bwrap = True
         self._refresh_bwrap_preset_choices(app)
-        bw = load_bwrap_profile(app)
+        bw, rec = recommend.proposed(app)
         self._current_bwrap = bw
+        if rec is not None:
+            self._pending_recommendation = f"recommended:{rec.preset}"  # used once this is saved
 
         self.ck_desktop_override.blockSignals(True)
         self.ck_desktop_override.setChecked(app.is_bwrap_overridden)
@@ -2194,7 +2169,6 @@ class ApplicationsPage(QWidget):
     def _on_bwrap_changed(self, *_args) -> None:
         if self._updating_bwrap:
             return
-        self.quick_net_btn.setText(tr("Allow Network") if not self.bw_net.isChecked() else tr("⊘ Cut Network"))
         self._update_bwrap_preview()
 
     def _update_bwrap_preview(self) -> None:
@@ -2206,31 +2180,20 @@ class ApplicationsPage(QWidget):
     def _update_bwrap_implication_hint(self, prof: BwrapProfile) -> None:
         notes: list[str] = []
         if prof.home_mode == "sandbox":
-            notes.append(
-                "Sandbox Home: app starts in a separate empty home (~/.local/share/blocker/homes/) "
-                "— existing logins/settings in real ~ stay hidden."
-            )
+            notes.append(tr("It doesn't see your home folder, so its settings and sign-ins start fresh."))
         elif prof.home_mode == "tmpfs":
-            notes.append("Ephemeral Home: all settings and files written to $HOME are wiped when the app closes.")
+            notes.append(tr("All it saves there is gone when it closes."))
         elif prof.home_mode == "real_ro":
-            notes.append("Real Home (RO): app can read your real ~ files but cannot save settings or state.")
+            notes.append(tr("It can read your files but not save anything, its settings included."))
 
-        if prof.unshare_user and self._current_app is not None:
-            pr = self._current_app.priv_report
-            if pr.file_caps:
-                notes.append(
-                    f"--unshare-user drops binary file caps ({', '.join(pr.file_caps)}); "
-                    "features needing them may stop working."
-                )
+        if prof.unshare_user and self._current_app is not None and (caps := self._current_app.priv_report.file_caps):
+            notes.append(tr("It loses its capabilities ({caps}), and what needs them.").format(caps=", ".join(caps)))
 
-        if self.ck_desktop_override.isChecked():
-            notes.append("Launcher override applies to GUI/menu launches (not direct terminal invocations).")
-
-        self.bw_implication_lbl.setText(" · ".join(notes))
+        self.bw_implication_lbl.setText(" ".join(notes))
         self.bw_implication_lbl.setVisible(bool(notes))
 
     def _browse_bwrap_folder(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, tr("Select Folder to Bind"), str(Path.home()))
+        d = QFileDialog.getExistingDirectory(self, tr("Choose a Folder"), str(Path.home()))
         if d:
             self.eb_path_edit.setText(d)
 
@@ -2276,71 +2239,31 @@ class ApplicationsPage(QWidget):
             except OSError as exc:
                 QMessageBox.warning(self, tr("Copy Current Settings?"), str(exc))
 
-    def _save_current_bwrap(self) -> None:
-        prof = self._collect_bwrap_from_ui()
-        if prof is None or self._current_app is None:
-            return
+    def _keep_recommendation(self, prof: BwrapProfile) -> None:
+        """Build the app's policy on the recommendation the settings came from, before they are saved."""
         if self._pending_recommendation:
             kind, _, preset = self._pending_recommendation.partition(":")
             recommend.extend(prof.app_id, preset, strict=kind == "recommended-strict")
             self._pending_recommendation = ""
+
+    def _save_current_bwrap(self) -> None:
+        prof = self._collect_bwrap_from_ui()
+        if prof is None or self._current_app is None:
+            return
+        self._keep_recommendation(prof)
         self._offer_settings_copy(prof)
-        path = save_bwrap_profile(prof)
+        save_bwrap_profile(prof)
         self._current_app.has_saved_bwrap = True
         self._current_app.bwrap_shares_net = prof.share_net
         self._current_app.bwrap_unshares_user = prof.unshare_user
         if self._current_app.is_bwrap_overridden:
             install_desktop_override(self._current_app, prof)
         self.refreshRequested.emit()
-        QMessageBox.information(self, tr("Saved"), tr("Saved Bubblewrap profile:\n{path}").format(path=path))
-
-    def _apply_hardened_bwrap_preset(self) -> None:
-        if self._current_app is None:
-            return
-        if self._current_app.priv_report.tier == PrivilegeTier.ROOT:
-            esc_cmd = self._current_app.priv_report.escalation_cmd or "UID 0"
-            QMessageBox.information(
-                self,
-                tr("Root-Level Application"),
-                tr(
-                    "{name} escalates to root ({esc_cmd}).\n\nUnprivileged Bubblewrap containers cannot wrap "
-                    "pkexec/setuid-root binaries"
-                ).format(name=self._current_app.name, esc_cmd=esc_cmd)
-                + (tr("; use the AppArmor tab to confine root-level binaries.") if self._aa_available else "."),
-            )
-            return
-
-        self.bw_user.setChecked(True)
-        self.bw_pid.setChecked(True)
-        self.bw_ipc.setChecked(True)
-        self.bw_clearenv.setChecked(True)
-        self.bw_hide_secrets.setChecked(True)
-        self.bw_x11.setChecked(False)
-        self.bw_dbus_system.setChecked(False)
-        self.bw_usb.setChecked(False)
-        self.bw_camera.setChecked(False)
-        if (s_idx := self.bw_home_cb.findData("sandbox")) >= 0:
-            self.bw_home_cb.setCurrentIndex(s_idx)
-
-        prof = self._collect_bwrap_from_ui()
-        if prof is None:
-            return
-        save_bwrap_profile(
-            prof,
-            title=f"Hardened Bubblewrap container (--unshare-user & isolated home) for {self._current_app.name}",
-        )
-        if self._current_app.is_bwrap_overridden:
-            install_desktop_override(self._current_app, prof, record_history=False)
-        self.refreshRequested.emit()
-        QMessageBox.information(
+        notice(
             self,
-            tr("Hardened Container Saved"),
-            tr(
-                "Applied hardened Bubblewrap container for {name}:\n• Supplementary host groups (wheel, "
-                "storage, i2c, uucp, etc.) stripped via --unshare-user\n• Binary file capabilities & setuid "
-                "bits neutralized\n• Isolated sandbox $HOME, sanitized environment, and X11/USB/System-DBus "
-                "disabled."
-            ).format(name=self._current_app.name),
+            tr("Saved. {name} starts in it from now on").format(name=self._current_app.name)
+            if self._current_app.is_bwrap_overridden
+            else tr("Saved. It is used when you press Run Sandboxed"),
         )
 
     def _reset_current_bwrap(self) -> None:
@@ -2354,18 +2277,8 @@ class ApplicationsPage(QWidget):
         self.refreshRequested.emit()
 
     def _toggle_quick_network_cut(self) -> None:
-        if self._current_app is None:
-            return
-        self.bw_net.setChecked(not self.bw_net.isChecked())
-        prof = self._collect_bwrap_from_ui()
-        if prof is None:
-            return
-        save_bwrap_profile(prof)
-        self._current_app.has_saved_bwrap = True
-        self._current_app.bwrap_shares_net = prof.share_net
-        if self._current_app.is_bwrap_overridden:
-            install_desktop_override(self._current_app, prof)
-        self.refreshRequested.emit()
+        if self._current_app is not None and network_cut.toggle(self, self._current_app, self.db):
+            self.refreshRequested.emit()
 
     def _on_desktop_override_toggled(self, checked: bool) -> None:
         if self._updating_bwrap or self._current_app is None:
@@ -2374,16 +2287,13 @@ class ApplicationsPage(QWidget):
         if prof is None:
             return
         if checked:
+            self._keep_recommendation(prof)
             self._offer_settings_copy(prof)
-            dest = install_desktop_override(self._current_app, prof)
+            install_desktop_override(self._current_app, prof)
             self._current_app.is_bwrap_overridden = True
             self._current_app.has_saved_bwrap = True
             self.refreshRequested.emit()
-            QMessageBox.information(
-                self,
-                tr("Desktop Launcher Wrapped"),
-                tr("Installed sandboxed .desktop override at:\n{dest}").format(dest=dest),
-            )
+            notice(self, tr("{name} always starts in its sandbox now").format(name=self._current_app.name))
         else:
             remove_desktop_override(self._current_app.desktop_filename, app_id=self._current_app.app_id)
             self._current_app.is_bwrap_overridden = False
@@ -2403,16 +2313,16 @@ class ApplicationsPage(QWidget):
             text = format_results(results)
             failed = [r for r in results if r.status == "fail"]
             title = (
-                trn("{n} promise broken", "{n} promises broken", len(failed)).format(n=len(failed))
+                trn("{n} limit doesn't hold", "{n} limits don't hold", len(failed)).format(n=len(failed))
                 if failed
-                else tr("Every promised limit holds")
+                else tr("Every limit holds")
             )
         except (OSError, RuntimeError) as exc:
-            title, text = tr("The probe could not run"), str(exc)
+            title, text = tr("The test couldn't run"), str(exc)
         finally:
             self.verify_bwrap_btn.setEnabled(True)
         dlg = QDialog(self)
-        dlg.setWindowTitle(tr("Sandbox Verification — {title}").format(title=title))
+        dlg.setWindowTitle(tr("Sandbox Test: {title}").format(title=title))
         lay = QVBoxLayout(dlg)
         view = QPlainTextEdit(text, dlg)
         view.setReadOnly(True)
@@ -2428,14 +2338,13 @@ class ApplicationsPage(QWidget):
         prof = self._collect_bwrap_from_ui()
         if prof is None or self._current_app is None:
             return
+        self._keep_recommendation(prof)
         save_bwrap_profile(prof)
         self._current_app.has_saved_bwrap = True
         try:
             sp = launch_in_bwrap(prof)
         except OSError as exc:
-            QMessageBox.critical(
-                self, tr("Launch Failed"), tr("Failed to start the sandbox runner:\n{exc}").format(exc=exc)
-            )
+            QMessageBox.critical(self, tr("It Didn't Start"), tr("The sandbox couldn't start:\n{exc}").format(exc=exc))
             return
 
         def _check_early_exit() -> None:
@@ -2448,11 +2357,11 @@ class ApplicationsPage(QWidget):
             where = f"\n\nFull log: {sp.log_path}" + (f"\njournalctl --user -u {sp.unit}" if sp.unit else "")
             ans = QMessageBox.warning(
                 self,
-                tr("Sandboxed Process Exited — Revert?"),
-                tr("Process exited quickly with status {rc}").format(rc=rc)
+                tr("It Closed Right Away"),
+                tr("It ended with status {rc} just after it started").format(rc=rc)
                 + (f":\n\n{err}" if err else ".")
                 + where
-                + tr("\n\nBlocker flagged this sandbox change as problematic in History. Revert it now?"),
+                + tr("\n\nHistory has this sandbox change marked as a problem. Undo it now?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if ans == QMessageBox.StandardButton.Yes:
@@ -2493,7 +2402,6 @@ class ApplicationsPage(QWidget):
         self.aa_stack.setCurrentIndex(0)
 
     def _populate_aa_generator_for_app(self, app: DesktopApp) -> None:
-        cats_str = ", ".join(app.categories[:5]) if app.categories else "Desktop Application"
         _prof_name, target_file = self._target_aa_profile_name_for_app(app)
         all_profs = list(self._profiles_by_file.values())
         suggestions = suggest_similar_profiles(app, all_profs, self._apps, limit=6)
@@ -2501,10 +2409,9 @@ class ApplicationsPage(QWidget):
         if app.matched_apparmor:
             self.aa_gen_banner.set_text(
                 tr(
-                    "<b>Replace / Adapt Profile for {name}:</b> Detected categories: <code>{cats_str}</code> · "
-                    "Target file: <code>{target_file}</code> (previous file is backed up &amp; reversible in "
-                    "History)."
-                ).format(name=app.name, cats_str=cats_str, target_file=target_file)
+                    "<b>A new profile for {name}</b> in <code>{target_file}</code>. History can bring the current one "
+                    "back."
+                ).format(name=escape(app.name), target_file=escape(str(target_file)))
             )
             self.aa_back_to_editor_btn.setVisible(True)
         else:
@@ -2515,13 +2422,12 @@ class ApplicationsPage(QWidget):
                     len(suggestions),
                 ).format(n=len(suggestions))
                 if suggestions
-                else tr("No similar profile found, so Blocker's basic desktop template is offered.")
+                else tr("No similar app has one either, so this is Blocker's own template.")
             )
             self.aa_gen_banner.set_text(
-                tr(
-                    "<b>No AppArmor profile matched <code>{value}</code></b> (Categories: "
-                    "<code>{cats_str}</code>). {rec_note}"
-                ).format(value=app.binary_path or app.exec_line, cats_str=cats_str, rec_note=rec_note)
+                tr("<b>No AppArmor profile covers <code>{value}</code> yet.</b> {rec_note}").format(
+                    value=escape(app.binary_path or app.exec_line), rec_note=rec_note
+                )
             )
             self.aa_back_to_editor_btn.setVisible(False)
 
@@ -2533,7 +2439,7 @@ class ApplicationsPage(QWidget):
             self.aa_gen_source_cb.addItem(sug.label, f"clone:{sug.profile.filename}")
 
         self.aa_gen_source_cb.addItem(
-            tr("Blocker Desktop Baseline Template (Standalone / Core Abstractions)"),
+            tr("Blocker's template for desktop apps"),
             "blocker_baseline",
         )
 
@@ -2542,7 +2448,7 @@ class ApplicationsPage(QWidget):
         other_donors.sort(key=lambda p: p.filename.lower())
         for p in other_donors:
             self.aa_gen_source_cb.addItem(
-                tr("Clone from: {filename} [{value} · {value2}]").format(
+                tr("{filename} [{value} · {value2}]").format(
                     filename=p.filename, value=p.origin.value, value2=p.mode.value
                 ),
                 f"clone:{p.filename}",
@@ -2598,8 +2504,8 @@ class ApplicationsPage(QWidget):
         if not bin_path or not bin_path.startswith("/"):
             QMessageBox.warning(
                 self,
-                tr("Binary Path Needed"),
-                tr("Could not resolve an absolute executable path from '{exec_line}'.").format(exec_line=app.exec_line),
+                tr("No Program Found"),
+                tr("Blocker can't tell which program '{exec_line}' starts.").format(exec_line=app.exec_line),
             )
             return
 
@@ -2612,7 +2518,7 @@ class ApplicationsPage(QWidget):
         valid, err = run_off_gui_thread(validate_profile_text, content)
         if not valid:
             QMessageBox.critical(
-                self, tr("Validation Error"), tr("Generated profile failed validation:\n{err}").format(err=err)
+                self, tr("The Profile Has an Error"), tr("apparmor_parser says:\n{err}").format(err=err)
             )
             return
 
@@ -2670,13 +2576,8 @@ class ApplicationsPage(QWidget):
         self.reviewRequested.emit()
 
     def _populate_app_ufw_tab(self, app: DesktopApp) -> None:
-        self.net_detail_list.clear()
-        if app.net_report.signals:
-            for sig in app.net_report.signals:
-                self.net_detail_list.addItem(f"• {sig}")
-        else:
-            self.net_detail_list.addItem(tr("• No network sockets, networking libraries, or URI handlers detected."))
-        self._populate_inbound(app)
+        signals = app.net_report.signals or [tr("Nothing seen so far.")]
+        self.net_detail_lbl.setText("\n".join(f"• {signal}" for signal in signals))
 
         clear_layout(self.ufw_presets_layout)
 
@@ -2684,7 +2585,7 @@ class ApplicationsPage(QWidget):
         matched = [preset_map[n] for n in app.matched_ufw_presets if n in preset_map]
 
         if not matched:
-            lbl = QLabel(tr("No inbound port preset in <code>/etc/ufw/applications.d/</code> matched this app."))
+            lbl = QLabel(tr("UFW has none for this app."))
             lbl.setWordWrap(True)
             self.ufw_presets_layout.addWidget(lbl)
             return
@@ -2734,11 +2635,11 @@ class ApplicationsPage(QWidget):
             where = {"local": tr("this machine only"), "network": tr("every network")}.get(port.scope, port.address)
             usual = ""
             if port.service is not None:
-                usual = tr(" · usually {service}").format(service=html.escape(port.service.name))
+                usual = tr(" · usually {service}").format(service=escape(port.service.name))
                 if port.expected is False:
                     usual += tr(" <i>(not what this app usually runs)</i>")
             text = tr("<b>{port}/{proto}</b> on {where}{usual}").format(
-                port=port.port, proto=port.proto, where=html.escape(where), usual=usual
+                port=port.port, proto=port.proto, where=escape(where), usual=usual
             )
             info = QLabel(text)
             info.setWordWrap(True)
