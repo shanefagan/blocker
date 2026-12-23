@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.37.1"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.38.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -25,6 +25,13 @@ authentication with Polkit.
 .TP
 .B history
 List recent recorded changes with their helper transaction IDs.
+.TP
+.B report \fR[\fIAPP\fR] [\fB\-\-out\fR \fIFILE\fR]
+Print what a bug report needs: versions, protections, and for
+.I APP
+(an ID, or the name of the app or its program) its policy, what AppArmor or SELinux denied it, the files it
+looked for in vain, a test of its sandbox and its latest changes. The names of people, files, folders,
+networks and other apps are left out. Nothing is sent: read it, then share it yourself.
 .TP
 .BI revert " ID|last|problematic"
 Roll back changes. Pass a change ID,

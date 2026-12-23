@@ -508,15 +508,6 @@ class _Result:
 
 
 # --- one Blocker, in the tray ---------------------------------------------------------------------------
-@pytest.fixture
-def qt(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    widgets = pytest.importorskip("PySide6.QtWidgets")
-    app = widgets.QApplication.instance() or widgets.QApplication([])
-    yield app
-    app.setQuitOnLastWindowClosed(True)
-
-
 def test_a_second_blocker_brings_up_the_first(qt, tmp_path):
     from blocker.ui.presence import Doorbell
 

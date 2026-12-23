@@ -167,6 +167,10 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_status = _cmd("status", "summarise layers, policy, plan, coverage and health (exit 2/3)")
     sp_status.add_argument("--json", action="store_true", help="print output as JSON")
 
+    sp_rep = _cmd("report", "print what a bug report needs, with names and files left out; nothing is sent")
+    sp_rep.add_argument("app_id", nargs="?", default="", metavar="APP", help="the app that has the problem")
+    sp_rep.add_argument("--out", metavar="FILE", help="save it in a file instead")
+
     sp_plan = _cmd("plan", "list the changes that make the system match its policy (exit 2 if any)")
     sp_plan.add_argument("--diff", action="store_true", help="show each file change as a diff")
     sp_plan.add_argument("--json", action="store_true", help="print output as JSON")
@@ -894,12 +898,13 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
     return exits.DIFFERS if result.verify or left else exits.OK
 
 
-def _status(*, as_json: bool) -> int:
+def status_data() -> tuple[dict, list, dict]:
+    """(what `status` says, the apps, the AppArmor profiles by file)"""
     from blocker.backends import selinux, userns
     from blocker.backends.inbound import load_firewall_view
     from blocker.backends.mac import detect_mac_support
     from blocker.backends.risk import app_risk
-    from blocker.status import exit_code, format_status, status_report
+    from blocker.status import status_report
 
     apps, profiles, plan, bwrap_ok = _current_plan()
     changes = HistoryDB().list_changes(limit=1)
@@ -918,8 +923,39 @@ def _status(*, as_json: bool) -> int:
         last_change=changes[0] if changes else None,
         risks=risks,
     )
+    return report, apps, profiles
+
+
+def _status(*, as_json: bool) -> int:
+    from blocker.status import exit_code, format_status
+
+    report, _apps, _profiles = status_data()
     print(json.dumps(report, indent=2) if as_json else format_status(report))
     return exit_code(report)
+
+
+def _report(wanted: str, out: str | None) -> int:
+    """What a bug report needs, without anybody's names in it."""
+    from blocker import report
+
+    status, apps, profiles = status_data()
+    app = report.find_app(apps, wanted) if wanted else None
+    if wanted and app is None:
+        like = report.similar(apps, wanted)
+        sys.stderr.write(f"Unknown app {wanted}.{' Did you mean ' + ', '.join(like) + '?' if like else ''}\n")
+        return exits.FAILED
+    text = report.make(status, app, profiles)
+    if out:
+        try:
+            report.write(text, out)
+        except OSError as exc:
+            sys.stderr.write(f"Couldn't save it: {exc}\n")
+            return exits.FAILED
+        return exits.OK
+    print(text, end="")
+    if app is None and sys.stderr.isatty():
+        sys.stderr.write("\nIf the problem is with one app, name it: blockerctl report APP\n")
+    return exits.OK
 
 
 def _record_confined_use() -> None:
@@ -1184,6 +1220,8 @@ def run(ns: argparse.Namespace) -> int:
         return _check_policy()
     if action == "status":
         return _status(as_json=ns.json)
+    if action == "report":
+        return _report(ns.app_id, ns.out)
     if action == "risk":
         return _risk(ns.app_id, as_json=ns.json)
     if action == "unused":

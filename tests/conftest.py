@@ -183,3 +183,13 @@ def session_bus(tmp_path, monkeypatch):
     proc.kill()
     proc.wait()
     shutil.rmtree(sock_dir, ignore_errors=True)
+
+
+@pytest.fixture
+def qt(monkeypatch):
+    """The Qt application, without a screen."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PySide6.QtWidgets")
+    app = widgets.QApplication.instance() or widgets.QApplication([])
+    yield app
+    app.setQuitOnLastWindowClosed(True)

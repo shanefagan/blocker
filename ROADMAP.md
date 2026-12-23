@@ -12,7 +12,7 @@ Nothing left. What remains is using it for a while.
 - [ ] SELinux denials turned into readable suggestions, as AppArmor's are.
 - [ ] Say when an app was updated since you set its permissions.
 - [ ] Measure what Blocker costs while idle, with the network monitor on, and set a limit in CI.
-- [ ] `blockerctl report`: what a bug report needs, with nothing private in it.
+- [ ] Say so when AppArmor was on and isn't any more, and which apps lost their protection.
 
 ## Decisions
 
@@ -27,6 +27,8 @@ Nothing left. What remains is using it for a while.
 
 ## Done on the way
 
+- [x] [`blockerctl report`](docs/guide.md#when-something-doesnt-work): what a bug report needs, with nothing
+      private in it (0.38.0)
 - [x] GNOME and Sway: the app, sandboxed apps, screen capture and the portals, in CI on the newest version
       of both (0.37.0)
 - [x] [What stays the same](docs/stable.md) in every 1.x, with a record of it and files from versions since

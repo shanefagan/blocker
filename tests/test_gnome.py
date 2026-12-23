@@ -225,13 +225,6 @@ def test_a_data_folder_nobody_can_read_is_skipped(monkeypatch):
 # --- the window -------------------------------------------------------------
 
 
-@pytest.fixture
-def qt(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    widgets = pytest.importorskip("PySide6.QtWidgets")
-    return widgets.QApplication.instance() or widgets.QApplication([])
-
-
 def test_half_a_screen_is_enough(qt):
     from blocker.ui import main_window
 

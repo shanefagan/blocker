@@ -37,7 +37,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `missing_files.py` — Files of yours that a sandbox or AppArmor keeps from an app, and the smallest change that lets it: the listener in each sandbox's launcher, what AppArmor logged, the notification. `app_link.py` — asking on the desktop and bringing Blocker up from outside it.
   - `coverage.py` — Running instances of sandboxed apps outside their sandbox.
   - `desktop_apps.py` — `.desktop` scanner joining every other signal into `DesktopApp`.
-  - `selinux.py` — SELinux limits as a kernel layer: `SelinuxConfinement` reads like an `AppArmorProfile` where permissions, plan and protection need one, and its limits come from the kernel's answers (`/sys/fs/selinux/access`), never from what was configured.
+  - `selinux.py` — SELinux limits as a kernel layer: `SelinuxConfinement` reads like an `AppArmorProfile` where permissions, plan and protection need one, and its limits come from the kernel's answers (`/sys/fs/selinux/access`), never from what was configured. `selinux_log.py` — what it denied an app, from the journal.
   - `mac.py` — Which MAC layers are usable (`detect_mac_support()`).
   - `polkit.py` — `ChangeQueue`, diff formatting, shell export, `pkexec` runner. `privileged_client.py` — the only client of the root helper.
   - `history_db.py` — SQLite ledger, inverse actions, incident detection, rollback.
@@ -53,6 +53,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `sync_bundle.py` — Rule export and import. `system_posture.py` — read-only platform and kernel checks.
 - `blocker/helper/` — Run as root, by systemd or `pkexec`: `privileged_apply.py` (the transactional, allowlisted helper), `selinux_module.py` (writes and loads one SELinux domain per app from typed input), `ebpf_monitor.py` and `netmon.py`, `filewatch.py` (which files a sandbox's app can't open) and `btf.py` (the kernel's own type information).
 - `blocker/exits.py` — What every command's exit status means. Use these names, never bare numbers.
+- `blocker/report.py` — `blockerctl report` and the window behind Settings → Report a Problem. Everything in it goes through `blocker/redact.py`, which knows what may stay (folders of the system, the app itself) and hides the rest. Anything new in a report needs its private names in `SECRETS` and `machine` of tests/test_report.py.
 - `blocker/preferences.py` — Blocker's own switches, for the Settings page and `blockerctl settings`. Each reads what is really the case.
 - `blocker/ui/` — The Qt6 app. `network_cut.py` is the one way to cut an app's network: it also makes the app always start in its sandbox. `widgets.notice()` says that something worked; message boxes are for questions and errors. `presence.py` keeps it to one instance and in the tray. `theme.py` holds every colour; `plan_dialog.py`, `diff_dialog.py` review changes before applying; `ebpf_client.py` drives the eBPF monitor helper over `QProcess`.
 - `blocker/selfcheck.py` — `--check-install`: every core module imports, and with the app installed its window builds offscreen.

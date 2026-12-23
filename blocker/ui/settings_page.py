@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QFrame, QLabel, QMessageBox, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFrame,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from blocker import preferences
 from blocker.i18n import tr
@@ -14,6 +23,7 @@ from blocker.ui.widgets import run_off_gui_thread
 
 class SettingsPage(QScrollArea):
     changed = Signal(str, bool)  # a setting's key, and how it is now
+    reportRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -32,13 +42,7 @@ class SettingsPage(QScrollArea):
                 continue
             if pref.group != group:
                 group = pref.group
-                head = QLabel(tr(group))
-                f = head.font()
-                f.setPointSize(f.pointSize() + 2)
-                f.setBold(True)
-                head.setFont(f)
-                head.setContentsMargins(0, 14 if self.boxes else 0, 0, 2)
-                lay.addWidget(head)
+                lay.addWidget(self._head(tr(group), first=not self.boxes))
             box = QCheckBox(tr(pref.title).replace("&", "&&"))
             box.setAccessibleDescription(tr(pref.detail))
             box.clicked.connect(lambda on, p=pref: self._switch(p, on))
@@ -48,17 +52,42 @@ class SettingsPage(QScrollArea):
                     "This desktop shows no tray, so its icon won't either: open Blocker from the menu or a "
                     "notification. On GNOME, the AppIndicator extension adds a tray."
                 )
-            detail = QLabel(text)
-            detail.setWordWrap(True)
-            detail.setMaximumWidth(760)
-            detail.setContentsMargins(26, 0, 0, 10)
             lay.addWidget(box)
-            lay.addWidget(detail)
+            lay.addWidget(self._detail(text, indent=26))
             self.boxes[pref.key] = box
-            self._details.append(detail)
+        lay.addWidget(self._head(tr("Help")))
+        lay.addWidget(
+            self._detail(
+                tr(
+                    "Something doesn't work? This collects what a bug report needs, without your name or your files' "
+                    "names. You read it first, and Blocker sends nothing by itself."
+                )
+            )
+        )
+        self.report_btn = QPushButton(tr("Report a Problem…"))
+        self.report_btn.clicked.connect(self.reportRequested)
+        lay.addWidget(self.report_btn, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addStretch(1)
         self.restyle()
         self.refresh()
+
+    @staticmethod
+    def _head(text: str, *, first: bool = False) -> QLabel:
+        head = QLabel(text)
+        f = head.font()
+        f.setPointSize(f.pointSize() + 2)
+        f.setBold(True)
+        head.setFont(f)
+        head.setContentsMargins(0, 0 if first else 14, 0, 2)
+        return head
+
+    def _detail(self, text: str, *, indent: int = 0) -> QLabel:
+        detail = QLabel(text)
+        detail.setWordWrap(True)
+        detail.setMaximumWidth(760)
+        detail.setContentsMargins(indent, 0, 0, 10)
+        self._details.append(detail)
+        return detail
 
     def restyle(self) -> None:
         for detail in self._details:

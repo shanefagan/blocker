@@ -133,6 +133,21 @@ root, and what to do about the ones that are off.
 
 `blockerctl settings` changes all but the last.
 
+**Report a Problem** at the bottom makes the text for [a bug report](#when-something-doesnt-work).
+
+## When something doesn't work
+
+1. Look at the **Review** page. If a sandbox kept a file from the app, or the app stopped starting after a
+   change, there is a card that puts it right.
+2. Start the app once without its sandbox: right-click its menu entry. If it works then, the sandbox is the
+   reason, and a looser one or a single permission may do.
+3. Report it: **Settings → Report a Problem**, or `blockerctl report APP`.
+
+The report says which versions and protections you have, and for the app: its policy, what AppArmor or SELinux
+denied it, which files it looked for in vain, a test of its sandbox and its latest changes. The names of
+people, files, folders, networks and other apps are left out: `~/Documents/*.pdf` is all it says about a file.
+What the app itself printed isn't in it. Read it before you share it. Blocker sends nothing by itself.
+
 ## Files Blocker keeps
 
 | What | Where |

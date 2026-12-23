@@ -4,6 +4,15 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.0] - 2026-12-23
+
+A report for when something doesn't work.
+
+### Added
+- **`blockerctl report APP`**, and **Report a Problem** on the Settings page: one text with what it takes to find out why something doesn't work. Versions, protections, the app's policy, what was denied, which files it looked for in vain, a test of its sandbox, its latest changes.
+- **Nothing private is in it.** The names of people, files, folders, networks and other apps are left out, addresses too: `~/Documents/*.pdf` is all it says about a file. You read it and can change it before you share it, and Blocker sends nothing by itself.
+- For an app that SELinux limits, the report has what SELinux denied it.
+
 ## [0.37.1] - 2026-12-23
 
 The app is the same as 0.37.0.

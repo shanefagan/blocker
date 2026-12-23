@@ -49,6 +49,11 @@ want "also ones with a label of their own" "ssh_home_t" as sh -c 'rm -rf ~/lab &
 want "files it makes are labelled as usual" "^same$" as sh -c 'cp /usr/bin/true /tmp/a-normal; env lab-fetch -s -o /tmp/a-limited file:///etc/os-release
     [ "$(stat -c %C /tmp/a-normal | cut -d: -f3)" = "$(stat -c %C /tmp/a-limited | cut -d: -f3)" ] && echo same || stat -c "%C %n" /tmp/a-*'
 want "permissions say so" "Network access +Blocked +Kernel" as blockerctl permissions org.example.lab-fetch
+want "a report says that only an administrator can read the log" "only an administrator's account" \
+    as blockerctl report org.example.lab-fetch
+usermod -aG wheel tester  # as whoever installed Fedora is
+want "for whom it has what was denied" "denied create tcp_socket" as blockerctl report org.example.lab-fetch
+want "without the names of files" "^0$" as sh -c 'blockerctl report org.example.lab-reader | grep -c id_test'
 want "status counts them" "SELinux \(enforcing, 2 apps limited\)" as blockerctl status
 
 say "Log only"

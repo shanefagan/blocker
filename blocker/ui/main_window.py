@@ -495,6 +495,7 @@ class MainWindow(QMainWindow):
         self.review_page = ReviewPage(queue=self.queue, parent=self.stack)
         self.settings_page = SettingsPage(parent=self.stack)
         self.settings_page.changed.connect(self._on_setting_changed)
+        self.settings_page.reportRequested.connect(self._report_problem)
 
         self.app_page.refreshRequested.connect(self.reload_system_state)
         self.app_page.cardRequested.connect(self.show_card)
@@ -557,6 +558,11 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(1500, self.ebpf.connect_service)  # its socket opens once the programs are loaded
         elif key == "mcp":
             self._on_ai_toggled(on)
+
+    def _report_problem(self) -> None:
+        from blocker.ui.report_dialog import ReportDialog
+
+        ReportDialog(self.app_page.apps(), self).exec()
 
     def show_card(self, key: str) -> None:
         """Bring up one card of the Review page, once the first look at the system is done."""

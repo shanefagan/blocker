@@ -203,6 +203,14 @@
    },
    "arguments": []
   },
+  "report": {
+   "options": {
+    "--out": "value"
+   },
+   "arguments": [
+    "[app_id]"
+   ]
+  },
   "plan": {
    "options": {
     "--diff": "flag",

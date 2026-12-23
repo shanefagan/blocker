@@ -1323,6 +1323,9 @@ class ApplicationsPage(QWidget):
             self.aa_editor.set_log_suggestions(log_suggestions)
         self._apply_filter(restore_app_id=prev_id)
 
+    def apps(self) -> list[DesktopApp]:
+        return list(self._apps)
+
     def select_app_by_id(self, app_id: str) -> None:
         if not any(a.app_id == app_id for a in self._filtered_apps):
             self.filter_cb.setCurrentIndex(0)
