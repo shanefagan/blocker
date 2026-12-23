@@ -9,12 +9,12 @@ import sys
 
 import pytest
 
-from blocker import cli
+from blocker import cli, exits
 from blocker.backends import bwrap
 
 
 def test_blockerctl_without_action_prints_help(capsys) -> None:
-    assert cli.main([]) == 2
+    assert cli.main([]) == exits.USAGE
     assert "usage: blockerctl" in capsys.readouterr().out
 
 

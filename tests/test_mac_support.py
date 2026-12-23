@@ -28,7 +28,7 @@ def test_posture_never_asks_for_a_mac_layer(monkeypatch, tmp_path) -> None:
     lsm.write_text("lockdown,capability,landlock,yama,bpf")
     monkeypatch.setattr(system_posture, "LSM_PATH", lsm)
     chk, _ = system_posture._check_lsm_stack()
-    assert chk.variant == "green" and "lsm=" not in chk.guidance and "hidden" in chk.guidance
+    assert chk.variant == "green" and "lsm=" not in chk.guidance and "AppArmor" not in chk.guidance
 
 
 @pytest.fixture

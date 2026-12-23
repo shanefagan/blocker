@@ -315,10 +315,12 @@ def as_dicts(rows: list[Permission]) -> list[dict]:
     """For blocker-mcp and blockerctl --json."""
     return [
         {
+            "key": r.key,  # stays the same; the words may change
+            "restricted": r.restricted,
+            "enforced_by": list(r.enforced_by),
             "group": r.group,
             "permission": r.label,
             "access": r.access,
-            "enforced_by": list(r.enforced_by),
             "note": r.note,
         }
         for r in rows

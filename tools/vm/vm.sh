@@ -4,6 +4,8 @@
 #
 #   tools/vm/vm.sh fedora|debian-13|ubuntu-26.04 SCRIPT [FILE...]
 #
+# What the script leaves in /home/tester/out comes back to target/vm/DISTRO/out.
+#
 # lib.sh and the files are copied next to the script in the VM. Needs qemu-system-x86, qemu-utils,
 # cloud-image-utils and /dev/kvm. Used by CI.
 set -euo pipefail
@@ -61,4 +63,8 @@ for _ in $(seq 60); do
 done
 ssh "${opts[@]}" -p "$port" tester@127.0.0.1 '. /etc/os-release; echo "$PRETTY_NAME, $(uname -r)"; cat /sys/kernel/security/lsm; echo'
 scp -q "${opts[@]}" -P "$port" -r "$(dirname "$0")/lib.sh" "$@" tester@127.0.0.1:
-ssh "${opts[@]}" -p "$port" tester@127.0.0.1 "sudo timeout 900 bash ./$(basename "$1")" </dev/null
+code=0
+ssh "${opts[@]}" -p "$port" tester@127.0.0.1 "sudo timeout ${LIMIT:-900} bash ./$(basename "$1")" </dev/null || code=$?
+rm -rf "$work/out" # what a script leaves in out/, such as pictures of the screen
+scp -q "${opts[@]}" -P "$port" -r tester@127.0.0.1:out "$work/" 2>/dev/null || true
+exit $code

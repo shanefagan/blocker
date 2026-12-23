@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QLabel, QMessageBox, QScrollAre
 from blocker import preferences
 from blocker.i18n import tr
 from blocker.ui import theme
+from blocker.ui.presence import tray_available
 from blocker.ui.widgets import run_off_gui_thread
 
 
@@ -41,7 +42,13 @@ class SettingsPage(QScrollArea):
             box = QCheckBox(tr(pref.title).replace("&", "&&"))
             box.setAccessibleDescription(tr(pref.detail))
             box.clicked.connect(lambda on, p=pref: self._switch(p, on))
-            detail = QLabel(tr(pref.detail) + (" " + tr("Asks for your password.") if pref.password else ""))
+            text = tr(pref.detail) + (" " + tr("Asks for your password.") if pref.password else "")
+            if pref.key == "background" and not tray_available():
+                text += " " + tr(
+                    "This desktop shows no tray, so its icon won't either: open Blocker from the menu or a "
+                    "notification. On GNOME, the AppIndicator extension adds a tray."
+                )
+            detail = QLabel(text)
             detail.setWordWrap(True)
             detail.setMaximumWidth(760)
             detail.setContentsMargins(26, 0, 0, 10)

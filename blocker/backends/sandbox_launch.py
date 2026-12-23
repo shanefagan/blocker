@@ -25,7 +25,16 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from blocker.backends import hidden_home, landlock, portal_files, seccomp_filter, startup_guard, userns, wayland_context
+from blocker.backends import (
+    gsettings,
+    hidden_home,
+    landlock,
+    portal_files,
+    seccomp_filter,
+    startup_guard,
+    userns,
+    wayland_context,
+)
 from blocker.i18n import tr
 from blocker.models import BwrapProfile
 
@@ -125,11 +134,46 @@ def dbus_proxy_args(profile: BwrapProfile) -> list[str]:
     return args
 
 
+# What a toolkit needs so that a screen reader can read its windows, and nothing that would let it look
+# at other apps' (the same as Flatpak)
+_REGISTRY = "org.a11y.atspi.Registry"
+_KEYS = "org.a11y.atspi.DeviceEventController"
+A11Y_PROXY_ARGS = (
+    "--filter",
+    "--sloppy-names",
+    f"--broadcast={_REGISTRY}={_REGISTRY}.EventListenerRegistered@/org/a11y/atspi/registry",
+    f"--broadcast={_REGISTRY}={_REGISTRY}.EventListenerDeregistered@/org/a11y/atspi/registry",
+    f"--call={_REGISTRY}=org.a11y.atspi.Socket.Embed@/org/a11y/atspi/accessible/root",
+    f"--call={_REGISTRY}=org.a11y.atspi.Socket.Unembed@/org/a11y/atspi/accessible/root",
+    f"--call={_REGISTRY}={_REGISTRY}.GetRegisteredEvents@/org/a11y/atspi/registry",
+    *(
+        f"--call={_REGISTRY}={_KEYS}.{call}@/org/a11y/atspi/registry/deviceeventcontroller"
+        for call in ("GetKeystrokeListeners", "GetDeviceEventListeners", "NotifyListenersSync", "NotifyListenersAsync")
+    ),
+)
+
+
+def accessibility_bus() -> str | None:
+    """The address of the bus that screen readers and apps meet on; None when the desktop has none."""
+    from jeepney import DBusAddress, new_method_call
+    from jeepney.io.blocking import open_dbus_connection
+
+    if address := os.environ.get("AT_SPI_BUS_ADDRESS", "").strip():
+        return address
+    bus = DBusAddress("/org/a11y/bus", bus_name="org.a11y.Bus", interface="org.a11y.Bus")
+    with contextlib.suppress(Exception), open_dbus_connection(bus="SESSION") as conn:
+        address = conn.send_and_get_reply(new_method_call(bus, "GetAddress"), timeout=3).body[0]
+        if isinstance(address, str) and address.startswith("unix:"):
+            return address
+    return None
+
+
 @dataclass
 class DbusProxy:
     socket_path: str
     proc: subprocess.Popen[bytes]
     sync_fd: int
+    a11y_path: str | None = None
     identity: portal_files.PortalIdentity | None = None
 
     def close(self) -> None:
@@ -139,8 +183,9 @@ class DbusProxy:
             self.proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             self.proc.terminate()
-        with contextlib.suppress(OSError):
-            Path(self.socket_path).unlink()
+        for path in filter(None, (self.socket_path, self.a11y_path)):
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
         if self.identity is not None:
             self.identity.close()
 
@@ -180,6 +225,10 @@ def start_dbus_proxy(profile: BwrapProfile, identity: portal_files.PortalIdentit
 
     r_fd, w_fd = os.pipe()
     argv = [exe, f"--fd={w_fd}", session_bus_address(), sock_path, *dbus_proxy_args(profile)]
+    a11y_path = None
+    if "org.a11y.Bus" in profile.dbus_talk and (address := accessibility_bus()) is not None:
+        a11y_path = f"{sock_path}-a11y"
+        argv += [address, a11y_path, *A11Y_PROXY_ARGS]
     fds = (w_fd,)
     if identity is not None:
         argv = [*identity.proxy_prefix(session_bus_path()), *argv]
@@ -195,7 +244,7 @@ def start_dbus_proxy(profile: BwrapProfile, identity: portal_files.PortalIdentit
         raise RuntimeError("xdg-dbus-proxy did not become ready")
     if identity is not None:
         identity.started(proc.pid)
-    return DbusProxy(socket_path=sock_path, proc=proc, sync_fd=r_fd, identity=identity)
+    return DbusProxy(socket_path=sock_path, proc=proc, sync_fd=r_fd, a11y_path=a11y_path, identity=identity)
 
 
 def _start_identified_proxy(profile: BwrapProfile, warnings: list[str]) -> DbusProxy:
@@ -256,6 +305,31 @@ def dns_through_pasta(host: Path = Path("/etc/resolv.conf")) -> str | None:
         return None
     rest = [line for line in lines if line.startswith(("search", "domain", "options"))]
     return "\n".join([f"nameserver {DNS_ADDRESS}", *rest]) + "\n"
+
+
+# GNOME's image loaders start in a sandbox of their own, which there can't be inside this one. Glycin 2
+# notices and loads the image with the app's own limits; version 1 shows no image at all. For that one,
+# this stands in for bwrap: it leaves out bwrap's options and starts the program.
+_STAND_IN = """#!/bin/sh
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --) shift; break ;;
+    --setenv|--*bind|--*bind-try|--*bind-data|--file|--symlink|--chmod) shift 3 ;;
+    --chdir|--unsetenv|--proc|--dev|--tmpfs|--mqueue|--dir|--remount-ro|--perms|--size|--seccomp) shift 2 ;;
+    --uid|--gid|--hostname|--lock-file|--*-fd|--userns*|--pidns|--*-label|--argv0|--cap-add|--cap-drop) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+    esac
+done
+exec "$@"
+"""
+_IMAGE_LOADERS = (Path("/usr/libexec/glycin-loaders"), Path("/usr/lib/glycin-loaders"))
+
+
+def _bwrap_stand_in() -> str | None:
+    """Where to put it in the sandbox, or None when nothing here needs it."""
+    versions = {d.name for folder in _IMAGE_LOADERS if folder.is_dir() for d in folder.iterdir()}
+    return shutil.which("bwrap") if "1+" in versions and versions <= {"0+", "1+"} else None
 
 
 def _resolv_conf_inside(profile: BwrapProfile) -> str:
@@ -364,7 +438,12 @@ def _end_pasta(pid_file: Path) -> None:
 def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = None) -> Iterator[PreparedLaunch]:
     """Set up proxy/seccomp/landlock for one launch; everything is released on exit."""
     from blocker.backends import open_outside
-    from blocker.backends.bwrap import _resolve_bwrap_exec_command, build_bwrap_argv
+    from blocker.backends.bwrap import (
+        SANDBOX_HOMES_DIR,
+        _resolve_bwrap_exec_command,
+        _sanitize_app_id,
+        build_bwrap_argv,
+    )
     from blocker.backends.launcher_exec import desktop_exec_arg
 
     if userns.blocked():
@@ -374,6 +453,7 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
     context: wayland_context.SecurityContext | None = None
     seccomp_fd: int | None = None
     dns_fd: int | None = None
+    stand_in_fd: int | None = None
     launch: PreparedLaunch | None = None
     slot, slot_fd = 0, -1
     try:
@@ -418,6 +498,9 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
         if proxy is not None and profile.unshare_pid:
             with contextlib.suppress(OSError):
                 slot, slot_fd = _instance_slot(profile)
+        settings_file = None
+        with contextlib.suppress(OSError):
+            settings_file = gsettings.prepare(profile, SANDBOX_HOMES_DIR / _sanitize_app_id(profile.app_id))
         documents, links = None, []
         if proxy is not None and proxy.identity is not None:
             documents = portal_files.documents_dir(profile.app_id)
@@ -434,6 +517,8 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
             extra_exec_args=extra_exec_args,
             ensure_dirs=True,
             dbus_proxy_socket=proxy.socket_path if proxy else None,
+            a11y_socket=proxy.a11y_path if proxy else None,
+            settings_file=str(settings_file) if settings_file else None,
             seccomp_fd=seccomp_fd,
             documents_dir=str(documents) if documents else None,
             links=links,
@@ -454,13 +539,19 @@ def prepare_launch(profile: BwrapProfile, extra_exec_args: list[str] | None = No
                 os.lseek(dns_fd, 0, os.SEEK_SET)
                 i = argv.index("--")
                 argv[i:i] = ["--ro-bind-data", str(dns_fd), _resolv_conf_inside(profile)]
-        fds = tuple(fd for fd in (seccomp_fd, dns_fd) if fd is not None)
+        if (stand_in := _bwrap_stand_in()) is not None:
+            stand_in_fd = os.memfd_create("bwrap")
+            os.write(stand_in_fd, _STAND_IN.encode())
+            os.lseek(stand_in_fd, 0, os.SEEK_SET)
+            i = argv.index("--")
+            argv[i:i] = ["--perms", "0755", "--ro-bind-data", str(stand_in_fd), stand_in]
+        fds = tuple(fd for fd in (seccomp_fd, dns_fd, stand_in_fd) if fd is not None)
         launch = PreparedLaunch(argv=argv, pass_fds=fds, preexec_fn=preexec, warnings=warnings, internet=internet)
         yield launch
     finally:
         if launch is not None:
             launch.disconnect()
-        for fd in (seccomp_fd, dns_fd):
+        for fd in (seccomp_fd, dns_fd, stand_in_fd):
             if fd is not None:
                 with contextlib.suppress(OSError):
                     os.close(fd)

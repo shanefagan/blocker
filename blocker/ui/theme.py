@@ -2,13 +2,19 @@
 
 Status tones (green for protected, amber for a warning, red for a problem...) carry meaning, so
 they are fixed pairs for dark and light themes. Everything else (borders, panel tints, muted
-text, the selected-page accent) comes from the desktop's palette, so Blocker follows the KDE
-colour scheme and accent colour, including high-contrast schemes, and restyles when they change.
+text, the selected-page accent) comes from the desktop's palette, so Blocker follows the
+desktop's colour scheme and accent, including high-contrast schemes, and restyles when they change.
 """
 
 from __future__ import annotations
 
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette
+from pathlib import Path
+from typing import ClassVar
+
+from PySide6.QtCore import SLOT, QObject, Qt, QTimer, Slot
+from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusVariant
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPalette
+from PySide6.QtWidgets import QApplication
 
 TONES: dict[str, tuple[str, str, str, str]] = {
     # variant: (dark background, dark text, light background, light text)
@@ -36,8 +42,6 @@ VIZ: dict[str, tuple[str, str]] = {
 
 
 def palette() -> QPalette:
-    from PySide6.QtWidgets import QApplication
-
     return QApplication.palette()
 
 
@@ -105,25 +109,104 @@ def accent_soft(alpha: float = 0.20) -> str:
     return rgba(accent(), alpha)
 
 
+def ensure_icons() -> None:
+    """Choose an installed icon theme where the desktop names none, as on Sway and other small ones."""
+    if QIcon.themeName().lower() not in ("", "hicolor") or QIcon.hasThemeIcon("user-trash"):
+        return
+    for name in ("breeze-dark" if is_dark() else "breeze", "breeze", "Adwaita", "Papirus", "Yaru", "elementary"):
+        if any((Path(folder) / name / "index.theme").is_file() for folder in QIcon.themeSearchPaths()):
+            QIcon.setThemeName(name)
+            return
+
+
 def icon(*names: str) -> QIcon:
     """The first of these the icon theme has. Themes share few names: Breeze has a firewall, Adwaita
-    (GNOME) mostly has `-symbolic` icons, which are drawn in the text colour as GTK does."""
+    (GNOME) has `-symbolic` icons. Its others are left from older days, in another style, so there the
+    symbolic ones come first."""
+    if QIcon.themeName().lower().startswith(("adwaita", "yaru", "gnome", "hicolor")):
+        for name in names:
+            if not (found := _symbolic(name)).isNull():
+                return found
     for name in names:
-        found = QIcon.fromTheme(name)
-        if not found.isNull():
-            return found
-        found = QIcon.fromTheme(f"{name}-symbolic")
-        if not found.isNull():
-            out = QIcon()
-            for size in (16, 22, 32, 64):
-                pixmap = found.pixmap(size, size)
-                painter = QPainter(pixmap)
-                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-                painter.fillRect(pixmap.rect(), text())
-                painter.end()
-                out.addPixmap(pixmap)
-            return out
+        for look in (QIcon.fromTheme, _symbolic):
+            if not (found := look(name)).isNull():
+                return found
     return QIcon()
+
+
+def _symbolic(name: str) -> QIcon:
+    """An icon that is only a shape, drawn in the text colour as GTK does."""
+    found = QIcon.fromTheme(f"{name}-symbolic")
+    if found.isNull():
+        return found
+    out = QIcon()
+    for size in (16, 22, 32, 64):
+        pixmap = found.pixmap(size, size)
+        painter = QPainter(pixmap)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(pixmap.rect(), text())
+        painter.end()
+        out.addPixmap(pixmap)
+    return out
+
+
+class DesktopScheme(QObject):
+    """Keeps Blocker dark or light with the desktop where Qt doesn't: on GNOME it goes by GTK 3's theme,
+    which stays light when you choose the dark style. Qt may then say that it is dark while its colours are
+    light, so this goes by the colours."""
+
+    _SETTINGS = "org.freedesktop.portal.Settings"
+    _PATH = "/org/freedesktop/portal/desktop"
+    _WANTED: ClassVar = {1: Qt.ColorScheme.Dark, 2: Qt.ColorScheme.Light}  # anything else: no preference
+    SETTLE_MS = 400  # what the desktop changes by itself comes first; GNOME also announces it twice
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._ours = self._own_colours = False
+        self._wanted: object = 0
+        self._settle = QTimer(self, singleShot=True, interval=self.SETTLE_MS)
+        self._settle.timeout.connect(self._follow)
+        bus = QDBusConnection.sessionBus()
+        if not bus.isConnected():
+            return
+        ask = QDBusMessage.createMethodCall("org.freedesktop.portal.Desktop", self._PATH, self._SETTINGS, "Read")
+        ask.setArguments(["org.freedesktop.appearance", "color-scheme"])
+        answer = bus.call(ask, QDBus.CallMode.Block, 1000).arguments()
+        value = answer[0] if answer else 0
+        while isinstance(value, QDBusVariant):
+            value = value.variant()
+        self._wanted = value
+        self._follow()
+        self._settle.start()  # Qt asks the desktop as well, and hears back later
+        bus.connect(
+            "", self._PATH, self._SETTINGS, "SettingChanged", self, SLOT("changed(QString,QString,QDBusVariant)")
+        )
+
+    @Slot(str, str, QDBusVariant)
+    def changed(self, group: str, key: str, value: QDBusVariant) -> None:
+        if (group, key) == ("org.freedesktop.appearance", "color-scheme"):
+            self._wanted = value.variant()
+            self._settle.start()
+
+    def _follow(self) -> None:
+        hints = QGuiApplication.styleHints()
+        scheme = self._WANTED.get(self._wanted)  # type: ignore[call-overload]
+        if self._own_colours:
+            QApplication.setPalette(QPalette())  # back to the desktop's, to see whether they are right now
+            self._own_colours = False
+        if scheme is None:
+            if self._ours:
+                hints.setColorScheme(Qt.ColorScheme.Unknown)
+            self._ours = False
+        elif is_dark() == (scheme == Qt.ColorScheme.Dark):
+            pass
+        elif hints.colorScheme() != scheme:
+            hints.setColorScheme(scheme)
+            self._ours = True
+            self._settle.start()  # and see what came of it
+        else:
+            QApplication.setPalette(QApplication.style().standardPalette())
+            self._own_colours = True
 
 
 def repolish(root) -> None:

@@ -21,6 +21,12 @@ limits don't cover, in one place.
 - **Sound includes the microphone.** PulseAudio's socket doesn't separate playing from recording.
 - **Programs that become root can't be sandboxed.** That is what `pkexec` and setuid programs do. AppArmor
   can hold them.
+- **An app can't have sandboxes inside its sandbox.** Parts that an app would put in one of their own, such
+  as GNOME's image loaders, run with the app's limits instead. Browsers and apps built on them need theirs,
+  so Blocker recommends no sandbox for them.
+- **Opening a file outside its folders needs the desktop's portal**, the service behind the file dialog. New
+  versions of it only run in a session that starts systemd's `graphical-session.target`. GNOME and
+  KDE do. If no file dialog comes up in a sandboxed app on another desktop, look there first.
 - **Flatpaks are left alone.** They have a sandbox of their own; Flatseal or your desktop's settings
   change it.
 - **The kernel is shared.** A sandbox makes a hole in it harder to reach, not impossible.

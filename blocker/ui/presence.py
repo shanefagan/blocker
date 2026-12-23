@@ -11,6 +11,7 @@ import socket
 import time
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QSocketNotifier, Qt, QThread, QTimer, Signal
+from PySide6.QtDBus import QDBusConnection, QDBusServiceWatcher
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -25,6 +26,17 @@ from blocker.ui import theme
 PAGE_INDEX = {
     "apps": 0, "radar": 1, "apparmor": 2, "ufw": 3, "history": 4, "posture": 5, "unused": 6, "review": 7, "settings": 8,
 }  # fmt: skip
+
+
+TRAY = "org.kde.StatusNotifierWatcher"  # what every tray on Wayland goes by, not only KDE's
+
+
+def tray_available() -> bool:
+    """Whether the desktop shows tray icons now. (Qt asks once and remembers the answer for good.)"""
+    if QApplication.platformName() == "xcb":
+        return QSystemTrayIcon.isSystemTrayAvailable()
+    bus = QDBusConnection.sessionBus()
+    return bus.isConnected() and bool(bus.interface().isServiceRegistered(TRAY).value())
 
 
 class Doorbell(QObject):
@@ -104,6 +116,7 @@ class Presence(QObject):
         self.tray: QSystemTrayIcon | None = None
         self._stay = False
         self._watch: _DenialWatch | None = None
+        self._scheme: theme.DesktopScheme | None = None
         app.setQuitOnLastWindowClosed(False)
         self.bell = Doorbell(self)
         self.bell.rang.connect(self.show)
@@ -111,21 +124,20 @@ class Presence(QObject):
         self.set_stay(stay)
 
     def set_stay(self, stay: bool) -> None:
-        """Follow "Keep Blocker in the system tray"."""
+        """Follow "Keep Blocker running in the background"."""
         if stay == self._stay:
             return
         self._stay = stay
         if not stay:
             if self._watch is not None:
                 self._stop_watching()
-            self.tray.hide()
-            self.tray.deleteLater()
-            self.tray = None
+            self._drop_tray()
             return
         self._icon = QApplication.windowIcon()
-        self.tray = QSystemTrayIcon(self._icon, self)
-        self.tray.setContextMenu(self._menu())
-        self.tray.activated.connect(self._tray_clicked)
+        self._build_menu()
+        # The panel with the tray may start after us at login, or be restarted
+        self._trays = QDBusServiceWatcher(TRAY, QDBusConnection.sessionBus(), parent=self)
+        self._trays.serviceRegistered.connect(lambda _name: QTimer.singleShot(500, self._add_tray))
         self._watcher = QFileSystemWatcher(self)
         folder = missing_files.folder()
         with contextlib.suppress(OSError):
@@ -134,8 +146,7 @@ class Presence(QObject):
         self._watcher.directoryChanged.connect(lambda _path: self._soon.start())
         self._soon = QTimer(self, interval=1000, singleShot=True)
         self._soon.timeout.connect(self.update_tray)
-        self.update_tray()
-        self.tray.show()
+        self._add_tray()
         if detect_mac_support().apparmor:
             self._watch = _DenialWatch(self)
             self._watch.found.connect(self._denied)
@@ -143,6 +154,22 @@ class Presence(QObject):
             self._every.timeout.connect(self._watch.start)
             self._every.start()
             self._app.aboutToQuit.connect(self._stop_watching)
+
+    def _add_tray(self) -> None:
+        """Our icon, where there is a tray. Without one Blocker still opens from the menu and from
+        notifications."""
+        if self.tray is None and self._stay and tray_available():
+            self.tray = QSystemTrayIcon(self._icon, self)
+            self.tray.setContextMenu(self._menu)
+            self.tray.activated.connect(self._tray_clicked)
+            self.update_tray()
+            self.tray.show()
+
+    def _drop_tray(self) -> None:
+        if self.tray is not None:
+            self.tray.hide()
+            self.tray.deleteLater()
+            self.tray = None
 
     def _stop_watching(self) -> None:
         self._every.stop()
@@ -154,9 +181,8 @@ class Presence(QObject):
             for app_id in app_ids[:3]:
                 missing_files.announce(app_id, shlex.split(_resolve_bwrap_exec_command()))
 
-    def _menu(self) -> QMenu:
-        menu = QMenu()
-        self._menu_kept = menu  # the tray doesn't own it
+    def _build_menu(self) -> None:
+        menu = self._menu = QMenu()  # the tray doesn't own it
         self._news = QAction(menu)
         self._news.triggered.connect(lambda: self.show("review", self._news.data() or ""))
         menu.addAction(self._news)
@@ -164,7 +190,6 @@ class Presence(QObject):
         menu.addAction(tr("Settings"), lambda: self.show("settings"))
         menu.addSeparator()
         menu.addAction(tr("Quit"), self._app.quit)
-        return menu
 
     def update_tray(self) -> None:
         """Say in the tray which app can't get at your files, until you have looked at it."""
@@ -193,6 +218,9 @@ class Presence(QObject):
         if self.window is None:
             from blocker.ui.main_window import MainWindow
 
+            if self._scheme is None:
+                self._scheme = theme.DesktopScheme(self)
+                theme.ensure_icons()
             self.window = MainWindow()
             self.window.closed.connect(self._window_closed)
             self.window.settings_page.changed.connect(self._setting_changed)

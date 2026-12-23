@@ -40,7 +40,6 @@ class PostureCheck:
     summary: str
     guidance: str = ""
     source_path: str = ""
-    anti_cheat_relevant: bool = False
 
 
 @dataclass
@@ -69,15 +68,14 @@ class SystemPostureReport:
 
     def format_text_report(self) -> str:
         lines = [
-            f"# Blocker System Security Posture ({self.distro_name} · Kernel {self.kernel_release})",
+            f"# System Security ({self.distro_name} · Kernel {self.kernel_release})",
             f"Boot: {self.boot_mode} | Secure Boot: {self.secure_boot_state} | "
             f"TPM: {self.tpm_state} | Lockdown: {self.lockdown_state}",
             f"Active LSMs: {', '.join(self.lsm_list) if self.lsm_list else 'none'}",
             "",
         ]
         for c in self.checks:
-            tag = " [Platform/EAC]" if c.anti_cheat_relevant else ""
-            lines.append(f"- **{c.name}**{tag}: {c.status_label} ({c.value}) — {c.summary}")
+            lines.append(f"- **{c.name}**: {c.status_label} ({c.value}). {c.summary}")
         return "\n".join(lines) + "\n"
 
 
@@ -125,14 +123,16 @@ def _check_secure_boot() -> tuple[PostureCheck, str, str, str]:
         chk = PostureCheck(
             check_id="secure_boot",
             category="platform",
-            name="UEFI Secure Boot",
-            status_label="Legacy BIOS",
+            name=tr("Secure Boot"),
+            status_label=tr("No UEFI"),
             variant="amber",
             value="No /sys/firmware/efi",
-            summary="System booted in legacy BIOS/CSM mode; Secure Boot is unavailable.",
-            guidance="Switch firmware to UEFI mode to enable Secure Boot and signed boot chains.",
+            summary=tr("The computer started in the old BIOS mode, which has no Secure Boot."),
+            guidance=tr(
+                "Switch it to UEFI in the firmware's settings. An installed system may need its boot "
+                "loader set up again for that."
+            ),
             source_path="/sys/firmware/efi",
-            anti_cheat_relevant=True,
         )
         return chk, "Legacy BIOS", "Unavailable", "amber"
 
@@ -145,14 +145,13 @@ def _check_secure_boot() -> tuple[PostureCheck, str, str, str]:
         chk = PostureCheck(
             check_id="secure_boot",
             category="platform",
-            name="UEFI Secure Boot",
-            status_label="Enabled",
+            name=tr("Secure Boot"),
+            status_label=tr("Enabled"),
             variant="green",
             value="Enforcing (User Mode)",
-            summary="Firmware verifies cryptographic signatures of the bootloader and kernel.",
-            guidance="Managed on Arch/CachyOS via sbctl or limine-enroll-config.",
+            summary=tr("Only a boot loader and kernel signed with keys the firmware knows can start."),
+            guidance=tr("On Arch and CachyOS, sbctl or limine-enroll-config look after the keys."),
             source_path=str(SECURE_BOOT_VAR),
-            anti_cheat_relevant=True,
         )
         return chk, "UEFI", "Enabled", "green"
 
@@ -160,16 +159,15 @@ def _check_secure_boot() -> tuple[PostureCheck, str, str, str]:
         chk = PostureCheck(
             check_id="secure_boot",
             category="platform",
-            name="UEFI Secure Boot",
-            status_label="Setup Mode",
+            name=tr("Secure Boot"),
+            status_label=tr("Set-Up Mode"),
             variant="amber",
             value="Setup Mode (keys not enrolled)",
-            summary="UEFI is in Setup Mode waiting for custom keys; Secure Boot is not yet enforcing.",
+            summary=tr("The firmware is waiting for keys and checks nothing yet."),
             guidance=(
-                "On Arch/CachyOS: enroll keys with `sbctl create-keys && sbctl enroll-keys -m` and sign boot files."
+                tr("On Arch and CachyOS: `sbctl create-keys && sbctl enroll-keys -m`, then sign the boot files.")
             ),
             source_path=str(SETUP_MODE_VAR),
-            anti_cheat_relevant=True,
         )
         return chk, "UEFI", "Setup Mode", "amber"
 
@@ -177,29 +175,32 @@ def _check_secure_boot() -> tuple[PostureCheck, str, str, str]:
         chk = PostureCheck(
             check_id="secure_boot",
             category="platform",
-            name="UEFI Secure Boot",
-            status_label="Disabled",
+            name=tr("Secure Boot"),
+            status_label=tr("Disabled"),
             variant="amber",
             value="Off",
-            summary="UEFI Secure Boot is disabled; required by modern anti-cheat (e.g. EAC) and verified boot.",
+            summary=tr(
+                "Anything can start in place of your boot loader and kernel. Some games' anti-cheat needs it on."
+            ),
             guidance=(
-                "Enable Secure Boot in UEFI setup and sign kernels/bootloaders with `sbctl` (or CachyOS Limine tools)."
+                tr(
+                    "Turn it on in the firmware's settings. On Arch, sign the kernel and boot loader "
+                    "first, with `sbctl` for example."
+                )
             ),
             source_path=str(SECURE_BOOT_VAR),
-            anti_cheat_relevant=True,
         )
         return chk, "UEFI", "Disabled", "amber"
 
     chk = PostureCheck(
         check_id="secure_boot",
         category="platform",
-        name="UEFI Secure Boot",
-        status_label="Unknown",
+        name=tr("Secure Boot"),
+        status_label=tr("Unknown"),
         variant="gray",
         value="efivars unreadable",
-        summary="UEFI detected, but SecureBoot efivar could not be read.",
+        summary=tr("The firmware's answer could not be read."),
         source_path=str(SECURE_BOOT_VAR),
-        anti_cheat_relevant=True,
     )
     return chk, "UEFI", "Unknown", "gray"
 
@@ -212,41 +213,40 @@ def _check_tpm() -> tuple[PostureCheck, str, str]:
         chk = PostureCheck(
             check_id="tpm2",
             category="platform",
-            name="TPM 2.0",
-            status_label="Active",
+            name=tr("TPM"),
+            status_label=tr("Active"),
             variant="green",
             value="TPM 2.0" + (" (/dev/tpmrm0)" if has_rm else ""),
-            summary="Hardware or firmware TPM 2.0 is available for attestation, LUKS auto-unlock, and anti-cheat.",
-            guidance="Supports systemd-cryptenroll --tpm2-device=auto and platform attestation.",
+            summary=tr(
+                "It can keep keys, to unlock an encrypted disk for example, and vouch for how the system started."
+            ),
+            guidance=tr("`systemd-cryptenroll --tpm2-device=auto` lets it unlock an encrypted disk."),
             source_path=str(tpm0 / "tpm_version_major"),
-            anti_cheat_relevant=True,
         )
         return chk, "TPM 2.0", "green"
     if ver == "1":
         chk = PostureCheck(
             check_id="tpm2",
             category="platform",
-            name="TPM 2.0",
-            status_label="TPM 1.2 Only",
+            name=tr("TPM"),
+            status_label=tr("Only TPM 1.2"),
             variant="amber",
             value="TPM 1.2",
-            summary="Legacy TPM 1.2 detected; modern attestation and anti-cheat expect TPM 2.0.",
-            guidance="Check UEFI settings for fTPM (AMD) or PTT (Intel) to enable TPM 2.0.",
+            summary=tr("Most of what uses a TPM today needs version 2.0."),
+            guidance=tr("Look for fTPM (AMD) or PTT (Intel) in the firmware's settings."),
             source_path=str(tpm0 / "tpm_version_major"),
-            anti_cheat_relevant=True,
         )
         return chk, "TPM 1.2", "amber"
     chk = PostureCheck(
         check_id="tpm2",
         category="platform",
-        name="TPM 2.0",
-        status_label="Not Detected",
+        name=tr("TPM"),
+        status_label=tr("None Found"),
         variant="amber",
         value="None",
-        summary="No TPM device found under /sys/class/tpm/.",
-        guidance="Enable AMD fTPM or Intel PTT in your motherboard UEFI firmware settings.",
+        summary=tr("Nothing here can keep keys apart from the rest of the system."),
+        guidance=tr("Look for fTPM (AMD) or PTT (Intel) in the firmware's settings."),
         source_path=str(TPM_CLASS_DIR),
-        anti_cheat_relevant=True,
     )
     return chk, "Not Detected", "amber"
 
@@ -258,20 +258,17 @@ def _check_lockdown() -> tuple[PostureCheck, str, str]:
         chk = PostureCheck(
             check_id="lockdown",
             category="platform",
-            name="Kernel Lockdown LSM",
+            name=tr("Kernel lockdown"),
             status_label=mode.capitalize(),
             variant="green",
             value=mode,
             summary=(
-                "Prevents unsigned kernel modules and direct kernel memory tampering from root."
+                tr("Not even root can change the running kernel or load modules nobody signed.")
                 if mode == "integrity"
-                else "Strictest mode: blocks unsigned modules and kernel memory reads (including eBPF/kprobes)."
+                else tr("The strictest mode: not even root can change the running kernel or read its memory.")
             ),
-            guidance=(
-                "Note: 'confidentiality' may restrict live eBPF monitors; 'integrity' is the standard desktop choice."
-            ),
+            guidance=(tr("The strictest mode, confidentiality, also stops the network monitor. Most use integrity.")),
             source_path=str(LOCKDOWN_PATH),
-            anti_cheat_relevant=True,
         )
         return chk, mode.capitalize(), "green"
 
@@ -279,30 +276,30 @@ def _check_lockdown() -> tuple[PostureCheck, str, str]:
         chk = PostureCheck(
             check_id="lockdown",
             category="platform",
-            name="Kernel Lockdown LSM",
-            status_label="None",
+            name=tr("Kernel lockdown"),
+            status_label=tr("None"),
             variant="amber",
             value="none (unlocked)",
-            summary="Kernel lockdown is inactive; root can load unsigned modules or modify kernel memory.",
+            summary=tr("Whoever becomes root can also change the running kernel."),
             guidance=(
-                "Enable Secure Boot (auto-enables integrity on many kernels) or add "
-                "`lockdown=integrity` to kernel cmdline."
+                tr(
+                    "Many kernels turn it on with Secure Boot. Otherwise add `lockdown=integrity` to "
+                    "the kernel's command line."
+                )
             ),
             source_path=str(LOCKDOWN_PATH),
-            anti_cheat_relevant=True,
         )
         return chk, "None", "amber"
 
     chk = PostureCheck(
         check_id="lockdown",
         category="platform",
-        name="Kernel Lockdown LSM",
-        status_label="Unavailable",
+        name=tr("Kernel lockdown"),
+        status_label=tr("Unavailable"),
         variant="gray",
         value="not enabled in kernel",
-        summary="Kernel does not expose /sys/kernel/security/lockdown.",
+        summary=tr("This kernel doesn't have it."),
         source_path=str(LOCKDOWN_PATH),
-        anti_cheat_relevant=True,
     )
     return chk, "Unavailable", "gray"
 
@@ -316,28 +313,23 @@ def _check_iommu() -> PostureCheck:
         return PostureCheck(
             check_id="iommu",
             category="platform",
-            name="IOMMU / DMA Protection",
-            status_label="Active",
+            name=tr("Memory protection from devices"),
+            status_label=tr("Active"),
             variant="green",
             value=f"{groups} IOMMU groups",
-            summary=(
-                "Hardware DMA remapping (Intel VT-d / AMD-Vi) isolates PCIe/Thunderbolt devices "
-                "from arbitrary RAM access."
-            ),
+            summary=(tr("Devices, also those plugged in over Thunderbolt, only reach memory meant for them.")),
             source_path=str(IOMMU_GROUPS_DIR),
-            anti_cheat_relevant=True,
         )
     return PostureCheck(
         check_id="iommu",
         category="platform",
-        name="IOMMU / DMA Protection",
-        status_label="Inactive",
+        name=tr("Memory protection from devices"),
+        status_label=tr("Inactive"),
         variant="amber",
         value="0 groups",
-        summary="No IOMMU groups detected; PCIe/Thunderbolt DMA protection is inactive.",
-        guidance="Enable Intel VT-d or AMD-Vi (IOMMU) in UEFI firmware settings.",
+        summary=tr("A device, also one plugged in over Thunderbolt, can read all memory."),
+        guidance=tr("Turn on IOMMU (VT-d for Intel, AMD-Vi for AMD) in the firmware's settings."),
         source_path=str(IOMMU_GROUPS_DIR),
-        anti_cheat_relevant=True,
     )
 
 
@@ -356,21 +348,23 @@ def _check_luks() -> PostureCheck:
         return PostureCheck(
             check_id="luks",
             category="platform",
-            name="Disk Encryption (LUKS)",
-            status_label="Active",
+            name=tr("Disk encryption"),
+            status_label=tr("Active"),
             variant="green",
             value=", ".join(luks_vols[:3]),
-            summary="Encrypted dm-crypt/LUKS volumes protect data at rest.",
+            summary=tr("Whoever takes the disk can't read what is encrypted."),
             source_path="/sys/block/dm-*/dm/uuid",
         )
     return PostureCheck(
         check_id="luks",
         category="platform",
-        name="Disk Encryption (LUKS)",
-        status_label="Not Detected",
+        name=tr("Disk encryption"),
+        status_label=tr("None Found"),
         variant="gray",
         value="No dm-crypt LUKS devices",
-        summary="No active LUKS dm-crypt volumes detected (standard unencrypted or filesystem-level encryption).",
+        summary=tr(
+            "Whoever takes the disk can read it, unless a file system encrypts by itself, which isn't checked here."
+        ),
         source_path="/sys/block/dm-*/dm/uuid",
     )
 
@@ -382,20 +376,21 @@ def _check_lsm_stack() -> tuple[PostureCheck, list[str]]:
     has_landlock = "landlock" in lsms
     # Bubblewrap launches use Landlock; a MAC layer (AppArmor, SELinux) is optional, never required
     variant = "green" if has_landlock else "blue"
-    status = f"{len(lsms)} Active"
+    status = tr("{n} Active").format(n=len(lsms))
     chk = PostureCheck(
         check_id="lsm",
         category="kernel",
-        name="Active Kernel LSM Stack",
+        name=tr("Security modules"),
         status_label=status,
         variant=variant,
         value=", ".join(lsms) if lsms else "none",
-        summary="Linux Security Modules active in this kernel (MAC, Landlock, Yama, Lockdown, BPF).",
-        guidance=(
-            "Bubblewrap sandboxes use Landlock from this list when it is present. AppArmor pages appear in "
-            "Blocker only when AppArmor is active here"
-            + ("." if has_aa else "; it is not, so they are hidden.")
-            + (" SELinux can hold limits per app: see an app's Permissions tab." if "selinux" in lsms else "")
+        summary=tr("What this kernel has to limit programs."),
+        guidance=" ".join(
+            [
+                tr("Sandboxes use Landlock where it is there."),
+                *([tr("AppArmor can hold limits too, on its own page.")] if has_aa else []),
+                *([tr("SELinux can hold limits too, on an app's Permissions tab.")] if "selinux" in lsms else []),
+            ]
         ),
         source_path=str(LSM_PATH),
     )
@@ -406,36 +401,38 @@ def _check_yama_ptrace() -> PostureCheck:
     p = Path("/proc/sys/kernel/yama/ptrace_scope")
     val = _read_text(p)
     labels = {
-        "0": ("Classic (0)", "amber", "Any process owned by the same user can ptrace/inspect other user processes."),
+        "0": (tr("Allowed"), "amber", tr("Any of your apps can read what another has in memory, passwords included.")),
         "1": (
-            "Restricted (1)",
+            tr("Only Its Own"),
             "green",
-            "Only parent processes can ptrace children (blocks lateral credential theft).",
+            tr("A program can only look into those it started itself, not into your other apps."),
         ),
-        "2": ("Admin-Only (2)", "green", "Only CAP_SYS_PTRACE (root) can attach ptrace."),
-        "3": ("No Attach (3)", "green", "All ptrace attachment disabled until reboot."),
+        "2": (tr("Only Root"), "green", tr("Only an administrator can look into other programs.")),
+        "3": (tr("Nobody"), "green", tr("Nobody can look into other programs until the computer restarts.")),
     }
     if val in labels:
         st, var, desc = labels[val]
         return PostureCheck(
             check_id="yama_ptrace",
             category="kernel",
-            name="Yama ptrace Scope",
+            name=tr("Looking into other processes"),
             status_label=st,
             variant=var,
             value=f"ptrace_scope = {val}",
             summary=desc,
-            guidance="Set `kernel.yama.ptrace_scope = 1` in /etc/sysctl.d/ to protect user processes.",
+            guidance=tr(
+                "`kernel.yama.ptrace_scope = 1` in /etc/sysctl.d/ keeps apps from reading each other's memory."
+            ),
             source_path=str(p),
         )
     return PostureCheck(
         check_id="yama_ptrace",
         category="kernel",
-        name="Yama ptrace Scope",
-        status_label="Unavailable",
+        name=tr("Looking into other processes"),
+        status_label=tr("Unavailable"),
         variant="gray",
         value="Yama not active",
-        summary="Yama LSM is not active in this kernel.",
+        summary=tr("This kernel doesn't have Yama, which limits it."),
         source_path=str(p),
     )
 
@@ -447,33 +444,33 @@ def _check_unpriv_bpf() -> PostureCheck:
         return PostureCheck(
             check_id="unpriv_bpf",
             category="kernel",
-            name="Unprivileged eBPF",
-            status_label="Disabled",
+            name=tr("eBPF for everyone"),
+            status_label=tr("Disabled"),
             variant="green",
             value=f"unprivileged_bpf_disabled = {val}",
-            summary="Blocks unprivileged users from loading eBPF programs (reduces kernel JIT attack surface).",
+            summary=tr("Only administrators can load eBPF programs into the kernel."),
             source_path=str(p),
         )
     if val == "0":
         return PostureCheck(
             check_id="unpriv_bpf",
             category="kernel",
-            name="Unprivileged eBPF",
-            status_label="Allowed",
+            name=tr("eBPF for everyone"),
+            status_label=tr("Allowed"),
             variant="amber",
             value="unprivileged_bpf_disabled = 0",
-            summary="Any local user can load eBPF programs; recommended to disable unless specifically needed.",
-            guidance="Set `kernel.unprivileged_bpf_disabled = 2` in /etc/sysctl.d/.",
+            summary=tr("Any program can load eBPF programs into the kernel, which was a way in more than once."),
+            guidance=tr("Put `kernel.unprivileged_bpf_disabled = 2` in /etc/sysctl.d/."),
             source_path=str(p),
         )
     return PostureCheck(
         check_id="unpriv_bpf",
         category="kernel",
-        name="Unprivileged eBPF",
-        status_label="Unknown",
+        name=tr("eBPF for everyone"),
+        status_label=tr("Unknown"),
         variant="gray",
         value="N/A",
-        summary="Sysctl not exposed by this kernel.",
+        summary=tr("This kernel doesn't say."),
         source_path=str(p),
     )
 
@@ -485,13 +482,15 @@ def _check_userns() -> PostureCheck:
         return PostureCheck(
             check_id="userns",
             category="kernel",
-            name="Unprivileged User Namespaces",
-            status_label="Blocked",
+            name=tr("User namespaces"),
+            status_label=tr("Blocked"),
             variant="amber",
             value="apparmor_restrict_unprivileged_userns = 1",
-            summary="This system allows them only to programs with an AppArmor profile, and Bubblewrap has none, "
-            "so no sandbox starts.",
-            guidance="Accept a sandbox on the Review page, or run `blockerctl apply`: either adds the profile.",
+            summary=tr(
+                "This system allows them only to programs with an AppArmor profile. Bubblewrap has "
+                "none, so no sandbox starts."
+            ),
+            guidance=tr("Accept a sandbox on the Review page, or run `blockerctl apply`: either adds the profile."),
             source_path=str(userns.RESTRICTED),
         )
     clone_val = _read_text(clone_p)
@@ -500,25 +499,24 @@ def _check_userns() -> PostureCheck:
         return PostureCheck(
             check_id="userns",
             category="kernel",
-            name="Unprivileged User Namespaces",
-            status_label="Disabled",
+            name=tr("User namespaces"),
+            status_label=tr("Disabled"),
             variant="amber",
             value=f"clone={clone_val or 'N/A'}, max={max_val or 'N/A'}",
-            summary="Unprivileged user namespaces are disabled — Bubblewrap and browser sandboxes cannot run.",
-            guidance="Enable `kernel.unprivileged_userns_clone = 1` (and non-zero max_user_namespaces) for bwrap.",
+            summary=tr("Sandboxes need them: neither Blocker's nor a browser's can start."),
+            guidance=tr(
+                "Set `kernel.unprivileged_userns_clone = 1` and `user.max_user_namespaces` above 0 in /etc/sysctl.d/."
+            ),
             source_path=str(max_p),
         )
     return PostureCheck(
         check_id="userns",
         category="kernel",
-        name="Unprivileged User Namespaces",
-        status_label="Ready",
+        name=tr("User namespaces"),
+        status_label=tr("Ready"),
         variant="blue",
         value=f"max_user_namespaces = {max_val or 'enabled'}",
-        summary=(
-            "Available for Bubblewrap containers, Flatpak, and Chromium/Firefox sandboxes "
-            "(AppArmor 4.x can restrict per-app)."
-        ),
+        summary=(tr("Sandboxes are made with them: Blocker's, Flatpak's and those of browsers.")),
         source_path=str(max_p),
     )
 
@@ -532,11 +530,13 @@ def _check_aslr_and_kptr() -> list[PostureCheck]:
             PostureCheck(
                 check_id="aslr",
                 category="hardware",
-                name="Address Space Randomization (ASLR)",
-                status_label="Full (2)",
+                name=tr("Memory layout at random (ASLR)"),
+                status_label=tr("Full (2)"),
                 variant="green",
                 value="randomize_va_space = 2",
-                summary="Full randomization of stack, heap, mmap, and PIE binaries.",
+                summary=tr(
+                    "Programs lie somewhere else in memory at each start, which makes flaws in them harder to use."
+                ),
                 source_path=str(aslr_p),
             )
         )
@@ -545,12 +545,14 @@ def _check_aslr_and_kptr() -> list[PostureCheck]:
             PostureCheck(
                 check_id="aslr",
                 category="hardware",
-                name="Address Space Randomization (ASLR)",
-                status_label=f"Reduced ({aslr})",
+                name=tr("Memory layout at random (ASLR)"),
+                status_label=tr("Weakened"),
                 variant="red" if aslr == "0" else "amber",
                 value=f"randomize_va_space = {aslr}",
-                summary="ASLR is weakened or disabled; recommended value is 2.",
-                guidance="Set `kernel.randomize_va_space = 2` in /etc/sysctl.d/.",
+                summary=tr(
+                    "Programs lie at places in memory that can be foreseen, which makes flaws in them easier to use."
+                ),
+                guidance=tr("Put `kernel.randomize_va_space = 2` in /etc/sysctl.d/."),
                 source_path=str(aslr_p),
             )
         )
@@ -560,21 +562,25 @@ def _check_aslr_and_kptr() -> list[PostureCheck]:
     kptr_ok = kptr in ("1", "2")
     dmesg_ok = dmesg == "1"
     if kptr_ok and dmesg_ok:
-        st, var = "Hardened", "green"
+        st, var = tr("Closed"), "green"
     elif kptr_ok or dmesg_ok:
-        st, var = "Partial", "blue"
+        st, var = tr("Partly"), "blue"
     else:
-        st, var = "Exposed", "amber"
+        st, var = tr("Open"), "amber"
     out.append(
         PostureCheck(
             check_id="kptr_dmesg",
             category="hardware",
-            name="Kernel Pointers & dmesg Access",
+            name=tr("Kernel log and addresses"),
             status_label=st,
             variant=var,
             value=f"kptr_restrict={kptr or '?'}, dmesg_restrict={dmesg or '?'}",
-            summary="Hides kernel symbol addresses and restricts kernel ring buffer reads from unprivileged users.",
-            guidance="Recommended: `kernel.kptr_restrict = 2` and `kernel.dmesg_restrict = 1`.",
+            summary=tr(
+                "Whether programs can read the kernel's log and where it lies in memory, which helps an attack on it."
+            ),
+            guidance=tr(
+                "`kernel.kptr_restrict = 2` and `kernel.dmesg_restrict = 1` in /etc/sysctl.d/ keep both to root."
+            ),
             source_path="/proc/sys/kernel/kptr_restrict",
         )
     )
@@ -603,35 +609,35 @@ def _check_cpu_vulns() -> PostureCheck:
         return PostureCheck(
             check_id="cpu_vulns",
             category="hardware",
-            name="CPU Speculative Mitigations",
-            status_label="Unavailable",
+            name=tr("Processor flaws"),
+            status_label=tr("Unavailable"),
             variant="gray",
             value="N/A",
-            summary="Kernel did not expose /sys/devices/system/cpu/vulnerabilities/.",
+            summary=tr("This kernel doesn't say."),
             source_path=str(CPU_VULN_DIR),
         )
     if vulnerable:
         return PostureCheck(
             check_id="cpu_vulns",
             category="hardware",
-            name="CPU Speculative Mitigations",
-            status_label=f"{len(vulnerable)} Vulnerable",
+            name=tr("Processor flaws"),
+            status_label=tr("{n} Open").format(n=len(vulnerable)),
             variant="amber",
             value=f"{mitigated} mitigated, {not_affected} N/A, {len(vulnerable)} vulnerable",
-            summary=f"Unmitigated CPU advisories: {', '.join(vulnerable[:6])}.",
+            summary=tr("The kernel doesn't work around these: {names}.").format(names=", ".join(vulnerable[:6])),
             guidance=(
-                "Check kernel cmdline (avoid `mitigations=off`) and ensure linux-firmware/microcode is up to date."
+                tr("Look for `mitigations=off` on the kernel's command line, and update the processor's microcode.")
             ),
             source_path=str(CPU_VULN_DIR),
         )
     return PostureCheck(
         check_id="cpu_vulns",
         category="hardware",
-        name="CPU Speculative Mitigations",
-        status_label="Mitigated",
+        name=tr("Processor flaws"),
+        status_label=tr("Mitigated"),
         variant="green",
         value=f"{mitigated} mitigated, {not_affected} not affected",
-        summary="All kernel-tracked CPU side-channel advisories are mitigated or not applicable to this CPU.",
+        summary=tr("The kernel works around every flaw of this processor that it knows."),
         source_path=str(CPU_VULN_DIR),
     )
 
@@ -709,30 +715,28 @@ def _check_kernel_security_audit() -> PostureCheck:
             return PostureCheck(
                 check_id="kernel_audit",
                 category="kernel",
-                name="Kernel Security & Module Audit",
+                name=tr("Refused kernel modules"),
                 status_label=count(len(events), "event").capitalize(),
                 variant="amber",
                 value=f"Rejected: {mods_str}",
-                summary=(
-                    "This boot the kernel rejected unsigned modules or blocked a Lockdown action: "
-                    + " | ".join(events[:2])
+                summary=tr("Since the computer started, the kernel refused modules nobody signed: {events}").format(
+                    events=" | ".join(events[:2])
                 ),
-                guidance=(
-                    f"Unsigned or DKMS modules ({mods_str}) were rejected under Lockdown or module.sig_enforce. "
-                    f"To silence log spam on this kernel only without uninstalling the driver, add "
-                    f"`module_blacklist={rejected_mods[0]}` to this kernel's bootloader entry."
-                ),
+                guidance=tr(
+                    "Sign {modules} to use them. To stop them being tried with this kernel, add "
+                    "`module_blacklist={first}` to its boot entry."
+                ).format(modules=mods_str, first=rejected_mods[0]),
                 source_path="journalctl -k -b",
             )
         return PostureCheck(
             check_id="kernel_audit",
             category="kernel",
-            name="Kernel Security & Module Audit",
+            name=tr("Refused kernel modules"),
             status_label=count(len(events), "event").capitalize(),
             variant="amber",
             value=count(len(events), "Lockdown or signature event"),
-            summary=f"Kernel security audit events logged this boot: {' | '.join(events[:2])}",
-            guidance="Inspect full details with `sudo journalctl -k -b -g 'Lockdown:|PKCS#7|module verification'`.",
+            summary=tr("The kernel's log since the computer started: {events}").format(events=" | ".join(events[:2])),
+            guidance=tr("`sudo journalctl -k -b -g 'Lockdown:|PKCS#7|module verification'` shows all of it."),
             source_path="journalctl -k -b",
         )
 
@@ -740,17 +744,18 @@ def _check_kernel_security_audit() -> PostureCheck:
         return PostureCheck(
             check_id="kernel_audit",
             category="kernel",
-            name="Kernel Security & Module Audit",
-            status_label="Restricted",
+            name=tr("Refused kernel modules"),
+            status_label=tr("Restricted"),
             variant="blue",
             value="dmesg_restrict = 1 (needs journal/root)",
             summary=(
-                "Kernel ring buffer is restricted from unprivileged users (dmesg_restrict=1). "
-                "Unsigned DKMS module rejections or Lockdown denials are hidden from unprivileged scans."
+                tr(
+                    "Only an administrator can read the kernel's log here, so Blocker can't tell "
+                    "whether it refused a module."
+                )
             ),
             guidance=(
-                "Run `sudo journalctl -k -b -g 'Lockdown:|PKCS#7|module verification|unsigned module'` to inspect. "
-                "To silence an unsigned module on one kernel only, add `module_blacklist=<mod>` to its boot entry."
+                tr("`sudo journalctl -k -b -g 'Lockdown:|PKCS#7|module verification|unsigned module'` shows it.")
             ),
             source_path="journalctl -k -b",
         )
@@ -758,11 +763,11 @@ def _check_kernel_security_audit() -> PostureCheck:
     return PostureCheck(
         check_id="kernel_audit",
         category="kernel",
-        name="Kernel Security & Module Audit",
-        status_label="Clean",
+        name=tr("Refused kernel modules"),
+        status_label=tr("None"),
         variant="green",
         value="0 rejected modules / denials",
-        summary="No unsigned kernel module rejections or Kernel Lockdown denials observed in this boot.",
+        summary=tr("The kernel refused no module since the computer started."),
         source_path="journalctl -k -b",
     )
 
@@ -811,7 +816,7 @@ def _check_screen_access(kwinrc: Path = KWINRC) -> list[PostureCheck]:
         return [
             PostureCheck(
                 **common,
-                status_label="Open",
+                status_label=tr("Open"),
                 variant="amber",
                 value="X11 session",
                 summary=tr("On X11 every app can see all windows and read or fake all input."),
@@ -827,7 +832,7 @@ def _check_screen_access(kwinrc: Path = KWINRC) -> list[PostureCheck]:
         return [
             PostureCheck(
                 **common,
-                status_label="Open",
+                status_label=tr("Open"),
                 variant="amber",
                 value=tr("Apps outside a sandbox don't have to ask"),
                 summary=f"{summary} {extra}".strip(),
@@ -837,7 +842,7 @@ def _check_screen_access(kwinrc: Path = KWINRC) -> list[PostureCheck]:
     return [
         PostureCheck(
             **common,
-            status_label="Asks First",
+            status_label=tr("Asks First"),
             variant="green",
             value=tr("Apps have to ask"),
             summary=" ".join(

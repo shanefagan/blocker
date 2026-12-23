@@ -142,6 +142,12 @@ def app_of(exec_line: str) -> str:
     return command[2] if command else ""
 
 
+def runner_of(exec_line: str) -> str:
+    """The sandbox runner a wrapped entry names; '' for any other command."""
+    command, _ = _runner_command(exec_line)
+    return command[0] if command else ""
+
+
 # --- whole entries ---
 
 
@@ -283,7 +289,7 @@ def upgraded(text: str, *, autostart: bool, system_entry: bool = False) -> str:
 
 def upgrade_entries() -> list[Path]:
     """Give every wrapped entry of this user its way back. Cheap when there is nothing to do."""
-    from blocker.backends import autostart_intel, bwrap
+    from blocker.backends import autostart_intel, bwrap, dbus_services
     from blocker.backends.desktop_apps import system_desktop_file
 
     done = []
@@ -298,4 +304,5 @@ def upgrade_entries() -> list[Path]:
                     if (new := upgraded(text, autostart=autostart, system_entry=below)) != text:
                         write(path, new)
                         done.append(path)
+    dbus_services.sync()
     return done

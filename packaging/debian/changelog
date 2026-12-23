@@ -1,3 +1,10 @@
+blocker (0.37.0-1) unstable; urgency=medium
+
+  * GNOME and Sway, settings and screen readers in sandboxes, and what
+    stays the same from 1.0 on
+
+ -- Shane Fagan <shane@performativenonsense.com>  Wed, 23 Dec 2026 12:05:30 +0000
+
 blocker (0.36.0-1) unstable; urgency=medium
 
   * Plain words, simpler pages, start-up files held, a short README and a

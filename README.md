@@ -91,7 +91,8 @@ administrator set defaults and locks in `/etc/blocker`. See [policy files](docs/
 ## More
 
 - [Guide](docs/guide.md), [policy files](docs/policy.md), [the system service and network
-  monitor](docs/service.md), [SELinux](docs/selinux.md), [what Blocker can't do](docs/limits.md)
+  monitor](docs/service.md), [SELinux](docs/selinux.md), [what Blocker can't do](docs/limits.md), [what stays
+  the same](docs/stable.md) for scripts and policy files
 - [Security policy](SECURITY.md), [road to 1.0](ROADMAP.md), [changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md), with translations, and [AGENTS.md](AGENTS.md) for the architecture
 

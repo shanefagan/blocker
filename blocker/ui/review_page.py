@@ -259,7 +259,9 @@ class CardView(QFrame):
         self.card = card
         self.kind.set_badge(*KIND_BADGES[card.kind])
         self.set_gain(gain)
-        icon = QIcon(card.icon) if card.icon.startswith("/") else theme.icon(card.icon)
+        icon = QIcon(card.icon) if card.icon.startswith("/") else QIcon.fromTheme(card.icon)
+        if icon.isNull():
+            icon = theme.icon(card.icon)
         if icon.isNull():
             icon = QIcon.fromTheme("application-x-executable")
         self.icon.setPixmap(icon.pixmap(QSize(56, 56)))
@@ -366,6 +368,7 @@ class ReviewPage(QWidget):
         super().__init__(parent)
         self._queue = queue  # for its history; changes staged elsewhere are left alone
         self._facts: review.Facts | None = None
+        self._failed = ""
         self._waiting: tuple[review.Facts, list[review.Card]] | None = None
         self._all: list[review.Card] = []
         self._round: list[review.Card] = []
@@ -542,13 +545,19 @@ class ReviewPage(QWidget):
         if self.stack.currentIndex() in (self.CARD, self.LIST):
             self._waiting = (facts, cards)
             return
-        self._facts, self._all, self._waiting = facts, cards, None
+        self._facts, self._all, self._waiting, self._failed = facts, cards, None, ""
         if self._wanted:
             self._show_wanted()
             return
         if self.stack.currentIndex() == self.DONE:
             self._show_done()
         else:
+            self._show_intro()
+
+    def set_failed(self, why: str) -> None:
+        """Nothing could be found out. What is on the page already stays."""
+        self._failed = why
+        if self._facts is None:
             self._show_intro()
 
     def _show_intro(self) -> None:
@@ -558,8 +567,8 @@ class ReviewPage(QWidget):
         self.back_btn.setVisible(ready and review.put_away())
         self.level.setVisible(ready)
         if not ready:
-            self.intro_title.setText(tr("Looking at your apps…"))
-            self.intro_text.setText("")
+            self.intro_title.setText(tr("Could not look at your apps") if self._failed else tr("Looking at your apps…"))
+            self.intro_text.setText(self._failed)
             self.intro_note.setText("")
             return
         now = review.level(self._facts)

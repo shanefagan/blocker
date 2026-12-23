@@ -148,8 +148,11 @@ are never changed). `tools/flathub_recommend.py` writes them, with these differe
 - Browsers, mail and chat apps built on a browser, Steam, virtual machines and disk tools have no
   recommendation, because they need a sandbox of their own or the whole system.
 
-GNOME apps with your real home can read their settings but not save them if they keep them in dconf:
-write access to it would cover every app's settings, including commands the desktop runs.
+GNOME apps keep their settings in dconf, one database for the whole desktop, commands it runs included.
+A sandboxed app doesn't get at it. It gets a settings file of its own instead, as in a Flatpak, which
+starts with what it has in dconf now. What it saves stays there and doesn't come back when you turn the
+sandbox off. Fonts, clock and accessibility settings of the desktop are copied in at every start. An app
+whose policy lets it `talk` to `ca.desrt.dconf` keeps using dconf.
 
 If an app also has an AppArmor profile that starts helpers in profiles of their own, those helpers
 can't start inside a sandbox. GIMP with the profile from `apparmor.d` stops at start-up this way.

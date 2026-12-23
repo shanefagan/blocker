@@ -46,7 +46,7 @@ class UndoAll:
             if items:
                 out.append(text.format(names=", ".join(sorted(items, key=str.lower))))
         if self.background:
-            out.append(tr("Stop starting Blocker in the system tray at login"))
+            out.append(tr("Stop starting Blocker at login"))
         if self.monitor:
             out.append(tr("Turn the network monitor off"))
         if self.audit_log:

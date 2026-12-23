@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "blocker_version": "0.3.0",
+  "exported_at": 1798023648.499655,
+  "hostname": "vm",
+  "bwrap_profiles": {
+    "org.example.viewer.json": "{\n  \"app_id\": \"org.example.viewer\",\n  \"app_name\": \"\",\n  \"exec_cmd\": \"cat --number %F\",\n  \"desktop_filename\": \"org.example.viewer.desktop\",\n  \"share_net\": false,\n  \"unshare_user\": false,\n  \"unshare_ipc\": true,\n  \"unshare_pid\": true,\n  \"unshare_uts\": true,\n  \"die_with_parent\": true,\n  \"new_session\": false,\n  \"wayland\": true,\n  \"x11\": false,\n  \"audio_pipewire\": false,\n  \"dbus_session\": true,\n  \"dbus_system\": false,\n  \"gpu_dri\": true,\n  \"camera\": false,\n  \"usb_devices\": false,\n  \"home_mode\": \"sandbox\",\n  \"mount_opt_ro\": true,\n  \"mount_etc_ro\": true,\n  \"hide_ssh_gpg\": true,\n  \"clear_env\": false,\n  \"xdg_folders\": {\n    \"Downloads\": \"rw\",\n    \"Documents\": \"ro\",\n    \"Pictures\": \"none\",\n    \"Music\": \"none\",\n    \"Videos\": \"none\",\n    \"Desktop\": \"none\"\n  },\n  \"extra_binds\": [],\n  \"custom_args\": []\n}\n"
+  },
+  "desktop_overrides": [
+    "org.example.viewer.desktop"
+  ],
+  "apparmor_flags_conf": "",
+  "apparmor_local": {},
+  "apparmor_custom": {},
+  "ufw_rules": []
+}

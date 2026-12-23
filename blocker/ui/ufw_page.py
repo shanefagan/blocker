@@ -29,7 +29,7 @@ from blocker.backends.ufw import build_ufw_add_argv, build_ufw_delete_argv
 from blocker.i18n import tr
 from blocker.models import PrivilegedAction, UfwAppPreset, UfwState
 from blocker.ui.firewalld_panel import FirewalldPanel
-from blocker.ui.widgets import BannerBox, PanelBox, StatusBadge
+from blocker.ui.widgets import BannerBox, FlowRow, PanelBox, StatusBadge
 
 
 class AddUfwRuleDialog(QDialog):
@@ -178,8 +178,7 @@ class UfwPage(QWidget):
             tr("Firewall"),
             tr("UFW, and what it does with connections that no rule is about"),
         )
-        ctrl_bar = QHBoxLayout()
-        ctrl_bar.setSpacing(10)
+        ctrl_bar = FlowRow(10)
 
         self.svc_badge = StatusBadge(tr("Checking…"), "gray")
         ctrl_bar.addWidget(self.svc_badge)
@@ -187,8 +186,6 @@ class UfwPage(QWidget):
         self.toggle_ufw_btn = QPushButton(tr("Turn On or Off"))
         self.toggle_ufw_btn.clicked.connect(self._stage_toggle_ufw)
         ctrl_bar.addWidget(self.toggle_ufw_btn)
-
-        ctrl_bar.addStretch(1)
 
         ctrl_bar.addWidget(QLabel(tr("Incoming:")))
         self.in_pol_cb = QComboBox()

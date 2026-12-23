@@ -155,6 +155,7 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   # What Blocker manages on your behalf: wrapped app launchers and autostart entries
   owner @{HOME}/.local/share/applications/{,**} rwk,
   owner @{HOME}/.config/autostart/{,**} rwk,
+  owner @{HOME}/.local/share/dbus-1/{,services/{,**}} rwk,
   # Exports you save (review scripts, sync bundles): top-level files and the usual user folders
   owner @{HOME}/[^.]* rw,
   owner @{HOME}/@{XDG_DOCUMENTS_DIR}/{,**} rw,

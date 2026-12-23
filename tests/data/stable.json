@@ -1,0 +1,656 @@
+{
+ "policy files": {
+  "schema": 1,
+  "permissions": {
+   "network": [
+    "block",
+    "internet-only",
+    "allow"
+   ],
+   "display.wayland": [
+    "block",
+    "allow"
+   ],
+   "display.x11": [
+    "block",
+    "allow"
+   ],
+   "display.control": [
+    "block",
+    "allow"
+   ],
+   "audio": [
+    "block",
+    "allow"
+   ],
+   "camera": [
+    "block",
+    "allow"
+   ],
+   "gpu": [
+    "block",
+    "allow"
+   ],
+   "usb": [
+    "block",
+    "allow"
+   ],
+   "system-bus": [
+    "block",
+    "allow"
+   ],
+   "files.home": [
+    "empty",
+    "sandbox",
+    "read-only",
+    "allow"
+   ],
+   "files.downloads": [
+    "hidden",
+    "ro",
+    "rw"
+   ],
+   "files.documents": [
+    "hidden",
+    "ro",
+    "rw"
+   ],
+   "files.pictures": [
+    "hidden",
+    "ro",
+    "rw"
+   ],
+   "files.music": [
+    "hidden",
+    "ro",
+    "rw"
+   ],
+   "files.videos": [
+    "hidden",
+    "ro",
+    "rw"
+   ],
+   "files.desktop": [
+    "hidden",
+    "ro",
+    "rw"
+   ],
+   "files.keys": [
+    "hidden",
+    "allow"
+   ],
+   "files.private": [
+    "own",
+    "hidden",
+    "allow"
+   ],
+   "files.drives": [
+    "hidden",
+    "ro",
+    "rw"
+   ],
+   "files.startup": [
+    "read-only",
+    "allow"
+   ],
+   "session-bus.mode": [
+    "block",
+    "filtered",
+    "unfiltered"
+   ],
+   "isolation.processes": [
+    "hidden",
+    "visible"
+   ],
+   "isolation.groups": [
+    "drop",
+    "keep"
+   ],
+   "isolation.secrets": [
+    "clear",
+    "remove",
+    "keep"
+   ],
+   "isolation.syscalls": [
+    "block",
+    "allow"
+   ]
+  },
+  "old spellings": {
+   "files.private: block": "hidden"
+  },
+  "lists": [
+   "files.extra",
+   "inbound",
+   "session-bus.own",
+   "session-bus.talk"
+  ],
+  "launcher": [
+   "launcher.args",
+   "launcher.die-with-parent",
+   "launcher.etc-read-only",
+   "launcher.isolate-ipc",
+   "launcher.isolate-uts",
+   "launcher.landlock",
+   "launcher.new-session",
+   "launcher.opt-read-only"
+  ],
+  "keys": [
+   "app",
+   "blocker",
+   "description",
+   "enforce",
+   "extends",
+   "launcher",
+   "locked",
+   "match",
+   "permissions",
+   "sandbox",
+   "when"
+  ],
+  "preset keys": [
+   "blocker",
+   "description",
+   "enforce",
+   "extends",
+   "for",
+   "launcher",
+   "locked",
+   "permissions",
+   "sandbox",
+   "when"
+  ],
+  "when": [
+   "enforce",
+   "if",
+   "launcher",
+   "permissions",
+   "sandbox"
+  ],
+  "conditions": [
+   "all",
+   "any",
+   "distro",
+   "exists",
+   "group",
+   "host",
+   "kernel",
+   "not",
+   "package",
+   "session"
+  ],
+  "sandbox": [
+   "every-launch",
+   "off",
+   "on-demand"
+  ],
+  "enforce": [
+   "kernel",
+   "launcher"
+  ],
+  "presets": [
+   "media-viewer",
+   "network-app",
+   "offline-app",
+   "strict-ephemeral",
+   "strict-files"
+  ]
+ },
+ "commands": {
+  "status": {
+   "options": {
+    "--json": "flag"
+   },
+   "arguments": []
+  },
+  "plan": {
+   "options": {
+    "--diff": "flag",
+    "--json": "flag",
+    "--out": "value"
+   },
+   "arguments": []
+  },
+  "apply": {
+   "options": {
+    "--diff": "flag",
+    "--yes": "flag"
+   },
+   "arguments": [
+    "[apply_file]"
+   ]
+  },
+  "unused": {
+   "options": {
+    "--json": "flag",
+    "--all": "flag"
+   },
+   "arguments": [
+    "[days]"
+   ]
+  },
+  "risk": {
+   "options": {
+    "--json": "flag"
+   },
+   "arguments": [
+    "[app_id]"
+   ]
+  },
+  "permissions": {
+   "options": {
+    "--json": "flag"
+   },
+   "arguments": [
+    "app_id"
+   ]
+  },
+  "recommend": {
+   "options": {
+    "--use": "flag",
+    "--strict": "flag"
+   },
+   "arguments": [
+    "[app_id]"
+   ]
+  },
+  "copy-settings": {
+   "options": {},
+   "arguments": [
+    "app_id"
+   ]
+  },
+  "settings": {
+   "options": {},
+   "arguments": [
+    "[key]",
+    "[value]"
+   ]
+  },
+  "monitor": {
+   "options": {},
+   "arguments": [
+    "[switch]"
+   ]
+  },
+  "traffic": {
+   "options": {
+    "--days": "value",
+    "--json": "flag"
+   },
+   "arguments": []
+  },
+  "selinux": {
+   "options": {},
+   "arguments": [
+    "[app_id]",
+    "[mode]",
+    "[limits]"
+   ]
+  },
+  "coverage": {
+   "options": {
+    "--json": "flag"
+   },
+   "arguments": []
+  },
+  "probe": {
+   "options": {},
+   "arguments": [
+    "app_id"
+   ]
+  },
+  "lint-bwrap": {
+   "options": {},
+   "arguments": [
+    "app_id"
+   ]
+  },
+  "lint": {
+   "options": {},
+   "arguments": [
+    "app_id"
+   ]
+  },
+  "cat-policy": {
+   "options": {},
+   "arguments": [
+    "app_id"
+   ]
+  },
+  "check-policy": {
+   "options": {},
+   "arguments": []
+  },
+  "history": {
+   "options": {},
+   "arguments": []
+  },
+  "revert": {
+   "options": {
+    "--force": "flag"
+   },
+   "arguments": [
+    "revert_target"
+   ]
+  },
+  "undo-all": {
+   "options": {
+    "--yes": "flag"
+   },
+   "arguments": []
+  },
+  "export-rules": {
+   "options": {
+    "--sign-key": "value"
+   },
+   "arguments": [
+    "export_target"
+   ]
+  },
+  "export": {
+   "options": {
+    "--sign-key": "value"
+   },
+   "arguments": [
+    "export_target"
+   ]
+  },
+  "import-rules": {
+   "options": {
+    "--yes": "flag",
+    "--allow-dangerous": "flag",
+    "--allowed-signers": "value",
+    "--signer": "value"
+   },
+   "arguments": [
+    "import_source"
+   ]
+  },
+  "import": {
+   "options": {
+    "--yes": "flag",
+    "--allow-dangerous": "flag",
+    "--allowed-signers": "value",
+    "--signer": "value"
+   },
+   "arguments": [
+    "import_source"
+   ]
+  },
+  "digest": {
+   "options": {},
+   "arguments": []
+  },
+  "networks": {
+   "options": {
+    "--trust": "value",
+    "--untrust": "value",
+    "--name": "value",
+    "--json": "flag"
+   },
+   "arguments": []
+  },
+  "check-install": {
+   "options": {},
+   "arguments": []
+  },
+  "version": {
+   "options": {},
+   "arguments": []
+  }
+ },
+ "exit status": {
+  "OK": 0,
+  "FAILED": 1,
+  "CHANGES": 2,
+  "PROBLEMS": 3,
+  "DIFFERS": 4,
+  "USAGE": 64
+ },
+ "D-Bus": [
+  "com.performativenonsense.Blocker1",
+  "method Apply(in plan: s, out result: s)",
+  "method Rollback(in txid: s, in force: b, out result: s)",
+  "method ListTransactions(in limit: u, out transactions: s)",
+  "signal Changed(out txid: s, out ok: b, out uid: u)",
+  "property Version: s"
+ ],
+ "Polkit": [
+  "com.performativenonsense.blocker.apply",
+  "com.performativenonsense.blocker.monitor",
+  "com.performativenonsense.blocker.tighten",
+  "com.performativenonsense.blocker.profile-modes",
+  "com.performativenonsense.blocker.profile-rules",
+  "com.performativenonsense.blocker.profiles",
+  "com.performativenonsense.blocker.firewall",
+  "com.performativenonsense.blocker.audit-log",
+  "com.performativenonsense.blocker.services",
+  "com.performativenonsense.blocker.rollback"
+ ],
+ "settings": [
+  "background",
+  "missing-files",
+  "monitor",
+  "log-summary",
+  "mcp"
+ ],
+ "JSON": {
+  "status": {
+   "coverage": "object",
+   "coverage.outside_sandbox": "by name",
+   "coverage.outside_sandbox{}": "number",
+   "coverage.stale_launchers": "by name",
+   "coverage.stale_launchers{}": "text",
+   "coverage.wrapped": "number",
+   "health": "object",
+   "health.apparmor_log": "text",
+   "health.broken_profiles": "list",
+   "health.stale_copies": "list",
+   "health.unreadable_profiles": "list",
+   "last_change": "object",
+   "last_change.id": "number",
+   "last_change.status": "text",
+   "last_change.title": "text",
+   "last_change.txid": "text",
+   "last_change.when": "text",
+   "layers": "object",
+   "layers.apparmor": "yes or no",
+   "layers.bubblewrap": "yes or no",
+   "layers.bubblewrap_blocked": "yes or no",
+   "layers.firewall": "text",
+   "layers.selinux": "text",
+   "plan": "object",
+   "plan.by_layer": "by name",
+   "plan.by_layer{}": "number",
+   "plan.changes": "number",
+   "plan.digest": "text",
+   "plan.needs_password": "number",
+   "plan.notes": "list",
+   "plan.notes[]": "text",
+   "policy": "object",
+   "policy.directory": "text",
+   "policy.enabled": "yes or no",
+   "policy.errors": "list",
+   "policy.every_launch": "number",
+   "policy.files": "by name",
+   "risk": "object",
+   "risk.high": "list",
+   "risk.high[]": "text",
+   "risk.low": "number",
+   "risk.medium": "number",
+   "version": "text"
+  },
+  "plan": {
+   "digest": "text",
+   "items": "list",
+   "items[]": "object",
+   "items[].actions": "list",
+   "items[].change": "text",
+   "items[].detail": "text",
+   "items[].layer": "text",
+   "items[].op": "text",
+   "items[].reason": "text",
+   "items[].subject": "text",
+   "notes": "list",
+   "notes[]": "text",
+   "version": "number"
+  },
+  "coverage": {
+   "outside_sandbox": "by name",
+   "outside_sandbox{}": "list",
+   "outside_sandbox{}[]": "object",
+   "outside_sandbox{}[].pid": "number",
+   "outside_sandbox{}[].started_by": "text",
+   "outside_sandbox{}[].unit": "text",
+   "stale_launchers": "by name",
+   "stale_launchers{}": "text",
+   "wrapped_apps": "list",
+   "wrapped_apps[]": "text"
+  },
+  "permissions": {
+   "app_id": "text",
+   "inbound": "list",
+   "inbound[]": "object",
+   "inbound[].address": "text",
+   "inbound[].discovery": "yes or no",
+   "inbound[].expected": "yes or no or nothing",
+   "inbound[].firewall": "text",
+   "inbound[].in_policy": "yes or no",
+   "inbound[].port": "number",
+   "inbound[].proto": "text",
+   "inbound[].reachable": "yes or no",
+   "inbound[].rule": "text",
+   "inbound[].scope": "text",
+   "inbound[].service": "text or nothing",
+   "inbound[].trusted_network": "text or nothing",
+   "permissions": "list",
+   "permissions[]": "object",
+   "permissions[].access": "text",
+   "permissions[].enforced_by": "list",
+   "permissions[].enforced_by[]": "text",
+   "permissions[].group": "text",
+   "permissions[].key": "text",
+   "permissions[].note": "text",
+   "permissions[].permission": "text",
+   "permissions[].restricted": "yes or no",
+   "risk": "object",
+   "risk.level": "text",
+   "risk.reasons": "list",
+   "risk.reasons[]": "text",
+   "risk.score": "number",
+   "summary": "text"
+  },
+  "risk": {
+   "[]": "object",
+   "[].app_id": "text",
+   "[].inbound": "list",
+   "[].inbound[]": "object",
+   "[].inbound[].address": "text",
+   "[].inbound[].discovery": "yes or no",
+   "[].inbound[].expected": "yes or no or nothing",
+   "[].inbound[].firewall": "text",
+   "[].inbound[].in_policy": "yes or no",
+   "[].inbound[].port": "number",
+   "[].inbound[].proto": "text",
+   "[].inbound[].reachable": "yes or no",
+   "[].inbound[].rule": "text",
+   "[].inbound[].scope": "text",
+   "[].inbound[].service": "text or nothing",
+   "[].inbound[].trusted_network": "text or nothing",
+   "[].level": "text",
+   "[].name": "text",
+   "[].reasons": "list",
+   "[].reasons[]": "text",
+   "[].score": "number"
+  },
+  "unused": {
+   "ignored_count": "number",
+   "leftovers": "list",
+   "leftovers[]": "object",
+   "leftovers[].app_ids": "list",
+   "leftovers[].app_ids[]": "text",
+   "leftovers[].idle_days": "number",
+   "leftovers[].ignored": "yes or no",
+   "leftovers[].is_distro_default": "yes or no",
+   "leftovers[].key": "text",
+   "leftovers[].kind": "text",
+   "leftovers[].last_seen": "number",
+   "leftovers[].package": "object",
+   "leftovers[].package.install_reason": "text",
+   "leftovers[].package.installed_size_bytes": "number",
+   "leftovers[].package.manager": "text",
+   "leftovers[].package.name": "text",
+   "leftovers[].package.required_by": "list",
+   "leftovers[].package.required_by[]": "text",
+   "leftovers[].package.uninstall_cmd": "text",
+   "leftovers[].package.version": "text",
+   "leftovers[].protection_reason": "text",
+   "leftovers[].removable": "yes or no",
+   "leftovers[].risk": "object",
+   "leftovers[].risk.level": "text",
+   "leftovers[].risk.reasons": "list",
+   "leftovers[].risk.reasons[]": "text",
+   "leftovers[].risk.score": "number",
+   "leftovers[].sources": "list",
+   "leftovers[].sources[]": "text",
+   "leftovers[].title": "text",
+   "sources": "list",
+   "sources[]": "text",
+   "threshold_days": "number or nothing",
+   "unused": "list",
+   "unused[]": "object",
+   "unused[].app_ids": "list",
+   "unused[].app_ids[]": "text",
+   "unused[].idle_days": "number or nothing",
+   "unused[].ignored": "yes or no",
+   "unused[].is_distro_default": "yes or no",
+   "unused[].key": "text",
+   "unused[].kind": "text",
+   "unused[].last_seen": "number or nothing",
+   "unused[].package": "object or nothing",
+   "unused[].package.install_reason": "text",
+   "unused[].package.installed_size_bytes": "number",
+   "unused[].package.manager": "text",
+   "unused[].package.name": "text",
+   "unused[].package.required_by": "list",
+   "unused[].package.required_by[]": "text",
+   "unused[].package.uninstall_cmd": "text",
+   "unused[].package.version": "text",
+   "unused[].protection_reason": "text",
+   "unused[].removable": "yes or no",
+   "unused[].risk": "object",
+   "unused[].risk.level": "text",
+   "unused[].risk.reasons": "list",
+   "unused[].risk.reasons[]": "text",
+   "unused[].risk.score": "number",
+   "unused[].sources": "list",
+   "unused[].sources[]": "text",
+   "unused[].title": "text",
+   "watched_since": "number"
+  },
+  "traffic": {
+   "days": "by name",
+   "days{}": "by name",
+   "days{}{}": "object",
+   "days{}{}.received": "number",
+   "days{}{}.sent": "number"
+  },
+  "networks": {
+   "interfaces": "list",
+   "interfaces[]": "object",
+   "interfaces[].addresses": "list",
+   "interfaces[].addresses[]": "text",
+   "interfaces[].gateway": "text",
+   "interfaces[].gateway_mac": "text",
+   "interfaces[].interface": "text",
+   "interfaces[].only_trusted": "yes or no or nothing",
+   "interfaces[].trusted": "text or nothing",
+   "trusted": "list",
+   "trusted[]": "object",
+   "trusted[].cidr": "text",
+   "trusted[].gateway_mac": "text",
+   "trusted[].name": "text"
+  }
+ }
+}

@@ -1,0 +1,10 @@
+# Blocker policy for org.example.viewer. Blocker updates this file when you change the app's permissions;
+# your own keys (extends, when, match, description) are kept, comments are not.
+blocker: 1
+app: org.example.viewer
+sandbox: every-launch
+permissions:
+  network: block
+  audio: block
+  files:
+    documents: ro

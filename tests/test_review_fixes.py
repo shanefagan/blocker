@@ -172,7 +172,7 @@ def test_blockers_profile_allows_every_tool_the_app_runs():
     elsewhere = {
         "aa-exec", "aa-install", "firewall-cmd", "ufw", "semodule",  # only looked for, or run by the root helper
         "notify-send", "busctl", "blocker",
-        "ssh-keygen",  # run by blocker-bwrap-exec from a menu, or inside a sandbox
+        "ssh-keygen", "dconf", "gsettings",  # run by blocker-bwrap-exec from a menu, or inside a sandbox
     }  # fmt: skip
     used: set[str] = set()
     for src in (ROOT / "blocker").rglob("*.py"):

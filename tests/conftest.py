@@ -1,13 +1,41 @@
-"""Every test gets private policy layers, so nothing reads or writes the real /etc or ~/.config."""
+"""Every test gets private policy layers, so nothing reads or writes the real /etc or ~/.config, and none can
+ask for root."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 import pytest
+
+AS_ROOT = {"pkexec", "sudo", "sudo-rs", "su", "doas", "run0", "kdesu", "kdesudo", "gksu"}
+_which = shutil.which
+
+
+def _for_root(command) -> str:
+    """The program that would run something as root on this machine, or "" (a test's own stand-in is fine)."""
+    path = _which(os.fsdecode(command)) or ""
+    return path if Path(path).name in AS_ROOT and not path.startswith(tempfile.gettempdir()) else ""
+
+
+def _nothing_as_root(event: str, args: tuple) -> None:
+    """Whatever a test starts, it can't be something that puts a password prompt on the screen of the person
+    who runs the tests, or changes their system without one."""
+    if event == "subprocess.Popen":
+        command = args[0] or (args[1] if isinstance(args[1], (str, bytes)) else args[1][0])
+    elif event in ("os.exec", "os.posix_spawn"):
+        command = args[0]
+    else:
+        return
+    if path := _for_root(command):
+        pytest.fail(f"a test tried to run something as root ({path})")
+
+
+sys.addaudithook(_nothing_as_root)
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +62,9 @@ def _private_home_paths(tmp_path, monkeypatch):
     from blocker.backends import (
         autostart_intel,
         bwrap,
+        dbus_services,
         enforce_advisor,
+        gsettings,
         media_intel,
         net_intel,
         sync_bundle,
@@ -47,6 +77,10 @@ def _private_home_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(bwrap, "SANDBOX_HOMES_DIR", home / ".local/share/blocker/homes")
     monkeypatch.setattr(bwrap, "USER_APPS_DIR", home / ".local/share/applications")
     monkeypatch.setattr(autostart_intel, "USER_AUTOSTART_DIR", home / ".config/autostart")
+    monkeypatch.setattr(dbus_services, "USER_DIR", home / ".local/share/dbus-1/services")
+    monkeypatch.setattr(dbus_services, "_reload", lambda: None)
+    monkeypatch.setattr(gsettings, "STORE", home / ".local/share/blocker/gsettings")
+    monkeypatch.setattr(gsettings, "SCHEMAS", home / "schemas")
     monkeypatch.setattr(bwrap, "WRAPPER_BIN", home / ".local/bin/blocker-bwrap-exec")
     monkeypatch.setattr(bwrap, "LOG_DIR", home / ".local/state/blocker/logs")
     monkeypatch.setattr(scan_cache, "CACHE_DIR", home / ".cache/blocker")
@@ -106,8 +140,13 @@ def _no_host_audit_log(tmp_path, monkeypatch):
 def _no_real_service(tmp_path, monkeypatch):
     """An installed Blocker must not get calls (or show password prompts) from the tests."""
     from blocker import preferences
-    from blocker.backends import app_link, missing_files, netmon_client
+    from blocker.backends import app_link, missing_files, netmon_client, privileged_client
+    from blocker.helper import privileged_apply
 
+    monkeypatch.setattr(shutil, "which", lambda cmd, *a, **k: None if _for_root(cmd) else _which(cmd, *a, **k))
+    monkeypatch.setattr(privileged_client, "SYSTEM_HELPER_BIN", Path("/nonexistent/blocker-apply"))
+    monkeypatch.delenv(privileged_client.DEV_HELPER_ENV, raising=False)
+    monkeypatch.setattr(privileged_apply, "journal_log", lambda *a, **k: None)
     monkeypatch.setattr(missing_files, "WATCH_PATH", Path("/nonexistent/files"))
     monkeypatch.setattr(missing_files, "folder", lambda: tmp_path / "run" / "missing")
     run = Path(tempfile.mkdtemp(prefix="blocker-run"))  # (socket paths must stay short)

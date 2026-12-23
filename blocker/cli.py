@@ -13,8 +13,9 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
+from typing import NoReturn
 
-from blocker import selfcheck
+from blocker import exits, selfcheck
 from blocker.backends.history_db import HistoryDB
 from blocker.i18n import count
 
@@ -139,8 +140,16 @@ def is_cli_argv(argv: list[str]) -> bool:
     return False
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse says "wrong use" with 2, which here means that changes are waiting."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(exits.USAGE, f"{self.prog}: error: {message}\n")
+
+
 def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = _Parser(
         prog=prog,
         description="Blocker: application confinement workbench (each action is its own command)",
     )
@@ -305,7 +314,7 @@ def _revert(target: str, *, force: bool) -> int:
             change_id = int(target.lstrip("#"))
         except ValueError:
             sys.stderr.write(f"Invalid change ID: {target}\n")
-            return 2
+            return exits.USAGE
     ok, msg = db.revert_change(change_id, force=force)
     (sys.stdout if ok else sys.stderr).write(msg + "\n")
     return 0 if ok else 1
@@ -325,7 +334,7 @@ def _undo_all(*, assume_yes: bool) -> int:
     if not assume_yes:
         if not sys.stdin.isatty():
             sys.stderr.write("Nothing changed: add --yes to do it without a terminal to confirm in.\n")
-            return 2
+            return exits.CHANGES
         if input("Put it all back? [y/N] ").strip().lower() not in ("y", "yes"):
             print("Nothing changed.")
             return 1
@@ -384,7 +393,7 @@ def _export(raw_target: str, sign_key: str | None) -> int:
     else:
         if sign_key:
             sys.stderr.write("--sign-key needs a .json export target\n")
-            return 2
+            return exits.USAGE
         sync_bundle_to_folder(bundle, target)
     print(f"Exported {bundle.summary_counts()} to {target}")
     return 0
@@ -404,10 +413,10 @@ def _import(raw_source: str, ns: argparse.Namespace) -> int:
     if ns.allowed_signers:
         if src.is_dir():
             sys.stderr.write("Signature checks need a single .json bundle\n")
-            return 2
+            return exits.USAGE
         if not verify_file(src, Path(ns.allowed_signers).expanduser(), ns.signer):
             sys.stderr.write(f"Refusing {src}: missing or invalid signature ({src.name}.sig)\n")
-            return 3
+            return exits.PROBLEMS
     try:
         bundle = load_bundle_from_folder(src) if src.is_dir() else load_bundle_from_file(src)
     except (OSError, ValueError, KeyError) as exc:
@@ -462,7 +471,7 @@ def _lint(app_id: str) -> int:
         print(f"[{sev}] {msg}")
     if not findings:
         print("No weak settings found.")
-    return 1 if any(sev == "danger" for sev, _ in findings) else 0
+    return exits.PROBLEMS if any(sev == "danger" for sev, _ in findings) else exits.OK
 
 
 def _probe(app_id: str) -> int:
@@ -477,9 +486,9 @@ def _probe(app_id: str) -> int:
         results = run_probe(prof)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         sys.stderr.write(f"Probe failed: {exc}\n")
-        return 2
+        return exits.FAILED
     print(format_results(results))
-    return 1 if any(r.status == "fail" for r in results) else 0
+    return exits.PROBLEMS if any(r.status == "fail" for r in results) else exits.OK
 
 
 def coverage_report(apps: list, *, as_json: bool = False) -> tuple[str, int]:
@@ -487,7 +496,7 @@ def coverage_report(apps: list, *, as_json: bool = False) -> tuple[str, int]:
     wrapped = [a for a in apps if a.is_bwrap_overridden]
     gaps = [a for a in wrapped if a.outside_sandbox]
     stale = [a for a in apps if a.launcher_stale]
-    code = 3 if gaps or stale else 0
+    code = exits.PROBLEMS if gaps or stale else exits.OK
     if as_json:
         data = {
             "wrapped_apps": [a.app_id for a in wrapped],
@@ -539,7 +548,7 @@ def _recommend(app_id: str, *, use: bool, strict: bool = False) -> int:
         return 1
     if use and not app_id:
         sys.stderr.write("--use needs an app: blockerctl recommend APP_ID --use\n")
-        return 2
+        return exits.USAGE
     found = [(a, r) for a in apps if (not app_id or a.app_id == app_id) and (r := recommend.for_app(a)) is not None]
     if not found:
         print(f"No recommendation for {app_id}." if app_id else "No recommendations for the apps installed here.")
@@ -565,7 +574,7 @@ def _settings(key: str, value: str | None) -> int:
     if (pref := preferences.find(key)) is None:
         known = ", ".join(p.key for p in preferences.PREFERENCES)
         sys.stderr.write(f"Unknown setting {key}. There are: {known}\n")
-        return 2
+        return exits.USAGE
     if value is None:
         print("on" if pref.get() else "off")
         return 0
@@ -665,7 +674,10 @@ def _traffic(days: int, *, as_json: bool) -> int:
     since = time.strftime("%Y-%m-%d", time.localtime(time.time() - (days - 1) * 86400))
     found = {day: exes for day, exes in sorted(found.items()) if day >= since}
     if as_json:
-        print(json.dumps(found, indent=2))
+        days_out = {
+            day: {exe: {"sent": tx, "received": rx} for exe, (tx, rx) in exes.items()} for day, exes in found.items()
+        }
+        print(json.dumps({"days": days_out}, indent=2))
         return 0
     totals: dict[str, list[int]] = {}
     for exes in found.values():
@@ -756,7 +768,7 @@ def _cat_policy(app_id: str) -> int:
         )
     for err in store.errors:
         sys.stderr.write(f"error: {err}\n")
-    return 1 if store.errors or res.warnings else 0
+    return exits.FAILED if store.errors else exits.PROBLEMS if res.warnings else exits.OK
 
 
 def _check_policy() -> int:
@@ -780,7 +792,7 @@ def _check_policy() -> int:
                 problems += 1
     if not files and not presets and not store.errors:
         print("No policy files found.")
-    return 1 if store.errors else (3 if problems else 0)
+    return exits.FAILED if store.errors else exits.PROBLEMS if problems else exits.OK
 
 
 def _coverage(*, as_json: bool) -> int:
@@ -831,7 +843,7 @@ def _plan(*, as_json: bool, diff: bool, out: str | None) -> int:
     if out:
         Path(out).expanduser().write_text(json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8")
     print(json.dumps(plan.to_dict(), indent=2) if as_json else format_plan(plan, diff=diff))
-    return 2 if plan.items else 0
+    return exits.CHANGES if plan.items else exits.OK
 
 
 def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
@@ -858,10 +870,10 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
     if not assume_yes:
         if not sys.stdin.isatty():
             sys.stderr.write("Not applied: add --yes to apply without a terminal to confirm in.\n")
-            return 2
+            return exits.CHANGES
         if input(f"Apply {count(len(plan.items), 'change')}? [y/N] ").strip().lower() not in ("y", "yes"):
             print("Nothing changed.")
-            return 1
+            return exits.CHANGES
     result = apply_plan(plan, apps)
     print(result.message)
     for note in result.notes:
@@ -879,7 +891,7 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
     left = still_planned(result.applied, after)
     for item in left:
         sys.stderr.write(f"verify: still differs after applying: {item.change}\n")
-    return 4 if result.verify or left else 0
+    return exits.DIFFERS if result.verify or left else exits.OK
 
 
 def _status(*, as_json: bool) -> int:
@@ -1007,7 +1019,7 @@ def _unused(days_arg: str, *, as_json: bool, show_all: bool = False) -> int:
         days = int(raw)
     else:
         sys.stderr.write(f"Invalid unused window {days_arg!r}; give days (e.g. 30, 60) or 'never'\n")
-        return 2
+        return exits.USAGE
 
     apps, profiles = _discover()
     view = load_firewall_view()
@@ -1184,7 +1196,7 @@ def run(ns: argparse.Namespace) -> int:
         return _plan(as_json=ns.json, diff=ns.diff, out=ns.out)
     if action == "apply":
         return _apply(ns.apply_file, assume_yes=ns.yes, diff=ns.diff)
-    return 2
+    return exits.USAGE
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1194,7 +1206,7 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser.parse_args(normalize_argv(raw))
     if not wants_cli(ns):
         parser.print_help()
-        return 2
+        return exits.USAGE
     return run(ns)
 
 

@@ -18,7 +18,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from blocker.backends import drives, hidden_home, launcher_exec, open_outside, startup_guard
+from blocker.backends import dbus_services, drives, gsettings, hidden_home, launcher_exec, open_outside, startup_guard
 from blocker.backends.desktop_apps import _clean_exec_to_binary, system_desktop_file
 from blocker.models import BwrapExtraBind, BwrapProfile, DesktopApp
 from blocker.xdg_dirs import user_dir
@@ -691,7 +691,9 @@ def _display_args(profile: BwrapProfile, runtime_dir: str, wayland_socket: str |
     return argv
 
 
-def _session_socket_args(profile: BwrapProfile, runtime_dir: str, dbus_proxy_socket: str | None) -> list[str]:
+def _session_socket_args(
+    profile: BwrapProfile, runtime_dir: str, dbus_proxy_socket: str | None, a11y_socket: str | None = None
+) -> list[str]:
     """Audio sockets and the session/system bus (filtered proxy unless explicitly unfiltered)."""
     from blocker.backends.sandbox_launch import session_bus_path
 
@@ -714,6 +716,9 @@ def _session_socket_args(profile: BwrapProfile, runtime_dir: str, dbus_proxy_soc
         argv += ["--setenv", "DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus_dst}"]
     else:
         argv += ["--unsetenv", "DBUS_SESSION_BUS_ADDRESS"]
+    if a11y_socket:
+        argv += _bind("--bind", a11y_socket, f"{runtime_dir}/blocker-a11y")
+        argv += ["--setenv", "AT_SPI_BUS_ADDRESS", f"unix:path={runtime_dir}/blocker-a11y"]
     if profile.dbus_system:
         argv += _bind("--bind-try", "/run/dbus/system_bus_socket")
     return argv
@@ -825,6 +830,8 @@ def build_bwrap_argv(
     ensure_dirs: bool = False,
     *,
     dbus_proxy_socket: str | None = None,
+    a11y_socket: str | None = None,
+    settings_file: str | None = None,
     seccomp_fd: int | None = None,
     documents_dir: str | None = None,
     links: Sequence[tuple[str, str]] = (),
@@ -842,7 +849,7 @@ def build_bwrap_argv(
     argv += _device_args(profile)
     argv += _env_args(profile)
     argv += _display_args(profile, runtime_dir, wayland_socket)
-    argv += _session_socket_args(profile, runtime_dir, dbus_proxy_socket)
+    argv += _session_socket_args(profile, runtime_dir, dbus_proxy_socket, a11y_socket)
     argv += ["--setenv", open_outside.MARKER, "1"]
     if documents_dir:
         # Only this app's documents, where the portal says they are; toolkits use the portal's file
@@ -852,6 +859,11 @@ def build_bwrap_argv(
             for name, value in PORTAL_ENV:
                 argv += ["--setenv", name, value]
     argv += _home_args(profile, ensure_dirs)
+    if settings_file and profile.home_mode in ("real_ro", "real_rw"):  # (gsettings.py)
+        argv += _bind("--bind", str(Path(settings_file).parent), str(Path.home() / gsettings.FILE.parent))
+        argv += ["--setenv", "GSETTINGS_BACKEND", "keyfile"]
+        if profile.hide_private and (dconf := Path.home() / ".config" / "dconf").is_dir():
+            argv += ["--tmpfs", str(dconf)]  # every other app's settings
     for copy, launcher in links:
         argv += _bind("--ro-bind", copy, launcher)
     if links:  # KDE keeps launchers in a cache, which must not be shared with the real one
@@ -1007,6 +1019,7 @@ def install_desktop_override(
     source = launcher_exec.unwrapped(source)
     after_desk = launcher_exec.wrap_entry(source, runner_cmd, app.app_id, app.exec_line, copy=copy)
     target_path.write_text(after_desk, encoding="utf-8")
+    dbus_services.sync()
     _refresh_desktop_db()
     _set_policy_sandbox(profile.app_id, "every-launch")
     from blocker.backends.autostart_wrap import wrap_autostart
@@ -1065,6 +1078,7 @@ def remove_desktop_override(
                 launcher_exec.write(target, after)
             else:
                 target.unlink()
+            dbus_services.sync()
             _refresh_desktop_db()
             if not keep_policy:
                 _set_policy_sandbox(app_id or desktop_filename.removesuffix(".desktop"), "on-demand")

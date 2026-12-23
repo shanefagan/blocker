@@ -9,13 +9,10 @@ import time
 from collections import Counter
 from typing import Any
 
+from blocker import exits
 from blocker.i18n import count
 from blocker.models import AppArmorMode, AppArmorProfile, DesktopApp
 from blocker.plan import LAYER_LABELS, Plan, recorded_modes
-
-EXIT_OK = 0
-EXIT_CHANGES = 2  # the plan is not empty
-EXIT_PROBLEMS = 3  # instances outside their sandbox, stale launchers, broken profiles
 
 
 def status_report(
@@ -124,8 +121,8 @@ def status_report(
 def exit_code(report: dict[str, Any]) -> int:
     cov, health = report["coverage"], report["health"]
     if cov["outside_sandbox"] or cov["stale_launchers"] or health["broken_profiles"] or report["policy"]["errors"]:
-        return EXIT_PROBLEMS
-    return EXIT_CHANGES if report["plan"]["changes"] else EXIT_OK
+        return exits.PROBLEMS
+    return exits.CHANGES if report["plan"]["changes"] else exits.OK
 
 
 def _few(names: list[str], n: int = 4) -> str:

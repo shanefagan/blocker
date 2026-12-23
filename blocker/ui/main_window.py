@@ -59,7 +59,7 @@ from blocker.backends.risk import Risk, app_risk, protection_label
 from blocker.backends.system_posture import SystemPostureReport, collect_system_posture
 from blocker.backends.ufw import load_ufw_state
 from blocker.backends.unused_apps import UnusedReport, analyze_unused_apps
-from blocker.i18n import tr, trn
+from blocker.i18n import N_, tr, trn
 from blocker.models import AppArmorProfile, DesktopApp, EbpfExeTraffic, NetExposure, UfwState, format_bytes
 from blocker.plan import LAYER_LABELS, Plan, build_plan
 from blocker.ui import theme
@@ -77,17 +77,43 @@ from blocker.ui.ufw_page import UfwPage
 from blocker.ui.unused_page import UnusedAppsPage
 
 # The pages in the side bar: label, icon (names for Breeze first, then what Adwaita has), page number
+COMPACT_BELOW = 960  # pixels of window width under which the side bar shows only icons
+COMPACT_RAIL = 64
+MIN_WIDTH = 700
 NAV_ITEMS: tuple[tuple[str, tuple[str, ...], int], ...] = (
-    ("Review", ("view-task", "task-due"), 7),
-    ("Applications", ("applications-all", "view-app-grid"), 0),
-    ("Unused Apps", ("user-trash",), 6),
-    ("Network", ("network-workgroup",), 1),
-    ("AppArmor", ("security-medium",), 2),
-    ("Firewall", ("preferences-security-firewall", "firewall-config", "network-vpn"), 3),
-    ("History", ("edit-undo",), 4),
-    ("System Security", ("security-high",), 5),
-    ("Settings", ("configure", "preferences-system", "emblem-system"), 8),
+    (N_("Review"), ("view-task", "task-due"), 7),
+    (N_("Applications"), ("applications-all", "view-app-grid"), 0),
+    (N_("Unused Apps"), ("user-trash",), 6),
+    (N_("Network"), ("network-workgroup",), 1),
+    (N_("AppArmor"), ("security-medium",), 2),
+    (N_("Firewall"), ("preferences-security-firewall", "firewall-config", "network-vpn"), 3),
+    (N_("History"), ("edit-undo",), 4),
+    (N_("System Security"), ("security-high",), 5),
+    (N_("Settings"), ("configure", "preferences-system", "emblem-system"), 8),
 )
+
+
+class _NavButton(QPushButton):
+    """A page in the side bar: its icon and name, or only the icon when the window is narrow."""
+
+    def __init__(self, label: str, key: str) -> None:
+        super().__init__()
+        self._key = key
+        self._compact = False
+        self.say(label)
+
+    def say(self, label: str) -> None:
+        self._label = label
+        self.setAccessibleName(label)
+        self._show()
+
+    def set_compact(self, compact: bool) -> None:
+        self._compact = compact
+        self._show()
+
+    def _show(self) -> None:
+        self.setText("" if self._compact else f"  {self._label.replace('&', '&&')}")
+        self.setToolTip(f"{self._label} ({self._key})" if self._compact else self._key)
 
 
 def _state(label: QLabel, tone: str, text: str) -> None:
@@ -142,6 +168,7 @@ class _StateRefreshWorker(QThread):
 
     snapshotReady = Signal(object)
     cardsReady = Signal(object, object)  # review.Facts, its cards
+    failed = Signal(str)  # why there is nothing to show
 
     def __init__(
         self,
@@ -154,8 +181,12 @@ class _StateRefreshWorker(QThread):
         self._ebpf_traffic = ebpf_traffic
 
     def run(self) -> None:
-        with policy_render.steady_store():
-            self._collect()
+        try:
+            with policy_render.steady_store():
+                self._collect()
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Could not look at the system")
+            self.failed.emit(f"{exc}" or type(exc).__name__)
 
     def _collect(self) -> None:
         launcher_exec.upgrade_entries()  # entries from older versions: let them outlive Blocker too
@@ -292,6 +323,7 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_svg)))
         else:
             self.setWindowIcon(QIcon.fromTheme("security-high"))
+        self.setMinimumWidth(MIN_WIDTH)
         self.resize(1340, 850)
 
         self.db = db or HistoryDB()
@@ -343,6 +375,7 @@ class MainWindow(QMainWindow):
         bf.setWeight(QFont.Weight.Bold)
         brand_txt.setFont(bf)
         brand_txt.setStyleSheet("background: transparent;")
+        self._brand_txt = brand_txt
         brand_row.addWidget(brand_txt)
         brand_row.addStretch(1)
         rl.addLayout(brand_row)
@@ -361,16 +394,14 @@ class MainWindow(QMainWindow):
         self._history_nav_btn: QPushButton | None = None
         self._aa_nav_btn: QPushButton | None = None
         for label, _icons, idx in NAV_ITEMS:
-            btn = QPushButton(f"  {label.replace('&', '&&')}")
+            key = QKeySequence(f"Ctrl+{len(self.nav_group.buttons()) + 1}")
+            btn = _NavButton(tr(label), key.toString(QKeySequence.SequenceFormat.NativeText))
             btn.setIconSize(QSize(18, 18))
             btn.setCheckable(True)
-            btn.setAccessibleName(label)
             if idx == self._first_page:
                 btn.setChecked(True)
             btn.clicked.connect(lambda _=False, p=idx: self.switch_to_page(p))
-            key = QKeySequence(f"Ctrl+{len(self.nav_group.buttons()) + 1}")
             QShortcut(key, self).activated.connect(lambda p=idx: self.switch_to_page(p))
-            btn.setToolTip(key.toString(QKeySequence.SequenceFormat.NativeText))
             self.nav_group.addButton(btn, idx)
             rl.addWidget(btn)
             if idx == 7:
@@ -421,6 +452,7 @@ class MainWindow(QMainWindow):
 
         self._rail = rail
         self._rail_layout = rl
+        self._compact = False
         self._fit_rail()
         outer_h.addWidget(rail)
 
@@ -671,8 +703,30 @@ class MainWindow(QMainWindow):
         """Size the rail to its widest control so labels never clip at larger fonts or display scaling."""
         m = self._rail_layout.contentsMargins()
         controls = [self.refresh_btn, *self.nav_group.buttons()]
-        widest = max(w.sizeHint().width() for w in controls)
-        self._rail.setFixedWidth(max(204, widest + m.left() + m.right()))
+        widest = max(w.sizeHint().width() for w in controls) + m.left() + m.right()
+        self._rail.setFixedWidth(COMPACT_RAIL if self._compact else max(204, widest))
+
+    def _set_compact(self, compact: bool) -> None:
+        """Only icons in the side bar, for a window on half a screen."""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        for btn in self.nav_group.buttons():
+            btn.set_compact(compact)
+        for w in (self._brand_txt, self._ver_sub, self._telem_frame):
+            w.setVisible(not compact)
+        self.refresh_btn.setMinimumWidth(1 if compact else 0)  # styles give a button with text 80 pixels
+        self._show_refresh()
+        self._fit_rail()
+
+    def _show_refresh(self) -> None:
+        busy = self._refresh_worker is not None
+        self.refresh_btn.setEnabled(not busy)
+        self.refresh_btn.setText("↻" if self._compact else tr("↻ Refreshing…") if busy else tr("↻ Refresh"))
+
+    def resizeEvent(self, event) -> None:
+        self._set_compact(event.size().width() < COMPACT_BELOW)
+        super().resizeEvent(event)
 
     def _apply_mac_support(self, mac: MacSupport) -> None:
         """Show AppArmor features only where AppArmor is usable; Bubblewrap and UFW always stay."""
@@ -688,7 +742,7 @@ class MainWindow(QMainWindow):
 
     def _on_review_count(self, n: int) -> None:
         text = tr("Review")
-        self._review_nav_btn.setText(f"  {text} ({n})" if n else f"  {text}")
+        self._review_nav_btn.say(f"{text} ({n})" if n else text)
 
     def switch_to_page(self, index: int) -> None:
         if index == 2 and not self._mac.apparmor:
@@ -711,23 +765,26 @@ class MainWindow(QMainWindow):
             return
 
         self._refresh_queued = False
-        self.refresh_btn.setEnabled(False)
-        self.refresh_btn.setText(tr("↻ Refreshing…"))
         self.statusBar().showMessage(tr("Looking at your apps…"))
 
         ebpf_map = dict(self.ebpf.traffic_by_exe) if self.ebpf.is_running else None
         worker = _StateRefreshWorker(self.db.path, ebpf_map, parent=self)
         worker.snapshotReady.connect(self._apply_state_snapshot)
         worker.cardsReady.connect(self.review_page.set_cards)
+        worker.failed.connect(self._refresh_failed)
         worker.finished.connect(self._on_refresh_worker_finished)
         worker.finished.connect(worker.deleteLater)
         self._refresh_worker = worker
+        self._show_refresh()
         worker.start()
+
+    def _refresh_failed(self, why: str) -> None:
+        self.statusBar().showMessage(tr("Could not look at your apps: {why}").format(why=why))
+        self.review_page.set_failed(why)
 
     def _on_refresh_worker_finished(self) -> None:
         self._refresh_worker = None
-        self.refresh_btn.setEnabled(True)
-        self.refresh_btn.setText(tr("↻ Refresh"))
+        self._show_refresh()
         if self._refresh_queued:
             self._refresh_queued = False
             self.reload_system_state()
@@ -786,10 +843,7 @@ class MainWindow(QMainWindow):
         self.history_page.apply_history_snapshot(changes, snap.ufw_blocks)
         prob_n = sum(1 for c in changes if c.status == "problematic" and c.can_revert)
         if self._history_nav_btn is not None:
-            if prob_n > 0:
-                self._history_nav_btn.setText(tr("  History ({prob_n}⚠)").format(prob_n=prob_n))
-            else:
-                self._history_nav_btn.setText(tr("  History"))
+            self._history_nav_btn.say(f"{tr('History')} ({prob_n}⚠)" if prob_n else tr("History"))
             self._fit_rail()
 
         self.app_page.set_firewall(snap.firewall_backend, snap.firewalld_state, snap.networks)

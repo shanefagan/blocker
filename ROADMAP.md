@@ -5,11 +5,8 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 
 ## Must be done
 
-- [ ] **A second and third desktop.** Everything was tried on KDE. Run the app, the sandbox, the
-      Wayland security context and the portals on GNOME and on Sway.
-- [ ] **Formats that stay.** Write down what 1.x keeps stable (policy files, `blockerctl` output with
-      `--json` and its exit codes, the D-Bus interface, the history database) and test it against
-      files saved by older versions.
+Nothing left. What remains is using it for a while.
+
 ## Should be done
 
 - [ ] SELinux denials turned into readable suggestions, as AppArmor's are.
@@ -19,7 +16,7 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 
 ## Decisions
 
-- [ ] Where people get it: AUR, COPR and a PPA or only GitHub releases. The accounts are Shane's.
+- [x] Where people get it: GitHub releases, and the AUR once it takes new accounts again.
 
 ## After 1.0
 
@@ -30,6 +27,10 @@ trace, and policies, commands and interfaces written for 1.0 keep working in eve
 
 ## Done on the way
 
+- [x] GNOME and Sway: the app, sandboxed apps, screen capture and the portals, in CI on the newest version
+      of both (0.37.0)
+- [x] [What stays the same](docs/stable.md) in every 1.x, with a record of it and files from versions since
+      0.3 that have to keep working (0.37.0)
 - [x] Docs for people who don't know the project: a short README, a guide by page and
       [what Blocker can't do](docs/limits.md) in one place (0.36.0)
 - [x] An app that may write your home folder can't leave something there that runs outside its sandbox,

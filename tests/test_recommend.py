@@ -130,7 +130,7 @@ def test_recommend_cli(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "org.kde.kate: Network, your files" in out and "x.y.Z" not in out
     assert cli.main(["recommend", "x.y.Z"]) == 1
-    assert cli.main(["recommend", "--use"]) == 2
+    assert cli.main(["recommend", "--use"]) == 64
     assert cli.main(["recommend", "org.kde.kate", "--use"]) == 0
     capsys.readouterr()
     cli.main(["recommend", "org.kde.kate"])
@@ -226,7 +226,7 @@ def test_two_sandboxes_of_one_app_get_different_process_ids(tmp_path, monkeypatc
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setattr(sandbox_launch, "session_bus_reachable", lambda: True)
     monkeypatch.setattr(sandbox_launch, "dbus_proxy_available", lambda: True)
-    proxy = SimpleNamespace(identity=None, socket_path="/x", close=lambda: None)
+    proxy = SimpleNamespace(identity=None, socket_path="/x", a11y_path=None, close=lambda: None)
     monkeypatch.setattr(sandbox_launch, "_start_identified_proxy", lambda *a: proxy)
     prof = BwrapProfile(app_id="a.b.C", exec_cmd="/usr/bin/true", landlock_scope=False)
     with sandbox_launch.prepare_launch(prof) as one, sandbox_launch.prepare_launch(prof, ["x y"]) as two:

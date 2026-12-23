@@ -89,6 +89,7 @@ from blocker.ui.apparmor_editor import AppArmorProfileEditor
 from blocker.ui.widgets import (
     BannerBox,
     CheckItem,
+    FlowRow,
     PanelBox,
     StatusBadge,
     failure_details,
@@ -132,12 +133,16 @@ class _Columns(QObject):
 
 
 class _AppTable(QTableWidget):
-    """The app list. In a narrow window its last column goes before the names do."""
+    """The app list. In a narrow window the names stay longest."""
 
     NARROW = 380
+    NAMES_ONLY = 270
 
     def resizeEvent(self, event) -> None:
-        self.setColumnHidden(2, self.viewport().width() < self.NARROW)
+        width = self.viewport().width()
+        self.setColumnHidden(2, width < self.NARROW)
+        for col in (3, 4):  # Protection and Risk
+            self.setColumnHidden(col, width < self.NAMES_ONLY)
         super().resizeEvent(event)
 
 
@@ -314,8 +319,7 @@ class ApplicationsPage(QWidget):
         title_row.addStretch(1)
         title_col.addLayout(title_row)
 
-        badge_row = QHBoxLayout()
-        badge_row.setSpacing(6)
+        badge_row = FlowRow()
         self.risk_badge = StatusBadge(tr("Low risk"), "green")
         badge_row.addWidget(self.risk_badge)
         self.prot_badge = StatusBadge("", "gray")
@@ -324,7 +328,6 @@ class ApplicationsPage(QWidget):
         badge_row.addWidget(self.priv_badge)
         self.net_badge = StatusBadge("", "gray")
         badge_row.addWidget(self.net_badge)
-        badge_row.addStretch(1)
         title_col.addLayout(badge_row)
 
         self.app_sub_lbl = QLabel("")
@@ -409,7 +412,6 @@ class ApplicationsPage(QWidget):
 
         # Enforcement & Inspection Tabs
         self.detail_tabs = QTabWidget()
-        self.detail_tabs.setUsesScrollButtons(False)
         right_l.addWidget(self.detail_tabs, stretch=1)
 
         self._build_permissions_tab()
@@ -418,12 +420,23 @@ class ApplicationsPage(QWidget):
         self._build_privilege_tab()
         self._build_ufw_tab()
 
+        self._splitter, self._list_side = splitter, left
+        self._half = False
         left.setMinimumWidth(300)  # keeps app names readable next to the other columns
         splitter.addWidget(left)
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
         splitter.setSizes([420, 780])
+
+    def resizeEvent(self, event) -> None:
+        """On half a screen the list keeps only the names, so an app's permissions have room."""
+        half = event.size().width() < 760
+        if half != self._half:
+            self._half = half
+            self._list_side.setMinimumWidth(150 if half else 300)
+            QTimer.singleShot(0, lambda: self._splitter.setSizes([190, 440] if half else [420, 780]))
+        super().resizeEvent(event)
 
     # ------------------------------------------------------------------
     # Tab 1: Bubblewrap Container Workbench (2-Column Grid)
@@ -572,7 +585,10 @@ class ApplicationsPage(QWidget):
                     item.setToolTip(3, note)
                 head.addChild(item)
                 kernel_row = kernel_holds(aa, r.key)
-                choices = [] if held_by_home(r.key, bw, kernel_row) else choices_for(r.key, kernel_row)
+                choices = choices_for(r.key, kernel_row)
+                if held_by_home(r.key, bw, kernel_row):
+                    choices = []
+                    item.setText(1, tr("Hidden"))  # in the sandbox, which the other rows show too
                 if r.key in locks:
                     item.setToolTip(1, tr("Locked by {file}").format(file=locks[r.key]))
                     item.setText(3, (note + " " if note else "") + tr("Locked by your administrator's policy"))

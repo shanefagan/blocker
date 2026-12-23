@@ -65,7 +65,8 @@ start. **★ Recommended…** opens the card with the sandbox made for this app.
   what your groups give it.
 - **Network**: what it does online, what it listens on, and whether the firewall lets others in.
 
-The menu entry of a sandboxed app has a right-click action to start it without the sandbox once.
+The menu entry of a sandboxed app has a right-click action to start it without the sandbox once. Apps that
+D-Bus starts, for example when you click a notification, start in their sandbox too.
 
 ### Risk
 
@@ -119,7 +120,9 @@ root, and what to do about the ones that are off.
 
 ## Settings
 
-- **Keep Blocker in the system tray**: it starts at login, and closing the window leaves it there.
+- **Keep Blocker running in the background**: it starts at login, and closing the window leaves it in the
+  system tray. GNOME has none without the AppIndicator extension; Blocker then opens from the menu or a
+  notification.
 - **Tell me when an app can't open my files**: a notification with the fix.
   [What is looked at for this](service.md#files-a-sandboxed-app-cant-find).
 - **Count network traffic per app, all the time**: the network monitor.
@@ -136,7 +139,8 @@ root, and what to do about the ones that are off.
 | --- | --- |
 | Your policies and presets | `~/.config/blocker/policy.d/`, `~/.config/blocker/presets/` |
 | Saved sandboxes, for older versions | `~/.config/blocker/bwrap/` |
-| Menu and login entries it made | `~/.local/share/applications/`, `~/.config/autostart/` |
+| Menu and login entries it made, and D-Bus services | `~/.local/share/applications/`, `~/.config/autostart/`, `~/.local/share/dbus-1/services/` |
+| Settings of sandboxed GNOME apps | `~/.local/share/blocker/gsettings/` |
 | Homes of sandboxed apps | `~/.local/share/blocker/homes/` |
 | History | `~/.local/share/blocker/history.db` |
 | Logs of sandboxed apps | `~/.local/state/blocker/logs/` |

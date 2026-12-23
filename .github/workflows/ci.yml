@@ -132,7 +132,8 @@ jobs:
           - {distro: debian-13, script: debian.sh, package: deb}
           - {distro: ubuntu-24.04, script: debian.sh, package: deb}
           - {distro: ubuntu-26.04, script: debian.sh, package: deb}
-    name: vm (${{ matrix.distro }})
+          - {distro: fedora, script: desktops.sh, package: rpm, name: GNOME and Sway}
+    name: vm (${{ matrix.name || matrix.distro }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -147,6 +148,13 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
       - name: Install it, use it, remove it
         run: bash tools/vm/vm.sh ${{ matrix.distro }} tools/vm/${{ matrix.script }} $(find packages -name 'blocker*.noarch.rpm' -o -name '*.deb')
+      - name: Pictures of the desktops
+        if: always() && matrix.name
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktops
+          path: target/vm/fedora/out
+          if-no-files-found: ignore
 
   arch:
     runs-on: ubuntu-24.04

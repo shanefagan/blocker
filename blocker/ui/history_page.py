@@ -33,6 +33,7 @@ from blocker.backends.polkit import ChangeQueue
 from blocker.i18n import N_, tr, trn
 from blocker.ui.diff_dialog import DiffHighlighter
 from blocker.ui.widgets import (
+    FlowRow,
     MetricTile,
     PanelBox,
     StatusBadge,
@@ -183,17 +184,20 @@ class HistoryPage(QWidget):
 
         # Bottom Inspector Panel
         insp = PanelBox(tr("Details"))
-        act_row = QHBoxLayout()
-        act_row.setSpacing(8)
+        head_row = QHBoxLayout()
+        head_row.setSpacing(8)
         self.sel_title_lbl = QLabel(tr("Select a change above"))
         tf = self.sel_title_lbl.font()
         tf.setWeight(QFont.Weight.Bold)
         self.sel_title_lbl.setFont(tf)
         self.sel_title_lbl.setTextFormat(Qt.TextFormat.PlainText)
-        act_row.addWidget(self.sel_title_lbl, stretch=1)
+        self.sel_title_lbl.setWordWrap(True)
+        head_row.addWidget(self.sel_title_lbl, stretch=1)
 
         self.sel_badge = StatusBadge("—", "gray")
-        act_row.addWidget(self.sel_badge)
+        head_row.addWidget(self.sel_badge)
+        insp.body_layout.addLayout(head_row)
+        act_row = FlowRow(8)
 
         self.flag_btn = QPushButton(tr("Mark as a Problem…"))
         self.flag_btn.clicked.connect(self._flag_selected_problematic)

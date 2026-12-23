@@ -256,6 +256,7 @@ def test_with_selinux_blocker_ends_pasta_itself(tmp_path, monkeypatch):
 def test_prepare_launch_wires_seccomp_fd_and_reports_missing_pieces(monkeypatch) -> None:
     monkeypatch.setattr(sandbox_launch, "session_bus_reachable", lambda: True)
     monkeypatch.setattr(sandbox_launch, "dbus_proxy_available", lambda: False)
+    monkeypatch.setattr(sandbox_launch, "_IMAGE_LOADERS", ())
     prof = _profile(dbus_session=True, seccomp=True, landlock_scope=True)
     with sandbox_launch.prepare_launch(prof) as launch:
         if seccomp_filter.build_filter() is not None:

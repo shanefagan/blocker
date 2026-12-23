@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "blocker_version": "0.36.0",
+  "exported_at": 1798023651.3603399,
+  "hostname": "vm",
+  "bwrap_profiles": {
+    "org.example.viewer.json": "{\n  \"app_id\": \"org.example.viewer\",\n  \"app_name\": \"Viewer\",\n  \"exec_cmd\": \"cat --number %F\",\n  \"desktop_filename\": \"org.example.viewer.desktop\",\n  \"share_net\": false,\n  \"unshare_user\": false,\n  \"unshare_ipc\": true,\n  \"unshare_pid\": true,\n  \"unshare_uts\": true,\n  \"die_with_parent\": true,\n  \"new_session\": true,\n  \"wayland\": true,\n  \"x11\": true,\n  \"wayland_control\": false,\n  \"audio_pipewire\": false,\n  \"dbus_session\": true,\n  \"dbus_unfiltered\": false,\n  \"dbus_talk\": [\n    \"org.freedesktop.portal.*\",\n    \"org.freedesktop.Notifications\",\n    \"org.kde.StatusNotifierWatcher\",\n    \"org.freedesktop.ScreenSaver\",\n    \"org.a11y.Bus\"\n  ],\n  \"dbus_own\": [],\n  \"dbus_system\": false,\n  \"gpu_dri\": true,\n  \"camera\": false,\n  \"usb_devices\": false,\n  \"home_mode\": \"sandbox\",\n  \"mount_opt_ro\": true,\n  \"mount_etc_ro\": true,\n  \"hide_ssh_gpg\": true,\n  \"protect_startup\": true,\n  \"hide_private\": false,\n  \"hide_others\": false,\n  \"drives\": \"none\",\n  \"clear_env\": false,\n  \"scrub_secrets\": true,\n  \"seccomp\": true,\n  \"landlock_scope\": true,\n  \"network_isolation\": \"host\",\n  \"xdg_folders\": {\n    \"Downloads\": \"rw\",\n    \"Documents\": \"ro\",\n    \"Pictures\": \"none\",\n    \"Music\": \"none\",\n    \"Videos\": \"none\",\n    \"Desktop\": \"none\"\n  },\n  \"extra_binds\": [],\n  \"custom_args\": []\n}\n"
+  },
+  "policies": {
+    "org.example.viewer.yaml": "# Blocker policy for org.example.viewer. Blocker updates this file when you change the app's permissions;\n# your own keys (extends, when, match, description) are kept, comments are not.\nblocker: 1\napp: org.example.viewer\nsandbox: every-launch\npermissions:\n  network: block\n  audio: block\n  files:\n    documents: ro\n"
+  },
+  "desktop_overrides": [
+    "org.example.viewer.desktop"
+  ],
+  "apparmor_flags_conf": "",
+  "apparmor_local": {},
+  "apparmor_custom": {},
+  "ufw_rules": []
+}

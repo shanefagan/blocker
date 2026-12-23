@@ -4,6 +4,31 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.0] - 2026-12-23
+
+GNOME, Sway, and what stays the same from 1.0 on.
+
+### Added
+- **Blocker is tried on GNOME and on Sway**, in CI, on the newest version of both, with sandboxed apps doing what they should.
+- **Sandboxed GNOME apps can save their settings.** They keep them in a database for the whole desktop, which a sandbox can't write. Each app gets a file of its own instead, which starts with the settings it has now. It no longer sees the other apps' settings either.
+- **Screen readers work with sandboxed apps**, on every desktop. An app only gets what it needs to be read, and can't look at other windows that way.
+- **Apps that D-Bus starts are sandboxed too**, for example when you click a notification of an app that isn't running. Before, that went past the sandbox.
+- **[What stays the same](docs/stable.md)** in every 1.x: policy files, commands, their JSON and exit status, the D-Bus interface and your history. Tests hold it, with files that versions since 0.3 wrote.
+- Blocker works on half a screen: its side bar shrinks to icons, and the lists keep what matters.
+
+### Changed
+- **Exit status 2 now only means that changes are waiting.** A mistyped command ends with 64. `probe` and `lint` end with 3 when a limit doesn't hold, and `cat-policy` with 3 for a warning.
+- `traffic --json` names its numbers (`sent`, `received`), under `days`. `permissions --json` has a `key` for each permission that stays the same when its label changes.
+- The System Security page is rewritten in plain words as well.
+- Keep Blocker in the system tray is now Keep Blocker running in the background. GNOME has no tray without an extension, and the setting says so.
+- Blocker no longer lists itself among your apps.
+
+### Fixed
+- **Image Viewer showed no pictures in its sandbox** on Debian 13 and Ubuntu 24.04.
+- Blocker stayed light when you chose GNOME's dark style, and had no icons on Sway.
+- Blocker's tray icon was missing when the panel started after Blocker, as it can at login.
+- A folder in `XDG_DATA_DIRS` that can't be read left Blocker at "Looking at your apps" for good. When it can't look at the system, it now says why.
+
 ## [0.36.0] - 2026-12-23
 
 A pass over the whole app: what it says, what it promises and what it holds.

@@ -169,8 +169,7 @@ class SystemPosturePage(QWidget):
             self.table.insertRow(row)
             self._displayed.append(chk)
 
-            name_txt = f"{chk.name}  [EAC/Platform]" if chk.anti_cheat_relevant else chk.name
-            n_item = QTableWidgetItem(name_txt)
+            n_item = QTableWidgetItem(chk.name)
             n_item.setFont(bold)
             self.table.setItem(row, 0, n_item)
 
@@ -206,7 +205,7 @@ class SystemPosturePage(QWidget):
             tr("Read from {source_path}").format(source_path=chk.source_path) if chk.source_path else ""
         )
         self.sel_summary_lbl.setText(chk.summary)
-        self.sel_guidance_lbl.setText(tr("{guidance}").format(guidance=chk.guidance) if chk.guidance else "")
+        self.sel_guidance_lbl.setText(chk.guidance)
 
     def _copy_report(self) -> None:
         cb = QApplication.clipboard()

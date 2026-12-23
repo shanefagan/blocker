@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Viewer
+Exec=/home/old/.local/bin/blocker-bwrap-exec --app-id org.example.viewer -- --tray
+X-Blocker-Bwrap=true
+X-Blocker-Orig-Exec=cat --number --tray

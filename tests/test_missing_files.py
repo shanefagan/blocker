@@ -486,7 +486,7 @@ def test_settings_on_the_command_line(capsys, monkeypatch):
     assert "--background" in preferences.AUTOSTART.read_text()
     assert cli.main(["settings", "background"]) == 0 and capsys.readouterr().out.endswith("on\n")
     assert cli.main(["settings", "background", "off"]) == 0 and not preferences.AUTOSTART.exists()
-    assert cli.main(["settings", "nope"]) == 2 and cli.main(["settings", "monitor", "on"]) == 1
+    assert cli.main(["settings", "nope"]) == 64 and cli.main(["settings", "monitor", "on"]) == 1
     assert cli.main(["settings", "mcp", "on"]) == 1  # an assistant could run this
     assert "yourself" in capsys.readouterr().err and not preferences.find("mcp").get()
 
@@ -541,8 +541,10 @@ def test_a_second_blocker_brings_up_the_first(qt, tmp_path):
 
 def test_it_stays_in_the_tray_and_says_what_is_wrong(qt, monkeypatch):
     from blocker.ui import main_window
+    from blocker.ui import presence as presence_mod
     from blocker.ui.presence import Presence
 
+    monkeypatch.setattr(presence_mod, "tray_available", lambda: True)
     monkeypatch.setattr(main_window.MainWindow, "reload_system_state", lambda self: None)
     monkeypatch.setattr(qt, "quit", lambda: quits.append(1))
     quits: list[int] = []

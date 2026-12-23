@@ -81,8 +81,8 @@ PREFERENCES = (
     Preference(
         "background",
         N_("In the background"),
-        N_("Keep Blocker in the system tray"),
-        N_("It starts when you log in, and closing the window leaves it there."),
+        N_("Keep Blocker running in the background"),
+        N_("It starts when you log in, and closing the window leaves it in the system tray."),
         lambda: AUTOSTART.is_file(),
         _set_background,
     ),
@@ -93,7 +93,7 @@ PREFERENCES = (
         N_(
             "When a sandbox hides a file that an app looks for, you get a notification and can let the app have it. "
             "For this, the monitor also notes the names of files that sandboxed apps fail to open. They stay in "
-            "memory until you log out, and nobody else sees them. With Blocker in the system tray, you also hear "
+            "memory until you log out, and nobody else sees them. With Blocker in the background, you also hear "
             "about files that AppArmor denies."
         ),
         lambda: missing_files.enabled() and missing_files.supported(),

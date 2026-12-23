@@ -11,6 +11,7 @@ import shutil
 import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
+from blocker import APP_ID
 from blocker.backends import media_intel, selinux, wayland_context
 from blocker.backends.autostart_intel import match_background_units_for_app, scan_background_units
 from blocker.backends.display_intel import scan_display_sessions_by_exe
@@ -46,6 +47,12 @@ def _xdg_data_dirs() -> list[Path]:
         if not part.startswith("/") or "flatpak" in part or "/snapd/" in part:
             continue  # sandboxed packages have their own permission tooling (Flatseal)
         d = Path(part) / "applications"
+        try:
+            d.stat()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            continue  # someone else's, in the environment by mistake (`su` keeps root's)
         if d not in out:
             out.append(d)
     for fallback in (Path("/usr/share/applications"), Path("/usr/local/share/applications")):
@@ -408,6 +415,7 @@ def discover_desktop_apps(
     desktop_files, user_overrides = _desktop_file_index()
 
     apps: list[DesktopApp] = []
+    desktop_files.pop(f"{APP_ID}.desktop", None)  # Blocker can't work in a sandbox, and has a profile of its own
     for filename, sys_path in sorted(desktop_files.items(), key=lambda kv: kv[0].lower()):
         if not include_nodisplay and filename in kmenu_hidden:
             continue
