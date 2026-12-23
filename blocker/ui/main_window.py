@@ -76,6 +76,18 @@ from blocker.ui.review_page import SEEN_KEY, ReviewPage
 from blocker.ui.ufw_page import UfwPage
 from blocker.ui.unused_page import UnusedAppsPage
 
+# The pages in the side bar: label, icon (names for Breeze first, then what Adwaita has), page number
+NAV_ITEMS: tuple[tuple[str, tuple[str, ...], int], ...] = (
+    ("Review", ("view-task", "task-due"), 7),
+    ("Applications", ("applications-all", "view-app-grid"), 0),
+    ("Unused Apps", ("user-trash",), 6),
+    ("Network Radar", ("network-workgroup",), 1),
+    ("AppArmor Policies", ("security-medium",), 2),
+    ("Firewall", ("preferences-security-firewall", "firewall-config", "network-vpn"), 3),
+    ("History & Rollback", ("edit-undo",), 4),
+    ("System Posture", ("security-high",), 5),
+)
+
 
 @dataclass
 class _SystemStateSnapshot:
@@ -337,24 +349,11 @@ class MainWindow(QMainWindow):
         self.nav_group.setExclusive(True)
         self._first_page = 0 if settings.get(SEEN_KEY, False) else 7  # the first start explains itself
 
-        nav_items = [
-            ("Review", "view-task", 7),
-            ("Applications", "applications-all", 0),
-            ("Unused Apps", "user-trash", 6),
-            ("Network Radar", "network-workgroup", 1),
-            ("AppArmor Policies", "security-medium", 2),
-            ("Firewall", "network-firewall", 3),
-            ("History & Rollback", "edit-undo", 4),
-            ("System Posture", "security-high", 5),
-        ]
         self._history_nav_btn: QPushButton | None = None
         self._aa_nav_btn: QPushButton | None = None
-        for label, icon_name, idx in nav_items:
+        for label, _icons, idx in NAV_ITEMS:
             btn = QPushButton(f"  {label.replace('&', '&&')}")
-            ic = QIcon.fromTheme(icon_name)
-            if not ic.isNull():
-                btn.setIcon(ic)
-                btn.setIconSize(QSize(18, 18))
+            btn.setIconSize(QSize(18, 18))
             btn.setCheckable(True)
             btn.setAccessibleName(label)
             if idx == self._first_page:
@@ -640,6 +639,8 @@ class MainWindow(QMainWindow):
         )
         for btn in self.nav_group.buttons():
             btn.setStyleSheet(nav_css)
+        for _label, icons, idx in NAV_ITEMS:
+            self.nav_group.button(idx).setIcon(theme.icon(*icons))
         p_bg, p_fg = theme.tone("amber")
         self.pending_bar.setStyleSheet(
             f"QFrame#PendingBar {{ background-color: {p_bg}; border-bottom: 1px solid {p_fg}; }}"

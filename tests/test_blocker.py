@@ -922,6 +922,17 @@ def test_sqlite_privileged_inverse_builder(tmp_path) -> None:
     assert rollback_acts[1].new_content == "# original rule\n"
 
 
+@pytest.mark.parametrize("name", ["breeze", "Adwaita"])
+def test_every_page_has_an_icon_in_kde_and_gnome(name) -> None:
+    from blocker.ui.main_window import NAV_ITEMS
+
+    files = {f.stem for f in Path("/usr/share/icons", name).rglob("*.svg")}
+    if len(files) < 500:
+        pytest.skip(f"{name} is not installed")
+    for label, icons, _page in NAV_ITEMS:
+        assert files & {n for i in icons for n in (i, f"{i}-symbolic")}, label
+
+
 def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("BLOCKER_DB_PATH", str(tmp_path / "gui_history.db"))
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

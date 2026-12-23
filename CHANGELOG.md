@@ -4,7 +4,12 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.34.0] - 2026-12-22
+## [0.34.1] - 2026-12-23
+
+### Fixed
+- The Firewall page has an icon in the side bar, and the other pages have theirs on GNOME as well.
+
+## [0.34.0] - 2026-12-23
 
 ### Added
 - **Recommended sandboxes come in two levels, Relaxed and Strict.** Relaxed is the default: an app that works with files opens them wherever you keep them, other drives included, and sees none of the hidden folders where other apps keep their settings, sign-ins, chats, wallets and games. Strict has only the usual folders and a home of its own. A Review card lets you switch between the two and shows what changes. `blockerctl recommend APP_ID --use --strict` does the same.

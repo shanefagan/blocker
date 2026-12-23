@@ -8,7 +8,7 @@ colour scheme and accent colour, including high-contrast schemes, and restyles w
 
 from __future__ import annotations
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette
 
 TONES: dict[str, tuple[str, str, str, str]] = {
     # variant: (dark background, dark text, light background, light text)
@@ -103,6 +103,27 @@ def accent_text() -> str:
 
 def accent_soft(alpha: float = 0.20) -> str:
     return rgba(accent(), alpha)
+
+
+def icon(*names: str) -> QIcon:
+    """The first of these the icon theme has. Themes share few names: Breeze has a firewall, Adwaita
+    (GNOME) mostly has `-symbolic` icons, which are drawn in the text colour as GTK does."""
+    for name in names:
+        found = QIcon.fromTheme(name)
+        if not found.isNull():
+            return found
+        found = QIcon.fromTheme(f"{name}-symbolic")
+        if not found.isNull():
+            out = QIcon()
+            for size in (16, 22, 32, 64):
+                pixmap = found.pixmap(size, size)
+                painter = QPainter(pixmap)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+                painter.fillRect(pixmap.rect(), text())
+                painter.end()
+                out.addPixmap(pixmap)
+            return out
+    return QIcon()
 
 
 def repolish(root) -> None:

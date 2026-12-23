@@ -258,7 +258,7 @@ class CardView(QFrame):
         self.card = card
         self.kind.set_badge(*KIND_BADGES[card.kind])
         self.set_gain(gain)
-        icon = QIcon(card.icon) if card.icon.startswith("/") else QIcon.fromTheme(card.icon)
+        icon = QIcon(card.icon) if card.icon.startswith("/") else theme.icon(card.icon)
         if icon.isNull():
             icon = QIcon.fromTheme("application-x-executable")
         self.icon.setPixmap(icon.pixmap(QSize(56, 56)))

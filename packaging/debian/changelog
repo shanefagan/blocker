@@ -1,3 +1,9 @@
+blocker (0.34.1-1) unstable; urgency=medium
+
+  * Icons for every page, on GNOME too
+
+ -- Shane Fagan <shane@performativenonsense.com>  Wed, 23 Dec 2026 00:11:47 +0000
+
 blocker (0.34.0-1) unstable; urgency=medium
 
   * Relaxed and Strict sandboxes, other drives, safer Flatpak clean-up
