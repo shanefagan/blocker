@@ -470,8 +470,7 @@ class _FlowCanvasSurface(QWidget):
             p.drawText(
                 self.rect(),
                 Qt.AlignmentFlag.AlignCenter,
-                "No live external/LAN sockets right now.\n"
-                "Open a browser/app or click '▶ Start eBPF Monitor' above to watch live flows.",
+                tr("Nothing uses the network right now.\nThe network monitor also shows short bursts."),
             )
             p.end()
             return

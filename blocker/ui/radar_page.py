@@ -63,7 +63,7 @@ class NetworkRadarPage(QWidget):
         self.tile_unconfined = MetricTile(
             tr("Unprotected Net Apps"), "0", tr("Network-capable with no sandbox or enforced AppArmor profile"), "amber"
         )
-        self.tile_ebpf = MetricTile(tr("Optional eBPF Monitor"), tr("Off"), tr("Traffic per program"), "gray")
+        self.tile_ebpf = MetricTile(tr("Network Monitor"), tr("Off"), tr("Traffic per program"), "gray")
 
         for tile in (self.tile_live, self.tile_known, self.tile_unconfined, self.tile_ebpf):
             metrics_row.addWidget(tile, stretch=1)
@@ -82,12 +82,9 @@ class NetworkRadarPage(QWidget):
         self.flow_spacer.setVisible(False)
         top_bar.addWidget(self.flow_spacer, stretch=1)
 
-        self.ebpf_btn = QPushButton(tr("▶ Start eBPF Monitor"))
+        self.ebpf_btn = QPushButton(tr("▶ Start Network Monitor"))
         self.ebpf_btn.setToolTip(
-            tr(
-                "Attach ephemeral kernel socket tracepoints (sock_send_length / sock_recv_length) "
-                "while Blocker is open; detaches automatically on stop or close."
-            )
+            tr("Counts how much each program sends and receives, with small eBPF programs in the kernel")
         )
         self.ebpf_btn.clicked.connect(self.toggleEbpfRequested.emit)
         top_bar.addWidget(self.ebpf_btn)
@@ -222,18 +219,20 @@ class NetworkRadarPage(QWidget):
         else:
             self.view_stack.setCurrentIndex(0)
 
-    def set_ebpf_state(self, running: bool, status_msg: str, tx_rate: float = 0.0, rx_rate: float = 0.0) -> None:
+    def set_ebpf_state(
+        self, running: bool, status_msg: str, tx_rate: float = 0.0, rx_rate: float = 0.0, *, always_on: bool = False
+    ) -> None:
         self._ebpf_running = running
         self._ebpf_status = status_msg
         if running:
-            self.ebpf_btn.setText(tr("■ Stop eBPF Monitor"))
+            self.ebpf_btn.setText(tr("Turn Off Network Monitor…") if always_on else tr("■ Stop Network Monitor"))
             self.tile_ebpf.set_metric(
                 f"↑ {format_bytes(tx_rate)}/s · ↓ {format_bytes(rx_rate)}/s",
-                tr("On; stops when Blocker closes"),
+                tr("Always on, also when Blocker is closed") if always_on else tr("On; stops when Blocker closes"),
                 "green",
             )
         else:
-            self.ebpf_btn.setText(tr("▶ Start eBPF Monitor"))
+            self.ebpf_btn.setText(tr("▶ Start Network Monitor"))
             self.tile_ebpf.set_metric(tr("Off"), status_msg or tr("Traffic per program"), "gray")
 
     def set_data(
@@ -467,7 +466,7 @@ class NetworkRadarPage(QWidget):
         if not nr.live_endpoints:
             self.ep_table.insertRow(0)
             msg = QTableWidgetItem(
-                tr("No open sockets right now. Press F5, or start the eBPF monitor to catch short bursts.")
+                tr("No open sockets right now. Press F5, or start the network monitor to catch short bursts.")
             )
             msg.setForeground(qcolor_for_variant("gray"))
             self.ep_table.setItem(0, 3, msg)

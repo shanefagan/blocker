@@ -959,6 +959,16 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
 
     win.switch_to_page(1)  # Network Radar
     assert win.stack.currentIndex() == 1
+    # A monitor that is always on has nothing to start or stop in the side bar
+    rail, radar = win.rail_ebpf_btn, win.radar_page.ebpf_btn
+    win._on_ebpf_state_changed(True, "")
+    assert not rail.isHidden() and rail.text() == radar.text() == "■ Stop Network Monitor"
+    with monkeypatch.context() as m:
+        m.setattr(type(win.ebpf), "always_on", True)
+        win._on_ebpf_state_changed(True, "")
+        assert rail.isHidden() and radar.text() == "Turn Off Network Monitor…"
+    win._on_ebpf_state_changed(False, "")
+    assert not rail.isHidden() and rail.text() == "▶ Start Network Monitor"
     win.switch_to_page(4)  # History & Rollback
     assert win.stack.currentIndex() == 4
     win.switch_to_page(5)  # System Posture

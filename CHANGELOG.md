@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - Apps that already use a recommendation get the Relaxed level the next time they start. Their settings stay where they are.
+- **No Start and Stop button for the network monitor while it is always on.** The side bar then only shows its rates. Turning it off for good is on the Network Radar page, which also no longer says that it stops when Blocker closes.
 - Recommended players and download managers with a home of their own (Elisa, Rhythmbox, KGet and others) can use other drives as well.
 
 ### Fixed

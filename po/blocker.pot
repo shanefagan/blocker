@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-22 23:55+0000\n"
+"POT-Creation-Date: 2026-12-23 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -384,8 +384,8 @@ msgstr ""
 #: blocker/permissions.py:240
 #: blocker/permissions.py:246
 #: blocker/permissions.py:259
-#: blocker/ui/main_window.py:768
-#: blocker/ui/radar_page.py:131
+#: blocker/ui/main_window.py:770
+#: blocker/ui/radar_page.py:128
 msgid "Blocked"
 msgstr ""
 
@@ -1016,7 +1016,7 @@ msgid "0 apps"
 msgstr ""
 
 #: blocker/ui/app_page.py:188
-#: blocker/ui/radar_page.py:147
+#: blocker/ui/radar_page.py:144
 msgid "Application"
 msgstr ""
 
@@ -1066,7 +1066,7 @@ msgid "User"
 msgstr ""
 
 #: blocker/ui/app_page.py:266
-#: blocker/ui/radar_page.py:187
+#: blocker/ui/radar_page.py:184
 msgid "Local"
 msgstr ""
 
@@ -1086,7 +1086,7 @@ msgstr ""
 #: blocker/ui/app_page.py:304
 #: blocker/ui/app_page.py:1590
 #: blocker/ui/app_page.py:2197
-#: blocker/ui/radar_page.py:103
+#: blocker/ui/radar_page.py:100
 msgid "⊘ Cut Network"
 msgstr ""
 
@@ -2044,8 +2044,8 @@ msgid "Sandbox Verification — {title}"
 msgstr ""
 
 #: blocker/ui/app_page.py:2437
-#: blocker/ui/review_page.py:675
-#: blocker/ui/review_page.py:802
+#: blocker/ui/review_page.py:673
+#: blocker/ui/review_page.py:800
 msgid "Launch Failed"
 msgstr ""
 
@@ -3174,20 +3174,26 @@ msgstr ""
 msgid "Rich rules are shown for reference; change them with firewall-cmd or firewall-config."
 msgstr ""
 
-#: blocker/ui/flow_canvas.py:816
+#: blocker/ui/flow_canvas.py:473
+msgid ""
+"Nothing uses the network right now.\n"
+"The network monitor also shows short bursts."
+msgstr ""
+
+#: blocker/ui/flow_canvas.py:815
 #, python-brace-format
 msgid "<b>Legend:</b> &nbsp;<span style='color:{viz};'>●</span> Protected WAN &nbsp;·&nbsp; <span style='color:{viz2};'>●</span> Unprotected WAN &nbsp;·&nbsp; <span style='color:{viz3};'>●</span> LAN Peer &nbsp;·&nbsp; <span style='color:{viz4};'>●</span> Listening Port"
 msgstr ""
 
-#: blocker/ui/flow_canvas.py:831
+#: blocker/ui/flow_canvas.py:830
 msgid "Drag to pan · Wheel to zoom · Click app to focus · Double-click to open"
 msgstr ""
 
-#: blocker/ui/flow_canvas.py:835
+#: blocker/ui/flow_canvas.py:834
 msgid "Pause FX"
 msgstr ""
 
-#: blocker/ui/flow_canvas.py:839
+#: blocker/ui/flow_canvas.py:838
 msgid "⊡ Fit View"
 msgstr ""
 
@@ -3259,7 +3265,6 @@ msgid "⚠ Problematic"
 msgstr ""
 
 #: blocker/ui/history_page.py:131
-#: blocker/ui/main_window.py:597
 msgid "Active"
 msgstr ""
 
@@ -3477,7 +3482,7 @@ msgid "Platform: …"
 msgstr ""
 
 #: blocker/ui/main_window.py:385
-#: blocker/ui/main_window.py:587
+#: blocker/ui/main_window.py:589
 msgid "○ Live Monitor: Idle"
 msgstr ""
 
@@ -3485,242 +3490,234 @@ msgstr ""
 msgid "Policy: …"
 msgstr ""
 
-#: blocker/ui/main_window.py:405
-#: blocker/ui/main_window.py:588
-#: blocker/ui/radar_page.py:85
-#: blocker/ui/radar_page.py:236
-msgid "▶ Start eBPF Monitor"
-msgstr ""
-
 #: blocker/ui/main_window.py:406
-msgid "Start or stop the live eBPF network monitor"
+#: blocker/ui/main_window.py:590
+#: blocker/ui/radar_page.py:85
+#: blocker/ui/radar_page.py:235
+msgid "▶ Start Network Monitor"
 msgstr ""
 
 #: blocker/ui/main_window.py:407
 msgid "Counts traffic per program, always or only while Blocker is open"
 msgstr ""
 
-#: blocker/ui/main_window.py:413
+#: blocker/ui/main_window.py:414
 msgid "Enable MCP"
 msgstr ""
 
-#: blocker/ui/main_window.py:414
+#: blocker/ui/main_window.py:415
 msgid "Enable the blocker-mcp server for AI suggestions"
 msgstr ""
 
-#: blocker/ui/main_window.py:416
+#: blocker/ui/main_window.py:417
 msgid ""
 "Turns on the optional blocker-mcp server for your AI assistant (off by default).\n"
 "Its suggestions show up as \"✦ AI suggestion\" in the Applications list. You review each\n"
 "one's diff and accept or dismiss it individually; nothing is ever accepted in bulk."
 msgstr ""
 
-#: blocker/ui/main_window.py:426
-#: blocker/ui/main_window.py:726
+#: blocker/ui/main_window.py:427
+#: blocker/ui/main_window.py:728
 msgid "↻ Refresh State (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:427
+#: blocker/ui/main_window.py:428
 msgid "Refresh system state"
 msgstr ""
 
-#: blocker/ui/main_window.py:448
+#: blocker/ui/main_window.py:449
 msgid "0 privileged changes staged"
 msgstr ""
 
-#: blocker/ui/main_window.py:451
+#: blocker/ui/main_window.py:452
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:455
+#: blocker/ui/main_window.py:456
 msgid "Review && Apply…"
 msgstr ""
 
-#: blocker/ui/main_window.py:502
+#: blocker/ui/main_window.py:503
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:532
+#: blocker/ui/main_window.py:533
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:534
+#: blocker/ui/main_window.py:535
 msgid "MCP suggestions enabled, but optional 'mcp' package isn't installed (install python-mcp or blocker[mcp])"
 msgstr ""
 
-#: blocker/ui/main_window.py:539
+#: blocker/ui/main_window.py:540
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:548
+#: blocker/ui/main_window.py:549
 msgid "Turn Off the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:549
+#: blocker/ui/main_window.py:550
 msgid "It stops counting traffic per app, now and after a restart. The daily totals so far are kept."
 msgstr ""
 
-#: blocker/ui/main_window.py:550
+#: blocker/ui/main_window.py:551
 msgid "Turn Off"
 msgstr ""
 
-#: blocker/ui/main_window.py:559
+#: blocker/ui/main_window.py:560
 msgid "Start the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:560
+#: blocker/ui/main_window.py:561
 msgid ""
 "It counts how much each program sends and receives, never what or to whom.\n"
 "\n"
 "Kept on, it runs as a small system service, remembers daily totals for 90 days, and Blocker knows which apps use the network even when it is closed."
 msgstr ""
 
-#: blocker/ui/main_window.py:565
+#: blocker/ui/main_window.py:566
 msgid "Keep It On"
 msgstr ""
 
-#: blocker/ui/main_window.py:565
+#: blocker/ui/main_window.py:566
 msgid "Only While Blocker Is Open"
 msgstr ""
 
-#: blocker/ui/main_window.py:584
+#: blocker/ui/main_window.py:586
 msgid "● Live Monitor: Active"
 msgstr ""
 
-#: blocker/ui/main_window.py:585
-#: blocker/ui/radar_page.py:229
-msgid "■ Stop eBPF Monitor"
+#: blocker/ui/main_window.py:587
+#: blocker/ui/radar_page.py:228
+msgid "■ Stop Network Monitor"
 msgstr ""
 
-#: blocker/ui/main_window.py:595
+#: blocker/ui/main_window.py:597
 #, python-brace-format
 msgid "● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s"
 msgstr ""
 
-#: blocker/ui/main_window.py:597
-msgid "Always on"
-msgstr ""
-
-#: blocker/ui/main_window.py:686
+#: blocker/ui/main_window.py:688
 msgid "Review"
 msgstr ""
 
-#: blocker/ui/main_window.py:711
+#: blocker/ui/main_window.py:713
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:712
+#: blocker/ui/main_window.py:714
 msgid "Refreshing AppArmor, UFW, privileges, and history…"
 msgstr ""
 
-#: blocker/ui/main_window.py:748
+#: blocker/ui/main_window.py:750
 #, python-brace-format
 msgid "● AppArmor: {value} ({repo_n} repo)"
 msgstr ""
 
-#: blocker/ui/main_window.py:751
+#: blocker/ui/main_window.py:753
 #, python-brace-format
 msgid "apparmor.service: {svc_state} ({n_profiles} total files)"
 msgstr ""
 
-#: blocker/ui/main_window.py:759
+#: blocker/ui/main_window.py:761
 #, python-brace-format
 msgid "● firewalld: {default_zone}"
 msgstr ""
 
-#: blocker/ui/main_window.py:762
+#: blocker/ui/main_window.py:764
 #, python-brace-format
 msgid "● UFW: {value} ({n_rules} rules)"
 msgstr ""
 
-#: blocker/ui/main_window.py:767
+#: blocker/ui/main_window.py:769
 #, python-brace-format
 msgid "● bwrap: {value}"
 msgstr ""
 
-#: blocker/ui/main_window.py:768
+#: blocker/ui/main_window.py:770
 msgid "Missing"
 msgstr ""
 
-#: blocker/ui/main_window.py:768
+#: blocker/ui/main_window.py:770
 msgid "Ready"
 msgstr ""
 
-#: blocker/ui/main_window.py:773
+#: blocker/ui/main_window.py:775
 #, python-brace-format
 msgid "{sb_dot} SB: {secure_boot_state} · {tpm_state}"
 msgstr ""
 
-#: blocker/ui/main_window.py:778
+#: blocker/ui/main_window.py:780
 #, python-brace-format
 msgid "Lockdown: {lockdown_state} · Boot: {boot_mode}"
 msgstr ""
 
-#: blocker/ui/main_window.py:787
+#: blocker/ui/main_window.py:789
 #, python-brace-format
 msgid "  History && Rollback ({prob_n}⚠)"
 msgstr ""
 
-#: blocker/ui/main_window.py:789
+#: blocker/ui/main_window.py:791
 msgid "  History && Rollback"
 msgstr ""
 
-#: blocker/ui/main_window.py:822
+#: blocker/ui/main_window.py:824
 #, python-brace-format
 msgid "{n_apps} native apps ({net_n} network-capable, {live_n} live sockets) · "
 msgstr ""
 
-#: blocker/ui/main_window.py:825
+#: blocker/ui/main_window.py:827
 #, python-brace-format
 msgid "{n_profiles} AppArmor profiles · "
 msgstr ""
 
-#: blocker/ui/main_window.py:827
+#: blocker/ui/main_window.py:829
 #, python-brace-format
 msgid "firewalld zone {default_zone} · "
 msgstr ""
 
-#: blocker/ui/main_window.py:829
+#: blocker/ui/main_window.py:831
 #, python-brace-format
 msgid "{n_rules} UFW rules · "
 msgstr ""
 
-#: blocker/ui/main_window.py:831
+#: blocker/ui/main_window.py:833
 #, python-brace-format
 msgid "{n_changes} DB history entries"
 msgstr ""
 
-#: blocker/ui/main_window.py:839
+#: blocker/ui/main_window.py:841
 #, python-brace-format
 msgid "⚡ {count} change to system files is staged. Review it and apply with your password."
 msgid_plural "⚡ {count} changes to system files are staged. Review them and apply with your password."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:848
+#: blocker/ui/main_window.py:850
 msgid "○ Policy: could not check"
 msgstr ""
 
-#: blocker/ui/main_window.py:849
+#: blocker/ui/main_window.py:851
 msgid "Working out the plan failed; see the log."
 msgstr ""
 
-#: blocker/ui/main_window.py:851
+#: blocker/ui/main_window.py:853
 msgid "● Policy: in sync"
 msgstr ""
 
-#: blocker/ui/main_window.py:852
+#: blocker/ui/main_window.py:854
 msgid "The system matches its policy files and Blocker's records."
 msgstr ""
 
-#: blocker/ui/main_window.py:855
+#: blocker/ui/main_window.py:857
 #, python-brace-format
 msgid "▲ Policy: {n} change · <a href=\"plan\">Review</a>"
 msgid_plural "▲ Policy: {n} changes · <a href=\"plan\">Review</a>"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:863
+#: blocker/ui/main_window.py:865
 #, python-brace-format
 msgid "Changes that bring the system in line with policy: {layers}"
 msgstr ""
@@ -3746,7 +3743,7 @@ msgid "<b>Not covered by this plan:</b><br>"
 msgstr ""
 
 #: blocker/ui/plan_dialog.py:109
-#: blocker/ui/review_page.py:772
+#: blocker/ui/review_page.py:770
 msgid "Close"
 msgstr ""
 
@@ -3925,26 +3922,26 @@ msgid "ELF libs, URI handlers, UFW, history"
 msgstr ""
 
 #: blocker/ui/radar_page.py:64
-#: blocker/ui/radar_page.py:130
+#: blocker/ui/radar_page.py:127
 msgid "Unprotected Net Apps"
 msgstr ""
 
 #: blocker/ui/radar_page.py:64
-#: blocker/ui/radar_page.py:273
+#: blocker/ui/radar_page.py:272
 msgid "Network-capable with no sandbox or enforced AppArmor profile"
 msgstr ""
 
 #: blocker/ui/radar_page.py:66
-msgid "Optional eBPF Monitor"
+msgid "Network Monitor"
 msgstr ""
 
 #: blocker/ui/radar_page.py:66
-#: blocker/ui/radar_page.py:237
+#: blocker/ui/radar_page.py:236
 msgid "Off"
 msgstr ""
 
 #: blocker/ui/radar_page.py:66
-#: blocker/ui/radar_page.py:237
+#: blocker/ui/radar_page.py:236
 msgid "Traffic per program"
 msgstr ""
 
@@ -3953,140 +3950,148 @@ msgid "Search app, library (libcurl, libQt6Network), or port…"
 msgstr ""
 
 #: blocker/ui/radar_page.py:87
-msgid "Attach ephemeral kernel socket tracepoints (sock_send_length / sock_recv_length) while Blocker is open; detaches automatically on stop or close."
+msgid "Counts how much each program sends and receives, with small eBPF programs in the kernel"
 msgstr ""
 
-#: blocker/ui/radar_page.py:95
-#: blocker/ui/radar_page.py:216
+#: blocker/ui/radar_page.py:92
+#: blocker/ui/radar_page.py:213
 msgid "✦ Visual Flow Map"
 msgstr ""
 
-#: blocker/ui/radar_page.py:98
+#: blocker/ui/radar_page.py:95
 msgid "Toggle optional live topology & packet-flow visualizer for active external and LAN connections"
 msgstr ""
 
-#: blocker/ui/radar_page.py:104
+#: blocker/ui/radar_page.py:101
 msgid "Save a Bubblewrap profile with --unshare-net for the selected application"
 msgstr ""
 
-#: blocker/ui/radar_page.py:108
+#: blocker/ui/radar_page.py:105
 msgid "Open App →"
 msgstr ""
 
-#: blocker/ui/radar_page.py:109
+#: blocker/ui/radar_page.py:106
 msgid "Open the selected application in the Applications workbench"
 msgstr ""
 
-#: blocker/ui/radar_page.py:127
+#: blocker/ui/radar_page.py:124
 msgid "Uses Network"
 msgstr ""
 
-#: blocker/ui/radar_page.py:128
+#: blocker/ui/radar_page.py:125
 msgid "Live Activity"
 msgstr ""
 
-#: blocker/ui/radar_page.py:129
+#: blocker/ui/radar_page.py:126
 msgid "Listening Ports"
 msgstr ""
 
-#: blocker/ui/radar_page.py:132
+#: blocker/ui/radar_page.py:129
 msgid "All Installed"
 msgstr ""
 
-#: blocker/ui/radar_page.py:148
+#: blocker/ui/radar_page.py:145
 msgid "Privilege"
 msgstr ""
 
-#: blocker/ui/radar_page.py:149
+#: blocker/ui/radar_page.py:146
 msgid "Network Indicator"
 msgstr ""
 
-#: blocker/ui/radar_page.py:150
+#: blocker/ui/radar_page.py:147
 msgid "Ports / Live eBPF"
 msgstr ""
 
-#: blocker/ui/radar_page.py:151
+#: blocker/ui/radar_page.py:148
 msgid "Why Flagged (eBPF / Sockets / ELF / Metadata / Policy)"
 msgstr ""
 
-#: blocker/ui/radar_page.py:152
+#: blocker/ui/radar_page.py:149
 msgid "Confinement"
 msgstr ""
 
-#: blocker/ui/radar_page.py:177
+#: blocker/ui/radar_page.py:174
 msgid "Live Connections & Endpoints"
 msgstr ""
 
-#: blocker/ui/radar_page.py:178
+#: blocker/ui/radar_page.py:175
 msgid "Select an application above to inspect active /proc/net sockets, remote endpoints, and PIDs"
 msgstr ""
 
-#: blocker/ui/radar_page.py:180
-#: blocker/ui/radar_page.py:451
+#: blocker/ui/radar_page.py:177
+#: blocker/ui/radar_page.py:450
 msgid "No application selected."
 msgstr ""
 
-#: blocker/ui/radar_page.py:187
+#: blocker/ui/radar_page.py:184
 msgid "Proto"
 msgstr ""
 
-#: blocker/ui/radar_page.py:187
+#: blocker/ui/radar_page.py:184
 msgid "State"
 msgstr ""
 
-#: blocker/ui/radar_page.py:187
+#: blocker/ui/radar_page.py:184
 msgid "Remote Endpoint"
 msgstr ""
 
-#: blocker/ui/radar_page.py:187
+#: blocker/ui/radar_page.py:184
 msgid "Service"
 msgstr ""
 
-#: blocker/ui/radar_page.py:187
+#: blocker/ui/radar_page.py:184
 msgid "PID"
 msgstr ""
 
-#: blocker/ui/radar_page.py:216
+#: blocker/ui/radar_page.py:213
 msgid "☰ Table View"
 msgstr ""
 
-#: blocker/ui/radar_page.py:232
+#: blocker/ui/radar_page.py:228
+msgid "Turn Off Network Monitor…"
+msgstr ""
+
+#: blocker/ui/radar_page.py:231
+msgid "Always on, also when Blocker is closed"
+msgstr ""
+
+#: blocker/ui/radar_page.py:231
 msgid "On; stops when Blocker closes"
 msgstr ""
 
-#: blocker/ui/radar_page.py:259
+#: blocker/ui/radar_page.py:258
 #, python-brace-format
 msgid "{n} open socket across apps"
 msgid_plural "{n} open sockets across apps"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/radar_page.py:268
+#: blocker/ui/radar_page.py:267
 msgid "From sockets, linked libraries, desktop files, UFW and eBPF"
 msgstr ""
 
-#: blocker/ui/radar_page.py:462
+#: blocker/ui/radar_page.py:461
 #, python-brace-format
 msgid "<b>{name}</b> &nbsp;·&nbsp; <code>{value}</code> &nbsp;·&nbsp; <b>PIDs:</b> {pids_str}{ebpf_str}"
 msgstr ""
 
-#: blocker/ui/radar_page.py:470
-msgid "No open sockets right now. Press F5, or start the eBPF monitor to catch short bursts."
+#: blocker/ui/radar_page.py:469
+msgid "No open sockets right now. Press F5, or start the network monitor to catch short bursts."
 msgstr ""
 
-#: blocker/ui/radar_page.py:509
+#: blocker/ui/radar_page.py:508
 msgid "Select Application"
 msgstr ""
 
-#: blocker/ui/radar_page.py:509
+#: blocker/ui/radar_page.py:508
 msgid "Select an application first."
 msgstr ""
 
-#: blocker/ui/radar_page.py:516
+#: blocker/ui/radar_page.py:515
 msgid "Network Cut Configured"
 msgstr ""
 
-#: blocker/ui/radar_page.py:517
+#: blocker/ui/radar_page.py:516
 #, python-brace-format
 msgid ""
 "Saved Bubblewrap offline profile (--unshare-net) for {name}.\n"
@@ -4125,155 +4130,155 @@ msgid "Protection level {now}"
 msgstr ""
 
 #: blocker/ui/review_page.py:153
-#: blocker/ui/review_page.py:616
+#: blocker/ui/review_page.py:614
 #, python-brace-format
 msgid "Card {n} of {total}"
 msgstr ""
 
-#: blocker/ui/review_page.py:222
+#: blocker/ui/review_page.py:223
 msgid "Show Exactly What Changes"
 msgstr ""
 
-#: blocker/ui/review_page.py:226
-#: blocker/ui/review_page.py:680
+#: blocker/ui/review_page.py:227
+#: blocker/ui/review_page.py:678
 msgid "Try It Now"
 msgstr ""
 
-#: blocker/ui/review_page.py:227
+#: blocker/ui/review_page.py:228
 msgid "Starts the app once in this sandbox. Nothing is saved."
 msgstr ""
 
-#: blocker/ui/review_page.py:285
+#: blocker/ui/review_page.py:286
 #, python-brace-format
 msgid "+{n} level"
 msgstr ""
 
-#: blocker/ui/review_page.py:313
+#: blocker/ui/review_page.py:312
 msgid "Can still use"
 msgstr ""
 
-#: blocker/ui/review_page.py:313
+#: blocker/ui/review_page.py:312
 msgid "Kept from it"
 msgstr ""
 
-#: blocker/ui/review_page.py:409
+#: blocker/ui/review_page.py:407
 msgid "Start"
 msgstr ""
 
-#: blocker/ui/review_page.py:414
+#: blocker/ui/review_page.py:412
 msgid "Bring Back What I Put Away"
 msgstr ""
 
-#: blocker/ui/review_page.py:443
-#: blocker/ui/review_page.py:485
+#: blocker/ui/review_page.py:441
+#: blocker/ui/review_page.py:483
 msgid "← Back"
 msgstr ""
 
-#: blocker/ui/review_page.py:447
+#: blocker/ui/review_page.py:445
 msgid "Never (N)"
 msgstr ""
 
-#: blocker/ui/review_page.py:448
+#: blocker/ui/review_page.py:446
 msgid "Don't show this again"
 msgstr ""
 
-#: blocker/ui/review_page.py:451
+#: blocker/ui/review_page.py:449
 msgid "Not Now (S)"
 msgstr ""
 
-#: blocker/ui/review_page.py:452
+#: blocker/ui/review_page.py:450
 msgid "Ask again in a week"
 msgstr ""
 
-#: blocker/ui/review_page.py:508
+#: blocker/ui/review_page.py:506
 msgid "Undo All of This"
 msgstr ""
 
-#: blocker/ui/review_page.py:557
+#: blocker/ui/review_page.py:555
 msgid "Looking at your apps…"
 msgstr ""
 
-#: blocker/ui/review_page.py:566
+#: blocker/ui/review_page.py:564
 #, python-brace-format
 msgid "Of the {apps} apps here, {boxed} start in a sandbox and {kernel} are limited by the kernel."
 msgstr ""
 
-#: blocker/ui/review_page.py:571
+#: blocker/ui/review_page.py:569
 msgid "Welcome to Blocker"
 msgstr ""
 
-#: blocker/ui/review_page.py:571
+#: blocker/ui/review_page.py:569
 msgid "A few things to decide"
 msgstr ""
 
-#: blocker/ui/review_page.py:575
+#: blocker/ui/review_page.py:573
 #, python-brace-format
 msgid "There is {n} thing worth a look, the most useful first."
 msgid_plural "There are {n} things worth a look, the most useful first."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:582
+#: blocker/ui/review_page.py:580
 msgid "You see one at a time and decide. Nothing changes until you have seen the list at the end and applied it, and all of it can be undone."
 msgstr ""
 
-#: blocker/ui/review_page.py:589
+#: blocker/ui/review_page.py:587
 msgid "Nothing left to decide"
 msgstr ""
 
-#: blocker/ui/review_page.py:591
+#: blocker/ui/review_page.py:589
 msgid "Blocker shows new things here when it finds them."
 msgstr ""
 
-#: blocker/ui/review_page.py:629
+#: blocker/ui/review_page.py:627
 msgid "Accept This (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:630
+#: blocker/ui/review_page.py:628
 msgid "Sandbox It (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:631
+#: blocker/ui/review_page.py:629
 #, python-brace-format
 msgid "Put {n} Back (A)"
 msgid_plural "Put {n} Back (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:632
+#: blocker/ui/review_page.py:630
 #, python-brace-format
 msgid "Enforce {n} (A)"
 msgid_plural "Enforce {n} (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:633
+#: blocker/ui/review_page.py:631
 #, python-brace-format
 msgid "Remove {n} (A)"
 msgid_plural "Remove {n} (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:634
+#: blocker/ui/review_page.py:632
 #, python-brace-format
 msgid "Clean Up {n} (A)"
 msgid_plural "Clean Up {n} (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:637
+#: blocker/ui/review_page.py:635
 msgid "Tick What You Want"
 msgstr ""
 
-#: blocker/ui/review_page.py:677
+#: blocker/ui/review_page.py:675
 msgid "Started: Is It All Right?"
 msgstr ""
 
-#: blocker/ui/review_page.py:684
+#: blocker/ui/review_page.py:682
 msgid "It Stopped Right Away"
 msgstr ""
 
-#: blocker/ui/review_page.py:685
+#: blocker/ui/review_page.py:683
 #, python-brace-format
 msgid ""
 "The app doesn't start in this sandbox, so leave it as it is.\n"
@@ -4281,77 +4286,77 @@ msgid ""
 "{log}"
 msgstr ""
 
-#: blocker/ui/review_page.py:697
+#: blocker/ui/review_page.py:695
 msgid "Ready to apply"
 msgstr ""
 
-#: blocker/ui/review_page.py:697
+#: blocker/ui/review_page.py:695
 msgid "Nothing accepted this time"
 msgstr ""
 
-#: blocker/ui/review_page.py:702
+#: blocker/ui/review_page.py:700
 msgid "This is everything that changes. Untick what you don't want after all."
 msgstr ""
 
-#: blocker/ui/review_page.py:703
+#: blocker/ui/review_page.py:701
 msgid "You are asked for your password once."
 msgstr ""
 
-#: blocker/ui/review_page.py:723
+#: blocker/ui/review_page.py:721
 msgid "Finish"
 msgstr ""
 
-#: blocker/ui/review_page.py:723
+#: blocker/ui/review_page.py:721
 #, python-brace-format
 msgid "Apply {n} Change"
 msgid_plural "Apply {n} Changes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:748
+#: blocker/ui/review_page.py:746
 #, python-brace-format
 msgid "Protection level {before} → {now}"
 msgstr ""
 
-#: blocker/ui/review_page.py:750
+#: blocker/ui/review_page.py:748
 msgid "Done"
 msgstr ""
 
-#: blocker/ui/review_page.py:750
+#: blocker/ui/review_page.py:748
 msgid "Not everything worked"
 msgstr ""
 
-#: blocker/ui/review_page.py:762
+#: blocker/ui/review_page.py:760
 msgid "If an app misses something, right-click its icon and choose Launch Without Blocker Sandbox, or change what it may use on the Applications page."
 msgstr ""
 
-#: blocker/ui/review_page.py:772
+#: blocker/ui/review_page.py:770
 #, python-brace-format
 msgid "Next Round ({n})"
 msgstr ""
 
-#: blocker/ui/review_page.py:780
+#: blocker/ui/review_page.py:778
 msgid "To remove what you ticked:"
 msgstr ""
 
-#: blocker/ui/review_page.py:786
+#: blocker/ui/review_page.py:784
 #: blocker/ui/unused_page.py:201
 msgid "Copy"
 msgstr ""
 
-#: blocker/ui/review_page.py:790
+#: blocker/ui/review_page.py:788
 msgid "Open in a Terminal"
 msgstr ""
 
-#: blocker/ui/review_page.py:791
+#: blocker/ui/review_page.py:789
 msgid "Your package manager then lists what goes and asks before it removes anything"
 msgstr ""
 
-#: blocker/ui/review_page.py:818
+#: blocker/ui/review_page.py:816
 msgid "Everything is as it was before."
 msgstr ""
 
-#: blocker/ui/review_page.py:838
+#: blocker/ui/review_page.py:836
 msgid "Press Enter to close."
 msgstr ""
 

@@ -402,9 +402,10 @@ class MainWindow(QMainWindow):
             tl.addWidget(lbl)
         rl.addWidget(telem_frame)
 
-        self.rail_ebpf_btn = QPushButton(tr("▶ Start eBPF Monitor"))
-        self.rail_ebpf_btn.setAccessibleName(tr("Start or stop the live eBPF network monitor"))
+        # Not there while the monitor is always on: that is set once, and turned off on Network Radar
+        self.rail_ebpf_btn = QPushButton(tr("▶ Start Network Monitor"))
         self.rail_ebpf_btn.setToolTip(tr("Counts traffic per program, always or only while Blocker is open"))
+        self.rail_ebpf_btn.setVisible(not netmon_client.running())
         self.rail_ebpf_btn.clicked.connect(self.toggle_ebpf_monitor)
         rl.addWidget(self.rail_ebpf_btn)
 
@@ -579,13 +580,14 @@ class MainWindow(QMainWindow):
 
     def _on_ebpf_state_changed(self, running: bool, msg: str) -> None:
         tx_r, rx_r = self.ebpf.total_rates
-        self.radar_page.set_ebpf_state(running, msg, tx_r, rx_r)
+        self.radar_page.set_ebpf_state(running, msg, tx_r, rx_r, always_on=self.ebpf.always_on)
+        self.rail_ebpf_btn.setVisible(not self.ebpf.always_on)
         if running:
             self.rail_ebpf_lbl.setText(tr("● Live Monitor: Active"))
-            self.rail_ebpf_btn.setText(tr("■ Stop eBPF Monitor"))
+            self.rail_ebpf_btn.setText(tr("■ Stop Network Monitor"))
         else:
             self.rail_ebpf_lbl.setText(tr("○ Live Monitor: Idle"))
-            self.rail_ebpf_btn.setText(tr("▶ Start eBPF Monitor"))
+            self.rail_ebpf_btn.setText(tr("▶ Start Network Monitor"))
         self.rail_ebpf_lbl.setToolTip(msg)
 
     def _on_ebpf_tick(self) -> None:
@@ -594,7 +596,7 @@ class MainWindow(QMainWindow):
         self.rail_ebpf_lbl.setText(
             tr("● Live Monitor: ↑{tx_r}/s ↓{rx_r}/s").format(tx_r=format_bytes(tx_r), rx_r=format_bytes(rx_r))
         )
-        self.radar_page.set_ebpf_state(True, tr("Always on") if self.ebpf.always_on else tr("Active"), tx_r, rx_r)
+        self.radar_page.set_ebpf_state(True, "", tx_r, rx_r, always_on=self.ebpf.always_on)
 
         if not self._cached_apps or self._closing:
             return
