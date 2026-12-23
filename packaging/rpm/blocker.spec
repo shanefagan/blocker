@@ -122,7 +122,7 @@ fi
 
 %files core -f %{pyproject_files}
 %license LICENSE
-%doc README.md docs/guide.md docs/limits.md docs/policy.md docs/service.md docs/selinux.md
+%doc README.md docs/*.md
 %exclude %{python3_sitelib}/blocker/app.py
 %exclude %{python3_sitelib}/blocker/__pycache__/app.*
 %exclude %{python3_sitelib}/blocker/ui/

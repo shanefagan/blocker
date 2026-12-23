@@ -75,7 +75,7 @@ package_blocker-core() {
     packaging/man/blockerctl.1 packaging/man/blocker-bwrap-exec.1 packaging/man/blocker-mcp.1
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" packaging/systemd/blocker-log-digest.{service,timer,path}
   install -Dm644 -t "$pkgdir/etc/apparmor.d" packaging/apparmor/blocker-sandbox
-  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md docs/{guide,limits,policy,service,selinux}.md
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md docs/*.md
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 

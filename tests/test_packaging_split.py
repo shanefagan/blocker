@@ -82,3 +82,17 @@ def test_rpm_package_is_split() -> None:
     assert "pyside6" not in core.lower()
     assert "Requires:       %{name}-core = %{version}-%{release}" in spec
     assert "%files core" in spec
+
+
+def test_every_format_ships_every_page_of_the_docs() -> None:
+    files = (
+        "arch/make-source.sh",
+        "arch/PKGBUILD",
+        "rpm/blocker.spec",
+        "debian/blocker-core.docs",
+        "../pyproject.toml",
+    )
+    if not all((PACKAGING / f).exists() for f in files):
+        pytest.skip("needs the whole source tree")
+    for f in files:
+        assert "docs/*.md" in (PACKAGING / f).read_text(encoding="utf-8"), f

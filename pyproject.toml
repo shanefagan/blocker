@@ -59,11 +59,7 @@ include = [
     "packaging/blockerd",
     "packaging/blocker-netmon",
     "README.md",
-    "docs/guide.md",
-    "docs/limits.md",
-    "docs/policy.md",
-    "docs/service.md",
-    "docs/selinux.md",
+    "docs/*.md",
     "po",
     "LICENSE",
 ]

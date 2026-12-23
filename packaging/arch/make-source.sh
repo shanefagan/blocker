@@ -10,10 +10,11 @@ if [[ "$ver" != "$pkgver" ]]; then
     exit 1
 fi
 out="$here/blocker-$ver.tar.gz"
-tar -C "$root" -czf "$out" \
+cd "$root"
+tar -czf "$out" \
     --exclude='__pycache__' --exclude='*.pyc' \
     --transform "s,^,blocker-$ver/," \
-    pyproject.toml README.md LICENSE blocker tests docs/policy.md docs/service.md docs/selinux.md \
+    pyproject.toml README.md LICENSE blocker tests docs/*.md \
     packaging/blocker.desktop packaging/com.performativenonsense.blocker.policy \
     packaging/apparmor packaging/man packaging/systemd packaging/dbus packaging/blockerd packaging/blocker-netmon
 echo "$out"
