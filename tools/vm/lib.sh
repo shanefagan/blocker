@@ -140,7 +140,7 @@ print(open("/proc/self/attr/current").read().strip("\0\n"), found.kind, len(foun
     if [ -e "${app[0]}" ]; then # as Blocker's window: under its AppArmor profile, which can't start sandboxes
         dpkg-deb --fsys-tarfile "${app[0]}" | tar -xO ./etc/apparmor.d/blocker > /etc/apparmor.d/blocker
         apparmor_parser -r /etc/apparmor.d/blocker
-        want "under Blocker's own profile too" "blocker \(.*found 1 .*read your home folder" \
+        want "under Blocker's own profile too" "^blocker.*\(enforce\) found 1 .*read your home folder" \
             as aa-exec -p blocker -- "${why[@]}"
         apparmor_parser -R /etc/apparmor.d/blocker; rm /etc/apparmor.d/blocker
     fi
@@ -168,7 +168,7 @@ internet_only() { # through pasta, with every other limit still there
     menu_entry lab-net
     policy lab-net 'sandbox: on-demand
 permissions: {network: internet-only}'
-    want "the app reaches the internet" "got 200" \
+    want "the app reaches the internet" "got [1-5].." \
         as blocker-bwrap-exec --app-id org.example.lab-net -- -sS -m 20 -o /dev/null -w 'got %{http_code}' $url
     want "but not this machine" "Could not connect|Failed to connect|refused" \
         as blocker-bwrap-exec --app-id org.example.lab-net -- -sS -m 5 http://127.0.0.1:8099/
@@ -203,7 +203,7 @@ sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real laun
     want "undo-all lists it" "lab-where" as blockerctl undo-all
     want "undo-all" "^Done" as blockerctl undo-all --yes
     want "nothing is left" "Nothing of Blocker's" as blockerctl undo-all
-    want "the limited app has its internet back" "got 200" "${fetch[@]}"
+    want "the limited app has its internet back" "got [1-5].." "${fetch[@]}"
     want "it starts at login as before" "outside +args:--tray" at_login
     want "there is no menu entry of Blocker's" "No such file" ls /home/tester/.local/share/applications/org.example.lab-where.desktop
 

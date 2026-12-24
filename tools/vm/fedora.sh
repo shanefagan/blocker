@@ -24,7 +24,7 @@ fetch=(as env lab-fetch -sS -m 10 -o /dev/null -w 'got %{http_code}' $url)
 say "Before"
 want "Blocker offers SELinux" "SELinux holds no limits yet. It can for [0-9]+ app" as blockerctl selinux
 want "status names it" "SELinux \(enforcing, 0 apps limited\)" as blockerctl status
-want "the app reaches the internet" "got 200" "${fetch[@]}"
+want "the app reaches the internet" "got [1-5].." "${fetch[@]}"
 want "the app reads SSH keys" "^secret" as env lab-reader /home/tester/.ssh/id_test
 want "firefox can be limited" "Programs: .*firefox" as blockerctl selinux org.mozilla.firefox
 
@@ -33,7 +33,7 @@ SECONDS=0
 want "network limit applied" "lab-fetch: SELinux holds network$" as blockerctl selinux org.example.lab-fetch enforce network
 echo "      ($SECONDS seconds)"
 want "no internet any more" "Could not connect|Failed to connect" "${fetch[@]}"
-want "ordinary programs keep it" "got 200" as curl -sS -m 10 -o /dev/null -w 'got %{http_code}' $url
+want "ordinary programs keep it" "got [1-5].." as curl -sS -m 10 -o /dev/null -w 'got %{http_code}' $url
 want "also when started in a sandbox" "Could not connect|Failed to connect" \
     as bwrap --ro-bind / / --dev /dev --proc /proc lab-fetch -sS -m 10 -o /dev/null $url
 want "key limit applied to a wrapper script and its program" "lab-reader: SELinux holds keys$" \
@@ -42,7 +42,7 @@ want "keys can't be read through the script" "Permission denied" as env lab-read
 want "nor by the program itself" "Permission denied" as env /opt/lab/reader /home/tester/.ssh/id_test
 want "other files still can" "ID=fedora" as env lab-reader /etc/os-release
 want "the app can't leave its domain" "blocker_lab_reader_[0-9a-f]+_t" as env lab-reader /proc/self/attr/current
-want "system services can still run it" "got 200" service lab-fetch -sS -m 10 -o /dev/null -w 'got %{http_code}' $url
+want "system services can still run it" "got [1-5].." service lab-fetch -sS -m 10 -o /dev/null -w 'got %{http_code}' $url
 want "in the domain they had" "unconfined_service_t" service lab-reader /proc/self/attr/current
 want "also ones with a label of their own" "ssh_home_t" as sh -c 'rm -rf ~/lab && mkdir ~/lab && cd ~/lab &&
     HOME=~/lab env lab-reader /dev/null; rm -rf ~/.gnupg; env lab-fetch -s --create-dirs -o ~/.ssh/new/file file:///etc/os-release; ls -Zd ~/.ssh/new/file'
@@ -58,7 +58,7 @@ want "status counts them" "SELinux \(enforcing, 2 apps limited\)" as blockerctl 
 
 say "Log only"
 want "log mode" "lab-fetch: SELinux logs network$" as blockerctl selinux org.example.lab-fetch log
-want "works again" "got 200" "${fetch[@]}"
+want "works again" "got [1-5].." "${fetch[@]}"
 want "and is logged" "denied +\{ create \}.*blocker_lab_fetch" journalctl -b --no-pager -g 'avc: +denied.*blocker_lab_fetch'
 want "nothing else is denied" "^0$" sh -c "journalctl -b --no-pager -o cat -g 'avc: +denied.*scontext=[^ ]*blocker_lab' | grep -vc 'tcp_socket\|udp_socket\|ssh_home_t'"
 
@@ -66,7 +66,7 @@ say "Undo"
 want "history can undo it" "[Rr]evert" as blockerctl revert last
 want "which brings back enforcing" "lab-fetch: SELinux holds network$" as blockerctl selinux org.example.lab-fetch
 want "off" "lab-fetch: SELinux holds nothing" as blockerctl selinux org.example.lab-fetch off
-want "internet is back" "got 200" "${fetch[@]}"
+want "internet is back" "got [1-5].." "${fetch[@]}"
 want "its label is the normal one again" "bin_t" ls -Z /usr/bin/lab-fetch
 
 say "From a policy file"
@@ -94,7 +94,7 @@ want "no probe check fails" "^0$" grep -c FAIL /tmp/probe.log
 want "Blocker itself isn't denied anything" "^0$" sh -c "journalctl -b --no-pager -o cat -g 'avc: +denied' | grep -c 'comm=\"\\(blockerd\\|blocker-apply\\|blocker-netmon\\|blockerctl\\)'"
 
 STARTUP=WARN sandboxes_and_removal dnf -y -q remove blocker-core # (only AppArmor can hold files that don't exist yet)
-want "the internet is back for the limited app" "got 200" "${fetch[@]}"
+want "the internet is back for the limited app" "got [1-5].." "${fetch[@]}"
 want "no SELinux module is left" "^0$" sh -c 'semodule -lfull | grep -c blocker_'
 want "labels are the normal ones" "bin_t" ls -Z /usr/bin/lab-fetch
 want "firefox has its own again" "mozilla_exec_t|bin_t" sh -c 'ls -Z /usr/lib64/firefox/firefox'

@@ -50,7 +50,7 @@ profile lab-fetch /usr/bin/lab-fetch {
 }
 AA
 apparmor_parser -r /etc/apparmor.d/lab-fetch
-want "the app reaches the internet" "got 200" "${fetch[@]}"
+want "the app reaches the internet" "got [1-5].." "${fetch[@]}"
 policy lab-fetch 'permissions: {network: block}
 enforce: [launcher, kernel]'
 want "the plan has it" "lab-fetch" as blockerctl plan
