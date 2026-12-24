@@ -8,7 +8,6 @@ import os
 import shutil
 import socket
 import struct
-import subprocess
 import tempfile
 import threading
 import time
@@ -17,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from blocker import cli, preferences, review, settings
-from blocker.backends import app_link, apparmor, bwrap, drives, missing_files, netmon_client, userns
+from blocker.backends import app_link, apparmor, bwrap, drives, missing_files, netmon_client
 from blocker.backends import sandbox_launch as sl
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.missing_files import Grant
@@ -449,14 +448,7 @@ def test_the_card_for_a_profile_goes_to_the_kernel(home, tmp_path, monkeypatch):
 
 
 # --- in a real sandbox ---------------------------------------------------------------------------------
-def _sandbox_works() -> bool:
-    if shutil.which("bwrap") is None or userns.blocked():
-        return False
-    return subprocess.run(["bwrap", "--unshare-user", "--ro-bind", "/", "/", "true"], check=False).returncode == 0
-
-
-@pytest.mark.skipif(not _sandbox_works(), reason="this system stops sandboxes")
-def test_the_launcher_finds_its_sandbox(service, home, tmp_path, monkeypatch):
+def test_the_launcher_finds_its_sandbox(sandbox, service, home, tmp_path, monkeypatch):
     _srv, files, _path = service
     settings.put(missing_files.SETTING, True)
     told = []

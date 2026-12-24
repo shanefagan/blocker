@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-23 16:03+0000\n"
+"POT-Creation-Date: 2026-12-24 21:12+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -238,16 +238,25 @@ msgstr ""
 msgid "listens for local network discovery ({services})"
 msgstr ""
 
+#: blocker/backends/sandbox_launch.py:379
+msgid "AppArmor limits the program it was started from, and keeps Blocker from connecting the sandbox."
+msgstr ""
+
 #: blocker/backends/sandbox_launch.py:380
+#, python-brace-format
+msgid "Internet only: started without any network. {why}"
+msgstr ""
+
+#: blocker/backends/sandbox_launch.py:383
 #, python-brace-format
 msgid "Internet only: started without any network, pasta says: {why}"
 msgstr ""
 
-#: blocker/backends/sandbox_launch.py:450
+#: blocker/backends/sandbox_launch.py:453
 msgid "This system stops sandboxes. Run blockerctl apply once, and Bubblewrap may make them."
 msgstr ""
 
-#: blocker/backends/sandbox_launch.py:598
+#: blocker/backends/sandbox_launch.py:601
 #, python-brace-format
 msgid "{app}: sandbox started with limits"
 msgstr ""

@@ -375,6 +375,9 @@ class PreparedLaunch:
                 info = answer.read()
             if info:  # nothing when it couldn't make the sandbox; it says why itself
                 self._connect(json.loads(info)["child-pid"])
+        except PermissionError:
+            why = tr("AppArmor limits the program it was started from, and keeps Blocker from connecting the sandbox.")
+            self.warnings.append(tr("Internet only: started without any network. {why}").format(why=why))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError, RuntimeError) as exc:
             # It starts without any network then, never with all of it. (This computer may be offline)
             self.warnings.append(tr("Internet only: started without any network, pasta says: {why}").format(why=exc))

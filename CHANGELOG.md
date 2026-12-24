@@ -4,6 +4,12 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.1] - 2026-12-24
+
+### Fixed
+- **`just install` and other builds of the Arch package stopped in the tests** on a desktop with a dark style, and where apparmor.d confines makepkg. The tests no longer see the desktop of whoever runs them, and skip what an AppArmor profile keeps them from looking at.
+- An app that may only use the internet says why it has no network when AppArmor limits the program it was started from. Before, it blamed pasta.
+
 ## [0.38.0] - 2026-12-23
 
 A report for when something doesn't work.

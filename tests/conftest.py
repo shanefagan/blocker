@@ -1,8 +1,10 @@
-"""Every test gets private policy layers, so nothing reads or writes the real /etc or ~/.config, and none can
-ask for root."""
+"""Every test gets private policy layers, so nothing reads or writes the real /etc or ~/.config. None can ask
+for root, and none sees the desktop of whoever runs them."""
 
 from __future__ import annotations
 
+import atexit
+import json
 import os
 import shutil
 import subprocess
@@ -36,6 +38,55 @@ def _nothing_as_root(event: str, args: tuple) -> None:
 
 
 sys.addaudithook(_nothing_as_root)
+
+
+def _no_desktop() -> None:
+    """The tests run on people's own desktops too, as a part of building the package. What they expect must not
+    depend on its style or language, and nothing they do may show there."""
+    for name in list(os.environ):
+        if name.startswith(("KDE_", "GNOME_", "QT_STYLE", "QT_QPA_PLATFORMTHEME", "WAYLAND_")) or name in (
+            "AT_SPI_BUS_ADDRESS", "DESKTOP_SESSION", "DISPLAY", "SESSION_MANAGER", "XAUTHORITY",
+            "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE",
+        ):  # fmt: skip
+            del os.environ[name]
+    run = tempfile.mkdtemp(prefix="blk-")  # (socket paths must stay short)
+    atexit.register(shutil.rmtree, run, ignore_errors=True)
+    os.environ["XDG_RUNTIME_DIR"] = run
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={run}/bus"  # where none is
+
+
+_no_desktop()
+
+
+@pytest.fixture(scope="session")
+def _no_sandbox() -> str:
+    """Why this system can't show a test what a sandbox does, or ""."""
+    if _which("bwrap") is None:
+        return "Bubblewrap isn't installed"
+    told, tells = os.pipe()
+    argv = ["bwrap", "--unshare-all", "--ro-bind", "/", "/", "--info-fd", str(tells), "--", "sleep", "10"]
+    proc = subprocess.Popen(argv, pass_fds=(tells,), stderr=subprocess.DEVNULL)
+    os.close(tells)
+    try:
+        with os.fdopen(told) as answer:
+            info = answer.read()
+        if not info:
+            return "this system stops sandboxes"
+        os.stat(f"/proc/{json.loads(info)['child-pid']}/ns/net")
+    except PermissionError:
+        # apparmor.d's profile for makepkg says "deny ptrace", which counts in complain mode too
+        return "the AppArmor profile that the tests run under lets nobody look into a sandbox"
+    finally:
+        proc.kill()
+        proc.wait()
+    return ""
+
+
+@pytest.fixture
+def sandbox(_no_sandbox) -> None:
+    """For tests that start a real sandbox and look into it."""
+    if _no_sandbox:
+        pytest.skip(_no_sandbox)
 
 
 @pytest.fixture(autouse=True)

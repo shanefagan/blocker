@@ -324,7 +324,7 @@ def test_colours_that_do_not_fit_the_style_are_replaced(qt):
         m.setattr(type(QApplication.style()), "standardPalette", lambda self: night, raising=False)
         scheme._wanted = 1
         scheme._follow()
-        assert theme.is_dark() and scheme._own_colours
+        assert theme.is_dark() and scheme._own_colours and not scheme._ours
         scheme._wanted = 0
         scheme._follow()
     assert not theme.is_dark() and QApplication.palette() == light

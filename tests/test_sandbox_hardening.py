@@ -192,16 +192,9 @@ def test_dns_on_this_machines_own_localhost_goes_through_pasta(tmp_path):
 
 
 @pytest.mark.parametrize(("ending", "works"), [("exit 0", True), ("echo no tun device >&2; exit 1", False)])
-def test_the_app_waits_for_its_internet(tmp_path, monkeypatch, ending, works):
+def test_the_app_waits_for_its_internet(sandbox, tmp_path, monkeypatch, ending, works):
     """pasta is told where the sandbox is before the app runs. When it can't connect it, as on a computer
     that is offline, the app runs without any network and it is said."""
-    if (
-        shutil.which("bwrap") is None
-        or subprocess.run(
-            ["bwrap", "--unshare-all", "--ro-bind", "/", "/", "true"], check=False, capture_output=True
-        ).returncode
-    ):
-        pytest.skip("this system stops sandboxes")
     ran, order, dns = tmp_path / "ran", tmp_path / "order", tmp_path / "dns"
     fake = _pasta(
         tmp_path,
@@ -223,6 +216,22 @@ def test_the_app_waits_for_its_internet(tmp_path, monkeypatch, ending, works):
         assert ours is None or dns.read_text() == ours
         assert ran.read_text() == order.read_text() and "net:[" in ran.read_text()
         assert any("no tun device" in w for w in launch.warnings) is not works
+
+
+def test_it_says_what_keeps_it_from_the_sandbox(tmp_path, monkeypatch):
+    """Started from a program whose AppArmor profile says "deny ptrace"."""
+    fake = tmp_path / "bwrap"
+    fake.write_text(f"#!{sys.executable}\nimport os, sys\nos.write(int(sys.argv[2]), b'{{\"child-pid\": 1}}')\n")
+    fake.chmod(0o755)
+
+    def refused(_self, _pid):
+        raise PermissionError(13, "Permission denied", "/proc/1/ns/net")
+
+    monkeypatch.setattr(sandbox_launch.PreparedLaunch, "_connect", refused)
+    launch = sandbox_launch.PreparedLaunch(argv=[str(fake), "--", "true"], internet=["pasta"])
+    assert launch.start().wait(10) == 0
+    (warning,) = launch.warnings
+    assert "AppArmor" in warning and "/proc" not in warning and "pasta" not in warning
 
 
 def test_with_selinux_blocker_ends_pasta_itself(tmp_path, monkeypatch):
