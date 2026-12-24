@@ -211,11 +211,11 @@ class AppArmorPage(QWidget):
     def open_log_settings(self) -> None:
         dlg = AuditLogDialog(self.queue, self._log_info, self)
         dlg.reviewRequested.connect(self.editor.reviewRequested.emit)
-        dlg.showProfile.connect(self._show_profile_named)
+        dlg.showProfile.connect(self.show_profile)
         dlg.exec()
         self.set_log_info(self._log_info)
 
-    def _show_profile_named(self, name: str) -> None:
+    def show_profile(self, name: str) -> None:
         """Select a profile by its name in AppArmor's log (which can differ from its file name)."""
         match = next((p.filename for p in self._profiles if p.profile_name == name or p.filename == name), None)
         if match is not None:

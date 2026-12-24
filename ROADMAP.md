@@ -27,6 +27,8 @@ Nothing left. What remains is using it for a while.
 
 ## Done on the way
 
+- [x] [What Can I Do?](docs/guide.md#an-app-doesnt-start-in-its-sandbox): finds the one limit that keeps an app
+      from starting, and a mark goes away once the app starts (0.39.0)
 - [x] [`blockerctl report`](docs/guide.md#when-something-doesnt-work): what a bug report needs, with nothing
       private in it (0.38.0)
 - [x] GNOME and Sway: the app, sandboxed apps, screen capture and the portals, in CI on the newest version

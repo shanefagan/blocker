@@ -956,7 +956,6 @@ def launch_in_bwrap(
     if systemd_run:
         cmd = [systemd_run, "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", *cmd]
     log_path = LOG_DIR / f"{_sanitize_app_id(profile.app_id)}.log"
-    env = dict(os.environ, BLOCKER_SCOPE_UNIT=unit if systemd_run else "")
     with log_path.open("wb") as log_fh:
         proc = subprocess.Popen(
             cmd,
@@ -964,7 +963,6 @@ def launch_in_bwrap(
             stdout=log_fh,
             stderr=subprocess.STDOUT,
             start_new_session=True,
-            env=env,
         )
     return SandboxProcess(proc=proc, log_path=log_path, unit=unit if systemd_run else "")
 
@@ -1034,7 +1032,7 @@ def install_desktop_override(
             hist = db or HistoryDB()
             hist.record_bwrap_change(
                 app_id=profile.app_id,
-                title=f"Enabled sandboxed .desktop launcher for {app.name}",
+                title=f"Start {app.name} in its sandbox",
                 profile_file=prof_file,
                 existed_before=prof_existed,
                 before_profile_json=before_prof,
@@ -1095,7 +1093,7 @@ def remove_desktop_override(
                 hist = db or HistoryDB()
                 hist.record_bwrap_change(
                     app_id=aid,
-                    title=f"Disabled sandboxed .desktop launcher for {aid}",
+                    title=f"Start {aid} without its sandbox",
                     profile_file=pf,
                     existed_before=pf_exists,
                     before_profile_json=pf_txt,

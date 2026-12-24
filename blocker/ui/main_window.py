@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import APP_NAME, __version__, policy_render, review, settings
+from blocker import APP_NAME, __version__, policy_render, problems, review, settings
 from blocker.backends import launcher_exec, log_digest, netmon_client, userns
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
@@ -213,6 +213,7 @@ class _StateRefreshWorker(QThread):
         observed_runs = update_observed_profile_runs(running_map, profiles) if mac.apparmor else {}
         log_suggestions = scan_apparmor_log_suggestions(window_days=7) if mac.apparmor else {}
         ufw_blocks = read_recent_ufw_blocks(limit=25)
+        problems.settle_running(worker_db, apps)
         changes = worker_db.list_changes(limit=300)
         posture = collect_system_posture()
         aa_d_in_repo = is_apparmor_d_in_repos() if mac.apparmor else False
@@ -273,6 +274,7 @@ class _StateRefreshWorker(QThread):
             bwrap_ok=bwrap_ok,
             bwrap_blocked=bwrap_blocked,
             denials=log_suggestions,
+            problems=problems.open_problems(changes, apps),
         )
         try:
             self.cardsReady.emit(facts, review.cards(facts))
@@ -495,10 +497,12 @@ class MainWindow(QMainWindow):
         self.review_page = ReviewPage(queue=self.queue, parent=self.stack)
         self.settings_page = SettingsPage(parent=self.stack)
         self.settings_page.changed.connect(self._on_setting_changed)
-        self.settings_page.reportRequested.connect(self._report_problem)
+        self.settings_page.reportRequested.connect(lambda: self._report_problem())
 
         self.app_page.refreshRequested.connect(self.reload_system_state)
         self.app_page.cardRequested.connect(self.show_card)
+        for page in (self.app_page, self.history_page, self.review_page):
+            page.problemRequested.connect(self._show_problem)
         self.app_page.reviewRequested.connect(self._open_review_dialog)
         self.apparmor_page.editor.reviewRequested.connect(self._open_review_dialog)
         self.radar_page.refreshRequested.connect(self.reload_system_state)
@@ -559,10 +563,30 @@ class MainWindow(QMainWindow):
         elif key == "mcp":
             self._on_ai_toggled(on)
 
-    def _report_problem(self) -> None:
+    def _report_problem(self, app_id: str = "") -> None:
         from blocker.ui.report_dialog import ReportDialog
 
-        ReportDialog(self.app_page.apps(), self).exec()
+        ReportDialog(self.app_page.apps(), self, selected=app_id).exec()
+
+    def _show_problem(self, change_id: int) -> None:
+        """What went wrong after a change, and what can be done about it."""
+        from blocker.ui.problem_dialog import ProblemDialog
+
+        rec = self.db.get_change(change_id)
+        problem = problems.explain(rec, self.app_page.apps()) if rec is not None else None
+        if problem is None:  # it has been settled in the meantime
+            self.refresh_all_state()
+            return
+        dialog = ProblemDialog(problem, self.db, self)
+        dialog.reportRequested.connect(self._report_problem)
+        dialog.showProfile.connect(self._show_apparmor_profile)
+        dialog.exec()
+        if dialog.changed:
+            self.refresh_all_state()
+
+    def _show_apparmor_profile(self, name: str) -> None:
+        self.switch_to_page(2)
+        self.apparmor_page.show_profile(name)
 
     def show_card(self, key: str) -> None:
         """Bring up one card of the Review page, once the first look at the system is done."""
@@ -846,7 +870,7 @@ class MainWindow(QMainWindow):
         )
         self.rail_platform_lbl.setToolTip(tr("System Security has this and the other checks"))
 
-        self.history_page.apply_history_snapshot(changes, snap.ufw_blocks)
+        self.history_page.apply_history_snapshot(changes, snap.ufw_blocks, apps)
         prob_n = sum(1 for c in changes if c.status == "problematic" and c.can_revert)
         if self._history_nav_btn is not None:
             self._history_nav_btn.say(f"{tr('History')} ({prob_n}⚠)" if prob_n else tr("History"))

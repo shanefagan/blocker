@@ -364,6 +364,12 @@ def _sync_policy_after_restore(app_id: str, prof_path: Path, desk_path: Path | N
             policy_render.set_user_sandbox(app_id, "every-launch" if wrapped else "on-demand")
 
 
+def _plain(title: str) -> str:
+    """Changes from before 0.39 were called after the files they were in."""
+    m = re.fullmatch(r"(Enabled|Disabled) sandboxed \.desktop launcher for (.+)", title)
+    return title if m is None else f"Start {m[2]} {'in' if m[1] == 'Enabled' else 'without'} its sandbox"
+
+
 class HistoryDB:
     """SQLite persistence and rollback coordinator for all Blocker changes."""
 
@@ -668,8 +674,8 @@ class HistoryDB:
                 if row is not None:
                     change_id = int(row["id"])
 
-            # Avoid duplicate identical incident rows for the same change
-            if change_id is not None:
+            # The log is read again and again; every start of an app is something new
+            if change_id is not None and source != "bwrap_exit":
                 dup = conn.execute(
                     "SELECT id FROM incidents WHERE change_id = ? AND source = ? AND detail = ?",
                     (change_id, source, detail),
@@ -696,6 +702,31 @@ class HistoryDB:
                     (detail[:240], change_id),
                 )
         return inc_id
+
+    def settle(self, source: str = "", *, subject: str = "", change_id: int | None = None) -> bool:
+        """What was noticed about this app or change (from one `source`, or all of it) is over. A change with
+        nothing else against it is an ordinary one again."""
+        where, value = ("change_id = ?", change_id) if change_id is not None else ("subject = ?", subject)
+        with self._connect() as conn:
+            found = conn.execute(
+                f"SELECT id FROM changes WHERE status = 'problematic' AND {where.replace('change_id', 'id')}",  # noqa: S608 - only "?" placeholders  # nosec B608
+                (value,),
+            ).fetchall()
+            for (cid,) in found:
+                conn.execute(
+                    "UPDATE incidents SET resolved = 1 WHERE change_id = ? AND (source = ? OR ? = '')",
+                    (cid, source, source),
+                )
+                left = conn.execute(
+                    "SELECT detail FROM incidents WHERE change_id = ? AND resolved = 0 "
+                    "AND source != 'apparmor_blocked_as_intended' ORDER BY detected_at DESC LIMIT 1",
+                    (cid,),
+                ).fetchone()
+                conn.execute(
+                    "UPDATE changes SET status = ?, problem_reason = ? WHERE id = ?",
+                    ("problematic", left[0][:240], cid) if left else ("applied", "", cid),
+                )
+        return bool(found)
 
     def mark_change_problematic(self, change_id: int, reason: str) -> None:
         self.record_incident(
@@ -771,7 +802,7 @@ class HistoryDB:
                     created_at=float(r["created_at"]),
                     layer=str(r["layer"]),
                     subject=str(r["subject"]),
-                    title=str(r["title"]),
+                    title=_plain(str(r["title"])),
                     status=str(r["status"]),
                     problem_reason=str(r["problem_reason"] or ""),
                     reverted_at=float(r["reverted_at"]) if r["reverted_at"] is not None else None,
@@ -794,15 +825,16 @@ class HistoryDB:
                 return rec
         return None
 
-    def format_change_diff(self, rec: ChangeRecord) -> str:
-        """Render both what this change modified and what reverting it will restore."""
+    def format_change_diff(self, rec: ChangeRecord, problem: str = "") -> str:
+        """Render both what this change modified and what reverting it will restore. `problem` says what went
+        wrong after it."""
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(rec.created_at))
         sections: list[str] = [
             f"Change #{rec.id}: {rec.title}",
             f"{when}, {rec.layer}, {rec.subject}, {rec.status}",
         ]
-        if rec.problem_reason:
-            sections.append(f"⚠ {rec.problem_reason}")
+        if problem or rec.problem_reason:
+            sections.append(f"⚠ {problem or rec.problem_reason}")
         sections.append("")
 
         for op in rec.ops:
@@ -988,7 +1020,9 @@ class HistoryDB:
                 with contextlib.suppress(OSError):
                     texts[subj] = pfile.read_text(encoding="utf-8", errors="replace")
         for subj, (valid, err) in check_installed_profiles(texts).items():
-            if not valid:
+            if valid:
+                self.settle("profile_invalid", change_id=aa_by_subject[subj].id)
+            else:
                 err_head = err.splitlines()[0] if err else "syntax error"
                 msg = f"Profile {subj} fails apparmor_parser validation: {err_head}"
                 self.record_incident("profile_invalid", subj, msg, change_id=aa_by_subject[subj].id)

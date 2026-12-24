@@ -120,6 +120,33 @@ missing_files() {
     want "off again" "missing-files is off" as blockerctl settings missing-files off
 }
 
+find_the_reason() { # an app that closes at once in its sandbox: it is marked, and Blocker finds the limit
+    say "An app that doesn't start in its sandbox"
+    sudo -u tester sh -c 'mkdir -p ~/Films; echo film > ~/Films/film.txt'
+    printf '#!/bin/sh\ncat "$HOME/Films/film.txt" || exit 3\nexec sleep 60\n' > /usr/bin/lab-needs
+    chmod 755 /usr/bin/lab-needs
+    menu_entry lab-needs
+    policy lab-needs 'sandbox: every-launch'
+    want "apply" "Applied" as blockerctl apply --yes
+    want "it gives up" "film.txt: No such file" \
+        as env WAYLAND_DISPLAY=none blocker-bwrap-exec --app-id org.example.lab-needs
+    want "history says so" "lab-needs closed right after it started.*it gave up with an error" as blockerctl history
+    local why=(python3 -c 'from blocker import problems
+from blocker.backends import bwrap, sandbox_try
+found = problems.find_reason(bwrap.load_bwrap_profile_by_id("org.example.lab-needs"), sandbox_try.start)
+print(open("/proc/self/attr/current").read().strip("\0\n"), found.kind, len(found.steps), found.steps[:1], found.said)')
+    want "the reason is the home folder, and only that" "found 1 .*read your home folder.*No such file" as "${why[@]}"
+    local app=(./blocker_*.deb)
+    if [ -e "${app[0]}" ]; then # as Blocker's window: under its AppArmor profile, which can't start sandboxes
+        dpkg-deb --fsys-tarfile "${app[0]}" | tar -xO ./etc/apparmor.d/blocker > /etc/apparmor.d/blocker
+        apparmor_parser -r /etc/apparmor.d/blocker
+        want "under Blocker's own profile too" "blocker \(.*found 1 .*read your home folder" \
+            as aa-exec -p blocker -- "${why[@]}"
+        apparmor_parser -R /etc/apparmor.d/blocker; rm /etc/apparmor.d/blocker
+    fi
+    want "nothing is left running" "^none$" sh -c 'pgrep -xaf "sleep 60" || echo none'
+}
+
 startup_files() { # an app that may write your home folder can't leave something there that runs outside
     say "What runs at login"
     set_up_where
@@ -166,6 +193,7 @@ sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real laun
 
     links
     missing_files
+    find_the_reason
     internet_only
     # Ubuntu since 25.04 lets no program choose its AppArmor profile
     [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined 2>/dev/null)" = 1 ] && STARTUP=WARN

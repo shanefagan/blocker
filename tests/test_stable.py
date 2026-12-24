@@ -101,8 +101,8 @@ def test_the_history_opens_and_its_changes_can_be_undone(old):
     db = history_db.HistoryDB(home / ".local/share/blocker/history.db")
     changes = db.list_changes(limit=20)
     titles = [c.title for c in changes]
-    assert any("Enabled sandboxed .desktop launcher" in t for t in titles) and len(changes) >= 3
-    wrap = next(c for c in changes if "Enabled sandboxed" in c.title)
+    assert any(t.startswith("Start ") and t.endswith(" in its sandbox") for t in titles) and len(changes) >= 3
+    wrap = next(c for c in changes if c.title.startswith("Start "))
     ok, message = db.revert_change(wrap.id, force=True)
     assert ok, message
     assert not (bwrap.USER_APPS_DIR / f"{APP}.desktop").exists()

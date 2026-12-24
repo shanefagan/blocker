@@ -4,6 +4,25 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.0] - 2026-12-24
+
+When an app doesn't start in its sandbox, Blocker now says what to do about it.
+
+### Added
+- **What Can I Do?**, on the app's page, in History and as a card in Review. Before, undoing the whole change was all there was.
+  - **Try It Again** starts the app in its sandbox for a few seconds. If it stays open, the problem is over.
+  - **Find the Reason** starts it several times, each time with one limit fewer, and names the one it can't do without. **Allow That** lifts only that one. If the app doesn't start without limits either, it says so.
+  - It shows the last thing the app said before it closed.
+  - For an AppArmor profile, it leads to what was denied.
+
+### Changed
+- Problems are said in words: "KTorrent closed right after it started. In its sandbox, today at 13:10: it crashed." Before, it was "Sandboxed launch exited in 0.17s with status 134". `blockerctl history` says it the same way.
+- Turning an app's sandbox on or off is called that in `blockerctl plan` and in History, also for changes from before.
+
+### Fixed
+- **A problem stayed marked for good**, even when the app had been working for days. The mark now goes away once the app has run for ten seconds, and once a broken AppArmor profile loads again.
+- An app that somebody ends within two seconds of its start, or that has no screen to start on, isn't marked as a problem.
+
 ## [0.38.1] - 2026-12-24
 
 ### Fixed

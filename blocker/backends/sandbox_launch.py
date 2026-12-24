@@ -582,10 +582,15 @@ def notify(title: str, text: str) -> None:
 
 
 def run_sandboxed(
-    profile: BwrapProfile, extra_exec_args: list[str] | None = None, *, runner: list[str] | None = None
+    profile: BwrapProfile,
+    extra_exec_args: list[str] | None = None,
+    *,
+    runner: list[str] | None = None,
+    lasts: tuple[float, Callable[[], None]] | None = None,
 ) -> int:
     """Run the profile's app to completion inside its sandbox (used by blocker-bwrap-exec). `runner` is
-    the command to say with what the app couldn't find, for a sandbox that is here to stay."""
+    the command to say with what the app couldn't find, for a sandbox that is here to stay. `lasts` is
+    called once the app has run for that many seconds."""
     from blocker.backends import missing_files
 
     with prepare_launch(profile, extra_exec_args) as launch:
@@ -599,6 +604,11 @@ def run_sandboxed(
             if launch.warnings:
                 app = profile.app_name or profile.app_id
                 notify(tr("{app}: sandbox started with limits").format(app=app), "\n".join(launch.warnings))
+            if lasts is not None:
+                try:
+                    proc.wait(lasts[0])
+                except subprocess.TimeoutExpired:
+                    lasts[1]()
             returncode = proc.wait()
             if listener is not None:
                 listener.stop()

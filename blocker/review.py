@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from blocker import plan as planning
-from blocker import recommend, settings, suggestion_apply, suggestions
+from blocker import problems, recommend, settings, suggestion_apply, suggestions
 from blocker.backends import drives, userns
 from blocker.backends import risk as risk_rating
 from blocker.backends.apparmor import AA_INSTALL_FLAGS_FILE, update_blocker_flags_conf_text
@@ -67,6 +67,7 @@ class Facts:
     observed_runs: dict[str, float] = field(default_factory=dict)
     denials: dict[str, list] = field(default_factory=dict)  # AppArmor profile -> what it denied or complained about
     bwrap_ok: bool = True
+    problems: list[problems.Problem] = field(default_factory=list)  # what went wrong after a change
     bwrap_blocked: bool = False  # the system keeps Bubblewrap from making sandboxes (backends.userns)
 
 
@@ -94,7 +95,7 @@ class Level:
 
 @dataclass
 class Card:
-    kind: str  # plan | fix | ai | sandbox | enforce | remove | cleanup
+    kind: str  # problem | plan | fix | ai | sandbox | enforce | remove | cleanup
     key: str  # the same thing has the same key next time
     title: str
     lead: str  # one sentence: what accepting does
@@ -224,6 +225,28 @@ def _plan_card(facts: Facts) -> Card | None:
         items=[Item(i.change, i.reason, True, i) for i in items],
         icon="view-refresh",
     )
+
+
+def _problem_cards(facts: Facts) -> list[Card]:
+    """An app that closed right after it started in its sandbox, or a profile that can't be loaded."""
+    lead = {
+        problems.CLOSED: tr("Blocker can find out which limit is the reason, so that only that one goes."),
+        problems.BROKEN: tr("Correct it, or go back to how it was."),
+    }
+    return [
+        Card(
+            "problem",
+            f"problem:{p.change.id}",
+            p.title,
+            lead[p.source],
+            why=[p.detail],
+            icon=p.app.icon_name if p.app is not None else "",
+            app_id=p.app.app_id if p.app is not None else "",
+            data=p,
+        )
+        for p in facts.problems
+        if p.source in lead
+    ]
 
 
 def _fix_cards(facts: Facts) -> list[Card]:
@@ -544,7 +567,7 @@ def cards(facts: Facts, now: float | None = None) -> list[Card]:
     busy = {p.filename for c in ai if (p := _profile_of(next(a for a in facts.apps if a.app_id == c.app_id), facts))}
     if facts.plan is not None:
         busy |= {i.subject for i in facts.plan.items if i.layer in ("copy", "mode")}
-    first = [c for c in (*_fix_cards(facts), _plan_card(facts), *ai) if c is not None]
+    first = [c for c in (*_problem_cards(facts), *_fix_cards(facts), _plan_card(facts), *ai) if c is not None]
     before = level(facts)
     rest = [*_sandbox_cards(facts, now), _enforce_card(facts, busy)]
     confining = sorted(
@@ -577,6 +600,10 @@ def never(card: Card) -> None:
     """Don't ask again. What has its own list of ignored things goes there, where it can be undone."""
     if card.kind == "ai":
         suggestions.set_status(card.data[0].id, "dismissed")
+    elif card.kind == "problem":  # if it happens again, that is news
+        from blocker.backends.history_db import HistoryDB
+
+        HistoryDB().settle(change_id=card.data.change.id)
     elif card.kind in ("remove", "cleanup"):
         from blocker.backends.unused_apps import set_group_ignored
 

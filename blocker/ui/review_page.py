@@ -37,6 +37,7 @@ from blocker.ui.widgets import BannerBox, StatusBadge, run_off_gui_thread
 SEEN_KEY = "review_seen"
 KIND_BADGES = {
     "plan": (tr("Put back"), "amber"),
+    "problem": (tr("Problem"), "red"),
     "fix": (tr("In the way"), "amber"),
     "ai": (tr("✦ AI suggestion"), "blue"),
     "sandbox": (tr("Sandbox"), "purple"),
@@ -361,6 +362,7 @@ class ReviewPage(QWidget):
     refreshRequested = Signal()
     countChanged = Signal(int)
     historyRequested = Signal()
+    problemRequested = Signal(int)  # what can be done about a change, by its ID
 
     INTRO, CARD, LIST, DONE = range(4)
 
@@ -663,6 +665,7 @@ class ReviewPage(QWidget):
         self.level.set_levels(self._level_before, review.level(self._facts, self._accepted()))
         n = len(card.chosen)
         text = {
+            "problem": tr("What Can I Do? (A)"),
             "ai": tr("Accept This (A)"),
             "sandbox": tr("Sandbox It (A)"),
             "fix": trn("Allow {n} (A)", "Allow {n} (A)", n).format(n=n),
@@ -695,8 +698,15 @@ class ReviewPage(QWidget):
             self._update_card()
 
     def _decide(self, what: str) -> None:
+        card = self._round[self._at]
+        if card.kind == "problem" and what == ACCEPT:  # that has a window of its own, and nothing to apply later
+            self.problemRequested.emit(card.data.change.id)
+            what = ""
         self._decisions[self._at] = what
-        self._go(self._at + 1)
+        if card.kind == "problem" and self._alone:
+            self._show_intro()
+        else:
+            self._go(self._at + 1)
 
     def _back(self) -> None:
         if self._at > 0:

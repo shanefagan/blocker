@@ -193,7 +193,7 @@ def _launcher_items(apps: list[DesktopApp], bwrap_ok: bool, plan: Plan) -> None:
                     PlanItem(
                         "launcher",
                         app.app_id,
-                        f"Put back {app.name}'s own launcher (no sandbox at launch)",
+                        f"Start {app.name} without its sandbox",
                         f"policy says sandbox: {wanted} ({where})",
                         op="remove",
                     )
@@ -203,7 +203,7 @@ def _launcher_items(apps: list[DesktopApp], bwrap_ok: bool, plan: Plan) -> None:
                     PlanItem(
                         "launcher",
                         app.app_id,
-                        f"Rewrap {app.name}'s launcher around its current command",
+                        f"Start {app.name} in its sandbox with its new command",
                         f"a package update changed the command to {app.launcher_stale}",
                         op="refresh",
                     )
@@ -215,7 +215,7 @@ def _launcher_items(apps: list[DesktopApp], bwrap_ok: bool, plan: Plan) -> None:
                 PlanItem(
                     "launcher",
                     app.app_id,
-                    f"Put back {app.name}'s own login autostart (no sandbox at login)",
+                    f"Start {app.name} at login without its sandbox",
                     f"policy says sandbox: {wanted or 'on-demand'} ({where or 'built-in default'})",
                     op="autostart-remove",
                 )
@@ -228,7 +228,7 @@ def _launcher_items(apps: list[DesktopApp], bwrap_ok: bool, plan: Plan) -> None:
                 PlanItem(
                     "launcher",
                     app.app_id,
-                    f"Wrap {app.name}'s launcher so every launch is sandboxed",
+                    f"Start {app.name} in its sandbox every time",
                     f"policy says sandbox: every-launch ({where})",
                     op="install",
                 )

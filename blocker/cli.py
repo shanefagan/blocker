@@ -278,6 +278,8 @@ def wants_cli(ns: argparse.Namespace) -> bool:
 
 # ---------------------------------------------------------------------------
 def _history() -> int:
+    from blocker import problems
+
     db = HistoryDB()
     db.scan_system_for_problematic_changes()
     records = db.list_changes(limit=50)
@@ -287,7 +289,8 @@ def _history() -> int:
     for r in records:
         ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r.created_at))
         flag = f"[{r.status.upper()}]"
-        extra = f" — {r.problem_reason}" if r.problem_reason and r.status == "problematic" else ""
+        problem = problems.explain(r, [])
+        extra = f" — {problem.title}. {problem.detail}" if problem is not None else ""
         tx = f" tx={r.txid}" if r.txid else ""
         print(f"#{r.id:<4} {ts}  {r.layer:<8} {r.subject:<20} {flag:<13} {r.title}{extra}{tx}")
     return 0

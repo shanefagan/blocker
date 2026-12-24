@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import policy_render, recommend
+from blocker import policy_render, problems, recommend
 from blocker.backends import seed_home
 from blocker.backends.apparmor import (
     AA_INSTALL_FLAGS_FILE,
@@ -57,7 +57,7 @@ from blocker.backends.bwrap import (
     remove_desktop_override,
     save_bwrap_profile,
 )
-from blocker.backends.history_db import ChangeRecord, HistoryDB
+from blocker.backends.history_db import HistoryDB
 from blocker.backends.inbound import FirewallView, InboundReport
 from blocker.backends.log_tuner import AppArmorLogSuggestion
 from blocker.backends.polkit import ChangeQueue
@@ -178,6 +178,7 @@ class ApplicationsPage(QWidget):
     refreshRequested = Signal()
     reviewRequested = Signal()
     cardRequested = Signal(str)  # a card on the Review page, by its key
+    problemRequested = Signal(int)  # what can be done about a change that something went wrong after, by its ID
 
     def __init__(self, queue: ChangeQueue, db: HistoryDB | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -366,9 +367,9 @@ class ApplicationsPage(QWidget):
 
         # Problematic Change Alert Banner
         self.prob_banner = BannerBox("", variant="red")
-        self.prob_revert_btn = QPushButton(tr("↺ Undo This Change"))
-        self.prob_revert_btn.clicked.connect(self._revert_app_problematic_change)
-        self.prob_banner.add_action_widget(self.prob_revert_btn)
+        self.prob_btn = QPushButton(tr("What Can I Do?"))
+        self.prob_btn.clicked.connect(lambda: self._problem and self.problemRequested.emit(self._problem.change.id))
+        self.prob_banner.add_action_widget(self.prob_btn)
         self.prob_banner.setVisible(False)
         right_l.addWidget(self.prob_banner)
 
@@ -408,7 +409,7 @@ class ApplicationsPage(QWidget):
         self.xwayland_banner.add_action_widget(self.force_wayland_btn)
         self.xwayland_banner.setVisible(False)
         right_l.addWidget(self.xwayland_banner)
-        self._active_prob_record: ChangeRecord | None = None
+        self._problem: problems.Problem | None = None
 
         # Enforcement & Inspection Tabs
         self.detail_tabs = QTabWidget()
@@ -1980,34 +1981,12 @@ class ApplicationsPage(QWidget):
         self.coverage_banner.setVisible(True)
 
     def _refresh_app_problem_banner(self, app: DesktopApp) -> None:
-        subjects = {app.app_id, app.binary_name, *app.matched_apparmor}
-        subjects.discard("")
-        recent = self.db.list_changes(limit=80)
-        prob = next(
-            (r for r in recent if r.subject in subjects and r.status == "problematic" and r.can_revert),
-            None,
-        )
-        self._active_prob_record = prob
-        if prob is not None:
-            reason = prob.problem_reason or "Detected error after applying this change"
-            self.prob_banner.set_text(
-                tr("<b>⚠ A change caused problems:</b> {title}<br><i>{reason}</i>").format(
-                    title=escape(prob.title), reason=escape(reason)
-                )
-            )
-            self.prob_banner.setVisible(True)
-        else:
-            self.prob_banner.setVisible(False)
-
-    def _revert_app_problematic_change(self) -> None:
-        if self._active_prob_record is None:
-            return
-        ok, msg = self.db.revert_change(self._active_prob_record.id)
-        if ok:
-            self.refreshRequested.emit()
-            notice(self, msg)
-        else:
-            QMessageBox.warning(self, tr("Not Undone"), msg)
+        subjects = {app.app_id, app.binary_name, *app.matched_apparmor} - {""}
+        recent = [r for r in self.db.list_changes(limit=80) if r.subject in subjects]
+        self._problem = next(iter(problems.open_problems(recent, [app])), None)
+        self.prob_banner.setVisible(self._problem is not None)
+        if self._problem is not None:
+            self.prob_banner.set_text(f"<b>{escape(self._problem.title)}</b><br>{escape(self._problem.detail)}")
 
     # ------------------------------------------------------------------
     # Bubblewrap Handlers
@@ -2370,25 +2349,16 @@ class ApplicationsPage(QWidget):
             rc = sp.proc.poll()
             if rc is None or rc == 0:
                 return
-            # blocker-bwrap-exec already recorded the incident in History; just surface it here.
-            err = sp.log_tail()
             self.refreshRequested.emit()
-            where = f"\n\nFull log: {sp.log_path}" + (f"\njournalctl --user -u {sp.unit}" if sp.unit else "")
-            ans = QMessageBox.warning(
+            noted = problems.open_problems(self.db.list_changes(limit=10, subject=prof.app_id), self._apps)
+            if noted:  # the launcher has put it in History
+                self.problemRequested.emit(noted[0].change.id)
+                return
+            QMessageBox.warning(
                 self,
                 tr("It Closed Right Away"),
-                tr("It ended with status {rc} just after it started").format(rc=rc)
-                + (f":\n\n{err}" if err else ".")
-                + where
-                + tr("\n\nHistory has this sandbox change marked as a problem. Undo it now?"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                tr("{how}.").format(how=problems.how_it_ended(rc).capitalize()) + f"\n\n{sp.log_tail()}",
             )
-            if ans == QMessageBox.StandardButton.Yes:
-                recent = self.db.list_changes(limit=10, subject=prof.app_id)
-                cand = next((r for r in recent if r.can_revert), None)
-                if cand is not None:
-                    self.db.revert_change(cand.id)
-                    self.refreshRequested.emit()
 
         QTimer.singleShot(2500, _check_early_exit)
 

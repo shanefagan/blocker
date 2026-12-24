@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import json
 import os
 import shlex
+import sqlite3
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from blocker import problems
 from blocker.backends import launcher_exec, missing_files, open_outside
 from blocker.backends.bwrap import _resolve_bwrap_exec_command, load_bwrap_profile_by_id
 from blocker.backends.history_db import HistoryDB
 from blocker.backends.sandbox_launch import notify, run_sandboxed
 from blocker.i18n import tr
+from blocker.models import BwrapProfile
 
 
 def _probe() -> int:
@@ -22,7 +27,6 @@ def _probe() -> int:
     can't start sandboxes from inside its own AppArmor profile."""
     from blocker.backends.bwrap import bwrap_profile_from_dict
     from blocker.backends.sandbox_probe import observe
-    from blocker.models import BwrapProfile
 
     data = json.load(sys.stdin)
     try:
@@ -36,7 +40,6 @@ def _probe() -> int:
 def _once(path: Path, extra: list[str]) -> int:
     """Run an app once with the profile in this file, to try it out. Nothing is saved or recorded."""
     from blocker.backends.bwrap import bwrap_profile_from_dict
-    from blocker.models import BwrapProfile
 
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -47,10 +50,52 @@ def _once(path: Path, extra: list[str]) -> int:
         return 127
 
 
+def _try() -> int:
+    """Whether the app starts with the profile on stdin, for the app: it can't start sandboxes itself."""
+    from blocker.backends.bwrap import bwrap_profile_from_dict
+    from blocker.backends.sandbox_try import start_here
+
+    try:
+        data = json.load(sys.stdin)
+        profile = bwrap_profile_from_dict(data["profile"], BwrapProfile(app_id=str(data["profile"]["app_id"])))
+        print(json.dumps(dataclasses.asdict(start_here(profile, float(data["seconds"])))))
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 1
+    return 0
+
+
+def _runs_well(app_id: str) -> None:
+    """It has started, so what was noted when it once didn't is over."""
+    with contextlib.suppress(OSError, sqlite3.Error):
+        HistoryDB().settle(problems.CLOSED, subject=app_id)
+
+
+def _note_end(profile: BwrapProfile, status: int, elapsed: float) -> None:
+    """An app that closes with an error at once can't have started. Its sandbox may be the reason, so the
+    change that made it is marked, unless the reason is plain to see."""
+    if status == 0:
+        _runs_well(profile.app_id)
+    elif (
+        elapsed < problems.EARLY_S
+        and not problems.ended_by_somebody(status)
+        # Without a screen it doesn't start outside a sandbox either
+        and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY") or not (profile.wayland or profile.x11))
+    ):
+        HistoryDB().record_incident(
+            source=problems.CLOSED,
+            subject=profile.app_id,
+            detail=f"Sandboxed launch exited in {elapsed:.2f}s with status {status}",
+            mark_problematic=True,
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--probe"]:
         return _probe()
+    if args == ["--try"]:
+        return _try()
     if args[:1] == ["--open"]:
         return open_outside.open_outside(args[1:])
     if args == ["--check-files"]:
@@ -91,24 +136,14 @@ def main(argv: list[str] | None = None) -> int:
 
     launcher_exec.upgrade_entries()  # entries from older versions: let them outlive Blocker too
     t0 = time.monotonic()
+    lasts = (problems.SETTLED_S, lambda: _runs_well(app_id))
     try:
-        returncode = run_sandboxed(profile, extra, runner=shlex.split(_resolve_bwrap_exec_command()))
+        returncode = run_sandboxed(profile, extra, runner=shlex.split(_resolve_bwrap_exec_command()), lasts=lasts)
     except (OSError, RuntimeError, ValueError) as exc:
         sys.stderr.write(f"blocker-bwrap-exec: could not start sandbox: {exc}\n")
         notify(tr("{app} didn't start").format(app=profile.app_name or app_id), str(exc))
         returncode = 127
-    elapsed = time.monotonic() - t0
-
-    # If the sandboxed launch crashed within 2 seconds, flag the app's bwrap change as problematic
-    if returncode != 0 and elapsed < 2.0:
-        unit = os.environ.get("BLOCKER_SCOPE_UNIT", "")
-        where = f"; see journalctl --user -u {unit}" if unit else ""
-        HistoryDB().record_incident(
-            source="bwrap_exit",
-            subject=app_id,
-            detail=f"Sandboxed launch exited in {elapsed:.2f}s with status {returncode}{where}",
-            mark_problematic=True,
-        )
+    _note_end(profile, returncode, time.monotonic() - t0)
     return returncode
 
 

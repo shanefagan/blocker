@@ -37,7 +37,7 @@ def open_in_browser(url: str) -> bool:
 
 
 class ReportDialog(QDialog):
-    def __init__(self, apps: list[DesktopApp], parent: QWidget | None = None) -> None:
+    def __init__(self, apps: list[DesktopApp], parent: QWidget | None = None, *, selected: str = "") -> None:
         super().__init__(parent)
         self._found: tuple | None = None  # what the first look at the system found
         self.setWindowTitle(tr("Report a Problem"))
@@ -61,6 +61,7 @@ class ReportDialog(QDialog):
         self.app_cb.addItem(tr("The problem isn't with one app"), "")
         for app in sorted(apps, key=lambda a: a.name.lower()):
             self.app_cb.addItem(app.name, app.app_id)
+        self.app_cb.setCurrentIndex(max(0, self.app_cb.findData(selected)))
         self.app_cb.currentIndexChanged.connect(self._make)
         lay.addWidget(self.app_cb)
 

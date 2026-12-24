@@ -110,8 +110,9 @@ same addresses isn't trusted.
 ## History
 
 Every change, with its diff. A change is marked as a problem when an app closes right after it, when
-AppArmor denies something it didn't before, or when a profile no longer loads. Undo one change, all
-problems, or **Put Everything Back**.
+AppArmor denies something it didn't before, or when a profile no longer loads.
+[**What Can I Do?**](#an-app-doesnt-start-in-its-sandbox) helps with it. Once the app starts and keeps running,
+the mark goes away by itself. Undo one change, all problems, or **Put Everything Back**.
 
 ## System Security
 
@@ -137,11 +138,29 @@ root, and what to do about the ones that are off.
 
 ## When something doesn't work
 
-1. Look at the **Review** page. If a sandbox kept a file from the app, or the app stopped starting after a
-   change, there is a card that puts it right.
+1. Look at the **Review** page. If a sandbox kept a file from the app, or the app closed right after it
+   started, there is a card that puts it right.
 2. Start the app once without its sandbox: right-click its menu entry. If it works then, the sandbox is the
    reason, and a looser one or a single permission may do.
 3. Report it: **Settings → Report a Problem**, or `blockerctl report APP`.
+
+### An app doesn't start in its sandbox
+
+![What Can I Do?](screenshots/what-can-i-do.png)
+
+**What Can I Do?** is on the app's page, in History and on its card in Review. It shows the last thing the app
+said, and offers what fits:
+
+- **Try It Again** starts it in its sandbox for a few seconds. If it stays open, the problem is over.
+- **Find the Reason** starts it several times, each time with one limit fewer: the screen, the graphics card,
+  the network, the D-Bus filter, system calls, folders and so on. It then names the limit it can't do without, or
+  says that the sandbox probably isn't the reason. Nothing is saved while it looks.
+- **Allow That** lifts that one limit and keeps the others.
+- **Undo the Change**, or **It's Fine** to only take the mark away.
+
+For a change of an AppArmor profile, **Show the Profile** leads to what it denied.
+
+### The report
 
 The report says which versions and protections you have, and for the app: its policy, what AppArmor or SELinux
 denied it, which files it looked for in vain, a test of its sandbox and its latest changes. The names of

@@ -237,7 +237,7 @@ def test_cli_plan_and_saved_plan_digest(_isolated_policy_layers, tmp_path, monke
     out = tmp_path / "plan.json"
     assert cli.main(["--plan", "--out", str(out)]) == 2
     text = capsys.readouterr().out
-    assert "1 change:" in text and "[Launcher] Wrap App's launcher" in text
+    assert "1 change:" in text and "[Launcher] Start App in its sandbox every time" in text
     saved = json.loads(out.read_text())
     assert saved["version"] == 1 and saved["items"][0]["op"] == "install"
 

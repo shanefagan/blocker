@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import undo_all
+from blocker import problems, undo_all
 from blocker.backends.history_db import (
     ChangeRecord,
     HistoryDB,
@@ -31,6 +31,7 @@ from blocker.backends.history_db import (
 )
 from blocker.backends.polkit import ChangeQueue
 from blocker.i18n import N_, tr, trn
+from blocker.models import DesktopApp
 from blocker.ui.diff_dialog import DiffHighlighter
 from blocker.ui.widgets import (
     FlowRow,
@@ -98,6 +99,7 @@ class HistoryPage(QWidget):
     """Browse recorded SQLite changes over time, correlate denials/crashes, and revert."""
 
     stateRestored = Signal()
+    problemRequested = Signal(int)  # what can be done about a change, by its ID
 
     def __init__(self, db: HistoryDB, queue: ChangeQueue, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -105,6 +107,7 @@ class HistoryPage(QWidget):
         self.queue = queue
         self._revert_worker: _RevertWorker | None = None
         self._records: list[ChangeRecord] = []
+        self._apps: list[DesktopApp] = []  # for their names
         self._displayed: list[ChangeRecord] = []
         self._filter_key = "all"
 
@@ -138,7 +141,6 @@ class HistoryPage(QWidget):
         bar.addWidget(scan_btn)
 
         self.revert_prob_btn = QPushButton(tr("↺ Undo All Problems"))
-        self.revert_prob_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 12px; }")
         self.revert_prob_btn.clicked.connect(self._revert_all_problematic)
         bar.addWidget(self.revert_prob_btn)
         self.undo_all_btn = QPushButton(tr("Put Everything Back…"))
@@ -199,6 +201,14 @@ class HistoryPage(QWidget):
         insp.body_layout.addLayout(head_row)
         act_row = FlowRow(8)
 
+        self.what_btn = QPushButton(tr("What Can I Do?"))
+        self.what_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 14px; }")
+        self.what_btn.clicked.connect(
+            lambda: (rec := self._selected_record()) is not None and self.problemRequested.emit(rec.id)
+        )
+        self.what_btn.setVisible(False)
+        act_row.addWidget(self.what_btn)
+
         self.flag_btn = QPushButton(tr("Mark as a Problem…"))
         self.flag_btn.clicked.connect(self._flag_selected_problematic)
         act_row.addWidget(self.flag_btn)
@@ -208,7 +218,6 @@ class HistoryPage(QWidget):
         act_row.addWidget(self.stage_undo_btn)
 
         self.revert_now_btn = QPushButton(tr("↺ Undo This Change"))
-        self.revert_now_btn.setStyleSheet("QPushButton { font-weight: bold; padding: 5px 14px; }")
         self.revert_now_btn.clicked.connect(self._revert_selected_now)
         act_row.addWidget(self.revert_now_btn)
 
@@ -241,8 +250,11 @@ class HistoryPage(QWidget):
         ufw_blocks = read_recent_ufw_blocks(limit=25)
         self.apply_history_snapshot(records, ufw_blocks)
 
-    def apply_history_snapshot(self, records: list[ChangeRecord], ufw_blocks: list[str]) -> None:
+    def apply_history_snapshot(
+        self, records: list[ChangeRecord], ufw_blocks: list[str], apps: list[DesktopApp] | None = None
+    ) -> None:
         self._records = records
+        self._apps = self._apps if apps is None else apps
         total = len(self._records)
         active = sum(1 for r in self._records if r.can_revert and r.is_revert_of is None)
         prob = sum(1 for r in self._records if r.status == "problematic")
@@ -314,9 +326,11 @@ class HistoryPage(QWidget):
             self.table.setItem(row, 3, QTableWidgetItem(rec.subject))
 
             summary = rec.title
-            if rec.problem_reason and rec.status == "problematic":
-                summary = f"{rec.title}  —  ⚠ {rec.problem_reason}"
-            self.table.setItem(row, 4, QTableWidgetItem(summary))
+            if problem := problems.explain(rec, self._apps):
+                summary = f"⚠ {problem.title}. {problem.detail}  —  {rec.title}"
+            item = QTableWidgetItem(summary)
+            item.setToolTip(summary)
+            self.table.setItem(row, 4, item)
 
             st_map = {
                 "applied": (tr("● Applied"), "green"),
@@ -350,6 +364,7 @@ class HistoryPage(QWidget):
             self.revert_now_btn.setEnabled(False)
             self.stage_undo_btn.setEnabled(False)
             self.flag_btn.setEnabled(False)
+            self.what_btn.setVisible(False)
             return
 
         rec = self._displayed[row]
@@ -360,12 +375,15 @@ class HistoryPage(QWidget):
             "reverted": (tr("Undone"), "gray"),
         }
         self.sel_badge.set_badge(*bmap.get(rec.status, (rec.status, "gray")))
-        self.diff_view.setPlainText(self.db.format_change_diff(rec))
+        problem = problems.explain(rec, self._apps)
+        said = f"{problem.title}. {problem.detail}" if problem is not None else ""
+        self.diff_view.setPlainText(self.db.format_change_diff(rec, said))
 
         can_undo = rec.can_revert
         self.revert_now_btn.setEnabled(can_undo)
         self.stage_undo_btn.setEnabled(can_undo and rec.layer != "bwrap")
         self.flag_btn.setEnabled(can_undo and rec.status != "problematic")
+        self.what_btn.setVisible(rec.status == "problematic")
 
     def _run_problem_scan(self) -> None:
         findings = self.db.scan_system_for_problematic_changes()

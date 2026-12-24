@@ -39,9 +39,9 @@ socket.gethostname = lambda: "workstation"  # the flow map names the host
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from blocker import review  # noqa: E402
+from blocker import problems, review  # noqa: E402
 from blocker.backends import audit_log, log_digest, netmon_client  # noqa: E402
-from blocker.backends.history_db import ChangeRecord  # noqa: E402
+from blocker.backends.history_db import ChangeRecord, HistoryDB, IncidentRecord  # noqa: E402
 from blocker.backends.mac import MacSupport  # noqa: E402
 from blocker.backends.risk import Reason, Risk, assess, protection_label  # noqa: E402
 from blocker.backends.system_posture import PostureCheck, SystemPostureReport  # noqa: E402
@@ -63,6 +63,7 @@ from blocker.models import (  # noqa: E402
 from blocker.plan import Plan  # noqa: E402
 from blocker.ui import main_window  # noqa: E402
 from blocker.ui.audit_log_dialog import LogInfo  # noqa: E402
+from blocker.ui.problem_dialog import ProblemDialog  # noqa: E402
 
 NOW = time.time()
 GROUPS = [("video", "GPU & V4L2 camera nodes"), ("audio", "direct ALSA sound devices")]
@@ -336,7 +337,7 @@ def demo_posture() -> SystemPostureReport:
 
 def demo_changes() -> list[ChangeRecord]:
     rows = [
-        (6, "launcher", "org.kde.ktorrent", "Wrap KTorrent's launcher (plan)", "applied"),
+        (6, "bwrap", "org.kde.ktorrent", "Start KTorrent in its sandbox", "applied"),
         (5, "apparmor", "signal-desktop", "Set signal-desktop to enforce", "applied"),
         (4, "ufw", "ufw", "UFW ALLOW 6881/tcp from Anywhere (KTorrent inbound)", "applied"),
         (3, "apparmor", "ghostty", "Set ghostty to enforce", "problematic"),
@@ -347,7 +348,8 @@ def demo_changes() -> list[ChangeRecord]:
     for i, layer, subject, title, status in rows:
         rec = ChangeRecord(i, NOW - (7 - i) * 5400, layer, subject, title, status, txid=f"20261219T1{i}0000-demo{i}")
         if status == "problematic":
-            rec.problem_reason = "AppArmor denied exec of /usr/bin/arch-update right after the change"
+            rec.problem_reason = "DENIED exec on /usr/bin/arch-update for profile 'ghostty'"
+            rec.incidents = [IncidentRecord(1, NOW, i, problems.DENIED, subject, rec.problem_reason, False)]
         out.append(rec)
     return out
 
@@ -658,6 +660,17 @@ def main() -> int:
     shot("history-rollback")
     win.switch_to_page(5)
     shot("system-posture")
+    problems.last_words = lambda _problem: "qt.qpa.xcb: could not connect to display :0"
+    crash = IncidentRecord(2, NOW, 1, problems.CLOSED, "org.gimp.GIMP", "exited in 0.17s with status 134", False)
+    change = ChangeRecord(1, NOW, "bwrap", "org.gimp.GIMP", "Start GIMP in its sandbox", "problematic")
+    change.incidents = [crash]
+    closed = problems.explain(change, demo_apps())
+    window = ProblemDialog(closed, HistoryDB())
+    window.resize(660, 400)
+    window.show()
+    app.processEvents()
+    window.grab().save(str(OUT / "what-can-i-do.png"))
+    print(OUT / "what-can-i-do.png")
     win._shutdown_workers()
     win.close()
     return 0
