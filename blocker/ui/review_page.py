@@ -39,8 +39,10 @@ KIND_BADGES = {
     "plan": (tr("Put back"), "amber"),
     "problem": (tr("Problem"), "red"),
     "fix": (tr("In the way"), "amber"),
+    "kept": (tr("In the way"), "amber"),
     "ai": (tr("✦ AI suggestion"), "blue"),
     "sandbox": (tr("Sandbox"), "purple"),
+    "hold": (tr("Kernel"), "green"),
     "enforce": (tr("Kernel"), "green"),
     "remove": (tr("Unused"), "gray"),
     "cleanup": (tr("Clean up"), "teal"),
@@ -669,18 +671,18 @@ class ReviewPage(QWidget):
             "ai": tr("Accept This (A)"),
             "sandbox": tr("Sandbox It (A)"),
             "fix": trn("Allow {n} (A)", "Allow {n} (A)", n).format(n=n),
+            "kept": trn("Allow {n} (A)", "Allow {n} (A)", n).format(n=n) if card.items else tr("Only Log (A)"),
+            "hold": tr("Hold Them (A)"),
             "plan": trn("Put {n} Back (A)", "Put {n} Back (A)", n).format(n=n),
             "enforce": trn("Enforce {n} (A)", "Enforce {n} (A)", n).format(n=n),
             "remove": trn("Remove {n} (A)", "Remove {n} (A)", n).format(n=n),
             "cleanup": trn("Clean Up {n} (A)", "Clean Up {n} (A)", n).format(n=n),
         }[card.kind]
-        if card.items and not n:
-            text = tr("Tick What You Want")
-        self.accept_btn.setText(text)
-        self.accept_btn.setEnabled(bool(n) or not card.items)
+        self.accept_btn.setText(text if card.ready else tr("Tick What You Want"))
+        self.accept_btn.setEnabled(card.ready)
 
     def _items_changed(self) -> None:
-        if self._decisions[self._at] == ACCEPT and not self._round[self._at].chosen:
+        if self._decisions[self._at] == ACCEPT and not self._round[self._at].ready:
             self._decisions[self._at] = ""
         self._update_card()
 

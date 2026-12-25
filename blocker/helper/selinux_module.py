@@ -36,10 +36,10 @@ NAME_RE = re.compile(r"^blocker_[a-z0-9_]{1,40}_[0-9a-f]{8}\Z")
 _PATH_RE = re.compile(r"^/[A-Za-z0-9_./+@-]+\Z")
 
 # Limit -> what the app's domain may not do
-_SOCKETS = ("tcp_socket", "udp_socket", "rawip_socket", "icmp_socket", "sctp_socket", "dccp_socket", "packet_socket")
+SOCKETS = ("tcp_socket", "udp_socket", "rawip_socket", "icmp_socket", "sctp_socket", "dccp_socket", "packet_socket")
 _READ = "(read write append open)"
 LIMITS: dict[str, tuple[str, ...]] = {
-    "network": tuple(f"self ({cls} (create))" for cls in _SOCKETS),
+    "network": tuple(f"self ({cls} (create))" for cls in SOCKETS),
     "camera": (f"v4l_device_t (chr_file {_READ})",),
     "usb": (f"usb_device_t (chr_file {_READ})",),
     "keys": tuple(

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 Name:           blocker
-Version:        0.39.0
+Version:        0.40.0
 Release:        1%{?dist}
 Summary:        Per-app permissions for native Linux apps (Bubblewrap, AppArmor, firewall)
 BuildArch:      noarch
@@ -160,6 +160,9 @@ fi
 %{_mandir}/man1/blocker.1*
 
 %changelog
+* Fri Dec 25 2026 Shane Fagan <shane@performativenonsense.com> - 0.40.0-1
+- What SELinux denied, and what to do about it
+
 * Thu Dec 24 2026 Shane Fagan <shane@performativenonsense.com> - 0.39.0-1
 - What to do when an app doesn't start in its sandbox
 

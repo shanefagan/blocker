@@ -13,11 +13,14 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 from blocker import exits, selfcheck
 from blocker.backends.history_db import HistoryDB
 from blocker.i18n import count
+
+if TYPE_CHECKING:
+    from blocker.models import DesktopApp
 
 SIGNATURE_NAMESPACE = "blocker-rules"
 
@@ -619,8 +622,39 @@ def _monitor(switch: str) -> int:
     return 0
 
 
+def _selinux_found(app: DesktopApp) -> list[str]:
+    """What SELinux's log says about an app's limits, and the command for what may be done about it."""
+    from blocker.backends import selinux_log
+    from blocker.problems import ago
+
+    s = app.selinux
+    if s.found is None:
+        return []
+    if s.found.unreadable:
+        return ["", f"What it was denied can't be said: {s.found.unreadable}."]
+    out, tried = [""], s.found.tried
+    if tried:
+        verb = "would have been blocked" if s.log_only else "was blocked"
+        out.append(f"What it tried and {verb} in the last {selinux_log.DAYS} days, since its limits are as they are:")
+        out += [f"  {x:<9}{count(hit.count, 'time')}, last {ago(hit.last_ts)}" for x, hit in sorted(tried.items())]
+        rest = " ".join(x for x in s.limits if x not in tried)
+        out.append("To let it, and keep the other limits:" if rest else "To let it:")
+        out.append(f"  blockerctl selinux {app.app_id} " + (f"enforce {rest}" if rest else "off"))
+    else:
+        out.append(f"It tried nothing that these limits block in the last {selinux_log.DAYS} days.")
+    if "keys" in s.limits and "keys" not in tried:
+        out.append("(SELinux usually doesn't log when keys are read.)")
+    if s.found.amiss:
+        out += ["", "⚠ Also denied, though no limit is about it and other apps may do it:"]
+        out += [f"  {d.permissions} {d.kind} {d.target_type}  {count(d.count, 'time')}" for d in s.found.amiss[:10]]
+        out.append(f"Please report it: blockerctl report {app.app_id}")
+        if not s.log_only:
+            out.append(f"Until that is corrected, only log: blockerctl selinux {app.app_id} log")
+    return out
+
+
 def _selinux(app_id: str, mode: str | None, limits: list[str]) -> int:
-    from blocker.backends import selinux
+    from blocker.backends import selinux, selinux_log
     from blocker.backends.polkit import ChangeQueue
 
     if not selinux.usable():
@@ -629,9 +663,13 @@ def _selinux(app_id: str, mode: str | None, limits: list[str]) -> int:
     apps = [a for a in _discover()[0] if a.selinux is not None]
     if not app_id:
         shown = [a for a in apps if a.selinux.limits or a.selinux.missing]
+        selinux_log.look(shown)
         for a in shown:
             s = a.selinux
             print(f"{a.app_id:<44} {'logs' if s.log_only else 'holds'} {', '.join(s.limits) or 'nothing'}")
+            if s.found is not None and (s.found.tried or s.found.amiss):
+                tried = ", ".join(sorted(s.found.tried)) or "something else"
+                print(f"{'':<44} it tried to use: {tried} (blockerctl selinux {a.app_id})")
             if s.missing:
                 print(f"{'':<44} ⚠ chosen, but not in the kernel: {', '.join(s.missing)}")
         if not shown:
@@ -647,6 +685,9 @@ def _selinux(app_id: str, mode: str | None, limits: list[str]) -> int:
         s = app.selinux
         print(f"{app.name}: SELinux {'logs' if s.log_only else 'holds'} {', '.join(s.limits) or 'nothing'}")
         print("Programs: " + ", ".join(s.programs))
+        selinux_log.look([app])
+        for line in _selinux_found(app):
+            print(line)
         return 0
     if unknown := sorted(set(limits) - set(selinux.FIELDS)):
         sys.stderr.write(f"Unknown limit {', '.join(unknown)}; choose from {', '.join(selinux.FIELDS)}\n")
@@ -718,6 +759,7 @@ def _copy_settings(app_id: str) -> int:
 
 
 def _permissions(app_id: str, *, as_json: bool) -> int:
+    from blocker.backends import selinux_log
     from blocker.backends.bwrap import load_bwrap_profile
     from blocker.permissions import as_dicts, enforced_label, launch_mode, launch_summary, permission_rows
     from blocker.suggestion_apply import target_profile
@@ -729,6 +771,7 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
         return 1
     launch = launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap)
     aa = target_profile([p for f in app.matched_apparmor if (p := profiles.get(f))], app)
+    selinux_log.look([app])
     rows = permission_rows(load_bwrap_profile(app), launch, aa, app)
     summary = launch_summary(app.name, launch, aa, len(app.outside_sandbox))
     if as_json:

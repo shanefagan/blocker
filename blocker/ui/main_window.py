@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker import APP_NAME, __version__, policy_render, problems, review, settings
-from blocker.backends import launcher_exec, log_digest, netmon_client, userns
+from blocker.backends import launcher_exec, log_digest, netmon_client, selinux_log, userns
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
     is_apparmor_service_active,
@@ -207,6 +207,7 @@ class _StateRefreshWorker(QThread):
             ebpf_traffic=self._ebpf_traffic,
         )
         apply_coverage(apps)  # instances of wrapped apps running outside their sandbox
+        selinux_log.look(apps)
         bwrap_ok = is_bwrap_available()
         bwrap_blocked = userns.blocked()
         complain_activity = scan_complain_activity(window_days=7) if mac.apparmor else {}

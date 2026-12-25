@@ -20,9 +20,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from blocker import permission_edit, policy, policy_render, problems, recommend, settings, suggestion_apply, suggestions
 from blocker import plan as planning
-from blocker import problems, recommend, settings, suggestion_apply, suggestions
-from blocker.backends import drives, userns
+from blocker.backends import drives, selinux, selinux_log, userns
 from blocker.backends import risk as risk_rating
 from blocker.backends.apparmor import AA_INSTALL_FLAGS_FILE, update_blocker_flags_conf_text
 from blocker.backends.enforce_advisor import assess_promotion
@@ -40,6 +40,7 @@ ROUND = 10  # cards in one sitting
 IDLE_DAYS = 90
 WATCHED_DAYS = 30  # before "never opened" means something
 LATER_DAYS = 7
+TRIAL_DAYS = selinux_log.DAYS  # SELinux's limits only log for this long before the question is whether to hold them
 NEVER_KEY, LATER_KEY = "review_never", "review_later"
 # How much of what an app could do each protection label holds back
 HELD = {
@@ -95,7 +96,7 @@ class Level:
 
 @dataclass
 class Card:
-    kind: str  # problem | plan | fix | ai | sandbox | enforce | remove | cleanup
+    kind: str  # problem | plan | fix | kept | ai | sandbox | hold | enforce | remove | cleanup
     key: str  # the same thing has the same key next time
     title: str
     lead: str  # one sentence: what accepting does
@@ -120,11 +121,25 @@ class Card:
         return [i for i in self.items if i.on]
 
     @property
+    def ready(self) -> bool:
+        """Something to do is ticked. (Limits can also be held without an exception)"""
+        return bool(self.chosen) or not self.items or self.kind == "hold"
+
+    @property
     def summary(self) -> str:
         """The card in the list at the end: its title, or what was ticked on it."""
         names = ", ".join(i.title for i in self.chosen)
-        if self.kind == "fix":
+        if self.kind in ("fix", "kept") and self.items:
             return tr("Let {app} have {names}").format(app=self.data[0].name, names=names)
+        if self.kind == "kept":
+            return tr("Let SELinux only log for {app}").format(app=self.data[0].name)
+        if self.kind == "hold":
+            text = (
+                tr("Hold SELinux's limits on {app}, but let it have {names}")
+                if names
+                else tr("Hold SELinux's limits on {app}")
+            )
+            return text.format(app=self.data[0].name, names=names)
         if self.kind == "remove":
             return tr("Get the command to remove {names}").format(names=names)
         if self.kind == "cleanup":
@@ -137,7 +152,7 @@ class Card:
 
     @property
     def needs_password(self) -> bool:
-        if self.unblock:
+        if self.unblock or self.kind in ("kept", "hold"):
             return True
         if self.kind == "plan":
             return any(i.data.needs_root for i in self.chosen)
@@ -300,6 +315,132 @@ def _fix_cards(facts: Facts) -> list[Card]:
             )
         )
     return cards
+
+
+# What an app did when it ran into one of SELinux's limits
+_TRIED = {
+    "network": N_("{name} tried to go online"),
+    "camera": N_("{name} tried to use a camera"),
+    "usb": N_("{name} tried to use a USB device directly"),
+    "keys": N_("{name} tried to read your SSH or GPG keys"),
+}
+_LIMIT_NAMES = {
+    "network": N_("Network access"),
+    "camera": N_("Camera"),
+    "usb": N_("USB devices"),
+    "keys": N_("SSH and GPG keys"),
+}
+
+
+def _selinux_cards(facts: Facts, now: float) -> list[Card]:
+    """What SELinux's log says about the limits it holds for an app, or only logs so far. One card for each
+    program: they change the same thing."""
+    from blocker.backends.polkit import format_actions_diff
+
+    out: dict[str, Card] = {}
+    drifted = {i.subject for i in facts.plan.items} if facts.plan is not None else set()
+    for app in facts.apps:
+        layer = app.selinux
+        found = layer.found if layer is not None else None
+        if found is None or found.unreadable or layer.missing or {layer.programs[0]} & {*out, *drifted}:
+            continue
+        card = _trial_card(app, layer, facts, now) if layer.log_only else _kept_card(app, layer)
+        if card is not None:
+            card.icon, card.app_id = app.icon_name, app.app_id
+            if not card.items:
+                with contextlib.suppress(ValueError):  # the program went away meanwhile
+                    card.diff = format_actions_diff([_selinux_action(card)])
+            out[layer.programs[0]] = card
+    return list(out.values())
+
+
+def _limit_items(app: DesktopApp, layer: selinux.SelinuxConfinement) -> list[Item]:
+    """The limits it ran into, except those an administrator's policy asks for."""
+    locked: dict[str, str] = {}
+    with contextlib.suppress(policy.PolicyError, OSError):
+        locked = policy_render.locked_rows(policy_render.resolve(app.app_id, app.binary_name))
+    return [
+        Item(
+            tr(_LIMIT_NAMES[limit]),
+            trn("it tried {n} time, {when}", "it tried {n} times, last {when}", hit.count).format(
+                n=hit.count, when=problems.ago(hit.last_ts)
+            ),
+            layer.log_only,
+            limit,
+        )
+        for limit, hit in sorted(layer.found.tried.items())
+        if limit not in locked
+    ]
+
+
+def _kept_card(app: DesktopApp, layer: selinux.SelinuxConfinement) -> Card | None:
+    """SELinux denied it something: a limit you chose, or something none of them is about."""
+    if layer.found.amiss:
+        return Card(
+            "kept",
+            f"selinux-amiss:{app.app_id}",
+            tr("SELinux denies {name} more than you chose").format(name=app.name),
+            tr("Lets SELinux only log for {name}, until a newer Blocker corrects this.").format(name=app.name),
+            why=[
+                tr(
+                    "Other apps may do this, so Blocker's rules for {name} miss something. A report helps correct it."
+                ).format(name=app.name),
+                *(f"{d.permissions} {d.kind} {d.target_type}" for d in layer.found.amiss[:5]),
+            ],
+            data=(app, layer, True),
+        )
+    items = _limit_items(app, layer)
+    if not items:
+        return None
+    what = _TRIED[items[0].data] if len(items) == 1 else N_("{name} tried to use what SELinux keeps from it")
+    return Card(
+        "kept",
+        f"selinux:{app.app_id}:{','.join(i.data for i in items)}",
+        tr(what).format(name=app.name),
+        tr("SELinux didn't let it, as you chose. Tick what it may do after all."),
+        why=[tr("If everything in it works, leave this as it is.")],
+        items=items,
+        data=(app, layer, False),
+    )
+
+
+def _trial_card(app: DesktopApp, layer: selinux.SelinuxConfinement, facts: Facts, now: float) -> Card | None:
+    """Its limits only log, and did for a week in which it was used: hold them?"""
+    since = layer.found.since
+    used = bool(app.running_pids) or _last_used(facts).get(app.app_id, 0.0) > since + 86400
+    if not since or now - since < TRIAL_DAYS * 86400 or not used or layer.found.amiss:
+        return None
+    items = _limit_items(app, layer)
+    why = [
+        tr("It would have blocked these in the last week. What stays ticked, the app may go on using.")
+        if items
+        else tr("The app ran into none of them in the last week.")
+    ]
+    if "keys" in layer.limits and "keys" not in layer.found.tried:
+        why.append(tr("SELinux usually doesn't log when keys are read, so Blocker can't tell about those."))
+    names = ", ".join(tr(_LIMIT_NAMES[x]) for x in layer.limits)
+    return Card(
+        "hold",
+        f"selinux-hold:{app.app_id}",
+        tr("SELinux's limits on {name} are ready").format(name=app.name),
+        tr("So far it only logs these: {limits}. If you accept, it blocks them.").format(limits=names)
+        if not items
+        else tr("So far it only logs these: {limits}. If you accept, it blocks those not ticked below.").format(
+            limits=names
+        ),
+        why=why,
+        items=items,
+        confines={} if items else {app.app_id: "Sandbox + kernel" if app.is_bwrap_overridden else "Kernel limits"},
+        data=(app, layer, False),
+    )
+
+
+def _selinux_action(card: Card) -> PrivilegedAction:
+    _app, layer, log_only = card.data
+    lifted = {i.data for i in card.chosen}
+    return selinux.confine_action(
+        layer, [x for x in layer.limits if x not in lifted], log_only=log_only, tag="(review)"
+    )
 
 
 def _ai_cards(facts: Facts) -> list[Card]:
@@ -567,9 +708,11 @@ def cards(facts: Facts, now: float | None = None) -> list[Card]:
     busy = {p.filename for c in ai if (p := _profile_of(next(a for a in facts.apps if a.app_id == c.app_id), facts))}
     if facts.plan is not None:
         busy |= {i.subject for i in facts.plan.items if i.layer in ("copy", "mode")}
+    denied = _selinux_cards(facts, now)
     first = [c for c in (*_problem_cards(facts), *_fix_cards(facts), _plan_card(facts), *ai) if c is not None]
+    first += [c for c in denied if c.kind == "kept"]
     before = level(facts)
-    rest = [*_sandbox_cards(facts, now), _enforce_card(facts, busy)]
+    rest = [*_sandbox_cards(facts, now), _enforce_card(facts, busy), *(c for c in denied if c.kind == "hold")]
     confining = sorted(
         (c for c in rest if c is not None),
         # Those other people run every day come before a sandbox you made and haven't switched on
@@ -655,6 +798,8 @@ def root_actions(accepted: list[Card]) -> list[PrivilegedAction]:
             prof = card.data[1]
             rules = allow_in_apparmor(prof.managed_overrides, grants)
             actions += suggestion_apply.profile_actions(prof, rules, prof.mode, "(review)")
+        elif card.kind in ("kept", "hold"):
+            actions.append(_selinux_action(card))
         elif card.kind == "ai":
             sug, todo = card.data
             actions += todo.apparmor_actions
@@ -719,6 +864,8 @@ def _do(card: Card, facts: Facts, db: HistoryDB | None) -> None:
             profile = missing_files.allow(load_bwrap_profile(app), grants)
             save_bwrap_profile(profile, title=card.summary, db=db)
         missing_files.forget(app.app_id)
+    elif card.kind in ("kept", "hold"):
+        permission_edit.allow(card.data[0], [i.data for i in card.chosen], db)
     elif card.kind == "ai":
         sug, todo = card.data
         if todo.bwrap_after is not None:
@@ -759,7 +906,7 @@ def apply(accepted: list[Card], facts: Facts, queue: ChangeQueue) -> Outcome:
     running = [
         c.data[0].name
         for c in accepted
-        if c.kind in ("sandbox", "fix") and c.data[0].running_pids and c.summary in out.done
+        if c.kind in ("sandbox", "fix", "kept", "hold") and c.data[0].running_pids and c.summary in out.done
     ]
     if running:
         out.notes.append(tr("Close and start again, so the change applies: {names}").format(names=", ".join(running)))

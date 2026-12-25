@@ -56,11 +56,48 @@ want "for whom it has what was denied" "denied create tcp_socket" as blockerctl 
 want "without the names of files" "^0$" as sh -c 'blockerctl report org.example.lab-reader | grep -c id_test'
 want "status counts them" "SELinux \(enforcing, 2 apps limited\)" as blockerctl status
 
+say "What SELinux denied, and what may be done about it"
+# Accepts the card about lab-fetch, with everything on it ticked
+accept=(as python3 -c 'from blocker import review
+from blocker.backends import selinux_log
+from blocker.backends.polkit import ChangeQueue
+from blocker.backends.unused_apps import UnusedReport
+from blocker.cli import _discover
+apps, _ = _discover()
+selinux_log.look(apps)
+facts = review.Facts(apps, {}, {}, {}, UnusedReport(), bwrap_ok=False)
+card = next(c for c in review.cards(facts) if c.kind == "kept" and c.app_id == "org.example.lab-fetch")
+for item in card.items:
+    item.on = True
+out = review.apply([card], facts, ChangeQueue())
+print(card.title, "|", card.summary, "|", "done" if out.ok else out.failed)')
+want "the limit it ran into is named" "^  network +[0-9]+ times?, last today" as blockerctl selinux org.example.lab-fetch
+want "with the command that lifts it" "^  blockerctl selinux org.example.lab-fetch off$" as blockerctl selinux org.example.lab-fetch
+want "its permissions say so" "Network access +Blocked +Kernel +.*the app tried [0-9]+ time" as blockerctl permissions org.example.lab-fetch
+want "that keys aren't logged is said" "doesn't log when keys are read" as blockerctl selinux org.example.lab-reader
+want "the card says it" "lab-fetch tried to go online \| Let lab-fetch have Network access \| done" "${accept[@]}"
+want "and lifts it" "got [1-5].." "${fetch[@]}"
+want "nothing else is limited" "lab-fetch: SELinux holds nothing$" as blockerctl selinux org.example.lab-fetch
+want "undone" "[Rr]evert" as blockerctl revert last
+want "it is denied again" "Could not connect|Failed to connect" "${fetch[@]}"
+echo film > /tmp/lab-film; chcon -t samba_share_t /tmp/lab-film
+want "a file with a label of its own" "^film$" as env lab-fetch -sS file:///tmp/lab-film
+domain=$(semodule -lfull | grep -o 'blocker_lab_fetch_[0-9a-f]*' | head -1)_t
+echo "(deny $domain samba_share_t (file (open)))" > /tmp/labgap.cil
+semodule -i /tmp/labgap.cil
+want "a right its domain lacks" "open file:///tmp/lab-film|open file /tmp/lab-film|[Cc]ouldn't open file" as env lab-fetch -sS file:///tmp/lab-film
+want "is told from the limits" "^  open file samba_share_t +1 time" as blockerctl selinux org.example.lab-fetch
+want "the card lets it only log" "SELinux denies lab-fetch more than you chose \| Let SELinux only log for lab-fetch \| done" "${accept[@]}"
+want "so it works" "^film$" as env lab-fetch -sS file:///tmp/lab-film
+semodule -r labgap; rm /tmp/lab-film
+want "back to enforcing" "[Rr]evert" as blockerctl revert last
+want "with nothing amiss" "tried nothing|network" as blockerctl selinux org.example.lab-fetch
+
 say "Log only"
 want "log mode" "lab-fetch: SELinux logs network$" as blockerctl selinux org.example.lab-fetch log
 want "works again" "got [1-5].." "${fetch[@]}"
 want "and is logged" "denied +\{ create \}.*blocker_lab_fetch" journalctl -b --no-pager -g 'avc: +denied.*blocker_lab_fetch'
-want "nothing else is denied" "^0$" sh -c "journalctl -b --no-pager -o cat -g 'avc: +denied.*scontext=[^ ]*blocker_lab' | grep -vc 'tcp_socket\|udp_socket\|ssh_home_t'"
+want "nothing else is denied" "^0$" sh -c "journalctl -b --no-pager -o cat -g 'avc: +denied.*scontext=[^ ]*blocker_lab' | grep -vc 'tcp_socket\|udp_socket\|ssh_home_t\|samba_share_t'"
 
 say "Undo"
 want "history can undo it" "[Rr]evert" as blockerctl revert last

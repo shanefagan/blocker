@@ -181,8 +181,8 @@ def test_these_changes_go_through_pkexec():
 def kernel(system, tmp_path, monkeypatch):
     """The kernel's answers: which (class, permission) the app's domain is denied, and permissive or not."""
     denied, state = set(), {"permissive": False, "loaded": True}
-    monkeypatch.setattr(selinux, "_own_context", lambda: ["u", "r", "unconfined_t", "s0"])
-    monkeypatch.setattr(selinux, "_domain", lambda name: f"u:r:{name}_t:s0" if state["loaded"] else "")
+    monkeypatch.setattr(selinux, "own_context", lambda: ["u", "r", "unconfined_t", "s0"])
+    monkeypatch.setattr(selinux, "domain", lambda name: f"u:r:{name}_t:s0" if state["loaded"] else "")
     monkeypatch.setattr(
         selinux, "allowed", lambda src, dst, cls, perm: ((dst.split(":")[2], cls) not in denied, state["permissive"])
     )

@@ -12,9 +12,13 @@ import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from blocker.helper import selinux_module as sm
 from blocker.models import AppArmorManagedOverrides, AppArmorMode, DesktopApp, PrivilegedAction
+
+if TYPE_CHECKING:
+    from blocker.backends.selinux_log import Found
 
 FS = Path("/sys/fs/selinux")
 OWN_CONTEXT = Path("/proc/self/attr/current")
@@ -44,6 +48,7 @@ class SelinuxConfinement:
     limits: list[str] = field(default_factory=list)  # held by the kernel now
     log_only: bool = False
     missing: list[str] = field(default_factory=list)  # chosen, but not what the kernel does
+    found: Found | None = None  # what the app ran into; only where the log was read (selinux_log.look)
 
     @property
     def filename(self) -> str:
@@ -63,7 +68,7 @@ class SelinuxConfinement:
         return AppArmorManagedOverrides(**{f: True for x in self.limits for f in FIELDS[x]})
 
 
-def _own_context() -> list[str]:
+def own_context() -> list[str]:
     with contextlib.suppress(OSError):
         parts = OWN_CONTEXT.read_text(encoding="utf-8").strip("\0\n ").split(":", 3)
         if len(parts) == 4:
@@ -73,7 +78,7 @@ def _own_context() -> list[str]:
 
 def usable() -> bool:
     """SELinux runs, its tools are there, and you log in as `unconfined_t` (as on Fedora's desktops)."""
-    own = _own_context()
+    own = own_context()
     return (
         (FS / "enforce").exists()
         and shutil.which("semodule", path=_TOOL_PATH) is not None
@@ -88,9 +93,9 @@ def enforcing() -> bool:
     return False
 
 
-def _domain(name: str) -> str:
+def domain(name: str) -> str:
     """The full context of an app's domain, or '' when the kernel doesn't know it."""
-    own = _own_context()
+    own = own_context()
     if not own:
         return ""
     context = f"{own[0]}:{own[1]}:{name}_t:{own[3]}"
@@ -127,7 +132,7 @@ def confinement(programs: list[str]) -> SelinuxConfinement:
     chosen = sm.read_state(sm.STORE / f"{name}.json")
     if chosen is None:
         return out
-    context = _domain(name)
+    context = domain(name)
     if context:
         for limit, (target, cls, perm) in _PROOF.items():
             with contextlib.suppress(OSError, ValueError, IndexError):

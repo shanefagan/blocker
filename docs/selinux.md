@@ -39,8 +39,25 @@ enforce: [launcher, kernel]
 
 Restart the app afterwards: a running program keeps the domain it started in.
 
-In log-only mode, `journalctl -b -g 'avc:.*blocker_'` shows what would be blocked. The distribution's
-policy keeps quiet about SSH keys, so `keys` logs nothing.
+## What it denied
+
+SELinux writes to the system's log what an app tried and wasn't allowed. Blocker reads that for the last 7
+days and says it where it helps:
+
+- **Permissions** notes it at the limit: "the app tried 3 times, last today at 13:10".
+- **Review** asks about each limit an app ran into. What you tick there, it gets, in its sandbox and its policy
+  too. **Never** keeps the limit and doesn't ask again.
+- `blockerctl selinux org.mozilla.firefox` lists it, with the command that lifts only those limits.
+
+Limits that only log are a trial. After a week in which you used the app, Review offers to hold them, except
+for those it would have needed.
+
+If SELinux denies an app something that none of the limits is about, and that other apps may do, Blocker's rules
+for it miss something. It says so, and offers to only log until that is corrected. Please report it:
+`blockerctl report APP`.
+
+The distribution's policy keeps quiet about SSH and GPG keys, so an app that was kept from them isn't noticed.
+And only an administrator's account can read the system's log; with another one, `blockerctl selinux APP` says so.
 
 ## What it does to your system
 

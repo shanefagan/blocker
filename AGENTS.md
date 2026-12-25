@@ -38,7 +38,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
   - `missing_files.py` — Files of yours that a sandbox or AppArmor keeps from an app, and the smallest change that lets it: the listener in each sandbox's launcher, what AppArmor logged, the notification. `app_link.py` — asking on the desktop and bringing Blocker up from outside it.
   - `coverage.py` — Running instances of sandboxed apps outside their sandbox.
   - `desktop_apps.py` — `.desktop` scanner joining every other signal into `DesktopApp`.
-  - `selinux.py` — SELinux limits as a kernel layer: `SelinuxConfinement` reads like an `AppArmorProfile` where permissions, plan and protection need one, and its limits come from the kernel's answers (`/sys/fs/selinux/access`), never from what was configured. `selinux_log.py` — what it denied an app, from the journal.
+  - `selinux.py` — SELinux limits as a kernel layer: `SelinuxConfinement` reads like an `AppArmorProfile` where permissions, plan and protection need one, and its limits come from the kernel's answers (`/sys/fs/selinux/access`), never from what was configured. `selinux_log.py` — what it denied an app, from the journal: `look()` sorts it into limits doing their job (`Found.tried`) and rights the app's domain lacks though other apps have them (`Found.amiss`, a bug in `helper/selinux_module.py`). A new limit in `sm.LIMITS` needs its types in `_TYPES`; a test compares them.
   - `mac.py` — Which MAC layers are usable (`detect_mac_support()`).
   - `polkit.py` — `ChangeQueue`, diff formatting, shell export, `pkexec` runner. `privileged_client.py` — the only client of the root helper.
   - `history_db.py` — SQLite ledger, inverse actions, incident detection, rollback.

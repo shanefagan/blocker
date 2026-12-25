@@ -584,6 +584,8 @@ class ApplicationsPage(QWidget):
                     item.setForeground(2, qcolor_for_variant("gray"))
                 if r.note:
                     item.setToolTip(3, note)
+                if limited and aa.found is not None and r.key in aa.found.tried:
+                    item.setForeground(3, qcolor_for_variant("amber"))
                 head.addChild(item)
                 kernel_row = kernel_holds(aa, r.key)
                 choices = choices_for(r.key, kernel_row)

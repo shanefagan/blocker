@@ -11,15 +11,25 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from blocker import policy, policy_render
 from blocker.backends.apparmor import APPARMOR_DIR, serialize_local_override, validate_profile_text
 from blocker.backends.selinux import FIELDS, SelinuxConfinement
 from blocker.backends.selinux import ROWS as SELINUX_ROWS
 from blocker.backends.selinux import override_actions as selinux_actions
-from blocker.models import AppArmorManagedOverrides, AppArmorMode, AppArmorProfile, BwrapProfile, PrivilegedAction
+from blocker.models import (
+    AppArmorManagedOverrides,
+    AppArmorMode,
+    AppArmorProfile,
+    BwrapProfile,
+    DesktopApp,
+    PrivilegedAction,
+)
 from blocker.permissions import XDG_ORDER
+
+if TYPE_CHECKING:
+    from blocker.backends.history_db import HistoryDB
 
 KERNEL_SUFFIX = ", also in kernel"
 Pairs = tuple[tuple[str, Any], ...]
@@ -181,6 +191,23 @@ def apply_choices(
         if new_ov is not None:
             _set(new_ov, c.kernel)
     return new_bw, new_ov
+
+
+def allow(app: DesktopApp, rows: list[str], db: HistoryDB | None = None) -> None:
+    """Let an app have these permissions again, in its sandbox and its policy, so that neither blocks them or
+    asks the kernel to. What the kernel holds now is changed by the caller, with root's help."""
+    from blocker.backends.bwrap import load_bwrap_profile, save_bwrap_profile
+
+    if not rows or not (app.has_saved_bwrap or app.is_bwrap_overridden):
+        return  # no settings of its own: only the kernel holds these
+    before = load_bwrap_profile(app)
+    picks = [choices_for(row, True)[0] for row in rows]
+    # (the first field is the one that blocks; an app that may use the internet only keeps that)
+    after, _ = apply_choices(before, None, [p for p in picks if _get(before, p.bwrap[0][0]) != p.bwrap[0][1]])
+    if after != before:
+        save_bwrap_profile(after, title=f"Changed permissions of {app.name}", db=db)
+    if policy_render.policy_enabled():
+        policy_render.record_kernel_choices(app.app_id, {policy_render.ROW_TO_POLICY[row]: False for row in rows})
 
 
 def kernel_holds(aa: AppArmorProfile | SelinuxConfinement | None, key: str) -> bool:

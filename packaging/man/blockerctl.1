@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.39.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.40.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -114,6 +114,7 @@ List what SELinux holds for your apps, or change it for one: hold these limits, 
 would block, or remove them. The limits are
 .BR network ", " camera ", " usb " and " keys
 (SSH and GPG). Only where SELinux runs. What is printed afterwards is what the kernel denies.
+With only the app, also what it ran into in the last 7 days.
 .TP
 .BR traffic " [" \-\-days " \fIN\fR] [" \-\-json ]
 Print what each program sent and received over the last N days (default 7), from the always-on

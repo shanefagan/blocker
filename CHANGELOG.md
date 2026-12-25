@@ -4,6 +4,17 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2026-12-25
+
+Where SELinux runs: Blocker says what it denied an app, and what you can do about it.
+
+### Added
+- **Permissions** notes at each limit how often the app ran into it: "the app tried 3 times, last today at 13:10".
+- **Review** has a card for an app that tried what SELinux keeps from it. You tick what it may do after all; the other limits stay. That changes its sandbox and its policy too, so nothing brings the limit back.
+- Limits that only log are offered for real after a week in which you used the app, except for those it would have needed.
+- If SELinux denies an app more than you chose, Blocker's own rules for it miss something. It now recognises that, by asking the kernel what other apps may do, and offers to only log until it is corrected.
+- `blockerctl selinux APP` lists all of this, with the command for it.
+
 ## [0.39.0] - 2026-12-24
 
 When an app doesn't start in its sandbox, Blocker now says what to do about it.

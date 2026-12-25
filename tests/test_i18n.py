@@ -21,8 +21,7 @@ def test_extraction_finds_marked_strings_and_plurals():
     ids = {k[0] for k in msgs}
     assert "Network access" in ids  # N_() in permissions.py
     assert "Apply Changes" in ids  # tr() in the UI
-    plural = next(k for k in msgs if k[1] is not None)
-    assert plural[0].startswith("{n} running instance")
+    assert any(k[0].startswith("{n} running instance") and k[1] is not None for k in msgs)
 
 
 def test_po_compiles_to_a_catalogue_gettext_reads(tmp_path):

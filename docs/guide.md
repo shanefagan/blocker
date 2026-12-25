@@ -13,6 +13,7 @@ loses. There are cards for:
 
 - a **recommended sandbox** for an app you have
 - an app that a limit keeps from **a file of yours**
+- an app that ran into **a limit SELinux holds**, or limits that only logged for long enough
 - an AppArmor profile that ran quietly long enough to **enforce**
 - apps you **don't use**, have twice, or that are past their end of life
 - suggestions from an **AI assistant**, if you turned those on

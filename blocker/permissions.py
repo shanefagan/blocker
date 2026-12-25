@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from blocker.backends import drives
 from blocker.i18n import N_, tr, trn
@@ -63,6 +64,8 @@ class _Builder:
         self.launcher = launch in (LAUNCH_WRAPPED, LAUNCH_ON_DEMAND)
         self.aa = aa
         self.kernel_mode = aa.mode if aa is not None else None
+        found = aa.found if aa is not None and aa.filename == "SELinux" else None
+        self.tried = found.tried if found is not None else {}
         self.rows: list[Permission] = []
 
     def add(
@@ -90,7 +93,25 @@ class _Builder:
         if kernel and self.kernel_mode in (AppArmorMode.ENFORCE, AppArmorMode.COMPLAIN) and not logs:
             by.append(KERNEL)
             access = N_("Blocked")
+        if key in self.tried:
+            notes.append(tried_note(self.tried[key], only_logs=logs))
         self.rows.append(Permission(group, label, access, tuple(by), "; ".join(notes), key))
+
+
+def tried_note(tried: Any, *, only_logs: bool) -> str:
+    """How often the app ran into a limit that SELinux holds, or would hold (selinux_log.Tried)."""
+    from blocker.problems import ago
+
+    text = (
+        trn(
+            "SELinux would have blocked it {n} time, {when}",
+            "SELinux would have blocked it {n} times, last {when}",
+            tried.count,
+        )
+        if only_logs
+        else trn("the app tried {n} time, {when}", "the app tried {n} times, last {when}", tried.count)
+    )
+    return text.format(n=tried.count, when=ago(tried.last_ts))
 
 
 def _use_note(app: DesktopApp | None, *uses: str) -> str:
@@ -288,6 +309,13 @@ def launch_summary(name: str, launch: str, aa: AppArmorProfile | None, outside: 
         elif aa.mode == AppArmorMode.COMPLAIN:
             only_logs = tr("SELinux only logs what it would block for this app: {limits}.")
             out.append(only_logs.format(limits=", ".join(aa.limits)))
+        if aa.found is not None and aa.found.amiss and aa.mode == AppArmorMode.ENFORCE:
+            out.append(
+                tr(
+                    "⚠ SELinux also denied it something that no limit here is about. "
+                    "If it doesn't work right, let it only log."
+                )
+            )
     elif aa is not None:
         sentence = {
             AppArmorMode.ENFORCE: tr("AppArmor profile {profile} enforces its rules."),
