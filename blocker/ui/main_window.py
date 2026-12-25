@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import importlib.util
 import logging
 import time
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker import APP_NAME, __version__, policy_render, problems, review, settings
-from blocker.backends import launcher_exec, log_digest, netmon_client, selinux_log, userns
+from blocker.backends import apparmor_lost, launcher_exec, log_digest, netmon_client, selinux_log, userns
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
     is_apparmor_service_active,
@@ -123,7 +124,7 @@ def _state(label: QLabel, tone: str, text: str) -> None:
 
 @dataclass
 class _SystemStateSnapshot:
-    lsm_ok: bool
+    lost: apparmor_lost.Lost | None
     svc_ok: bool
     svc_state: str
     profiles: list[AppArmorProfile]
@@ -195,7 +196,6 @@ class _StateRefreshWorker(QThread):
 
         mac = detect_mac_support()
         # Without a usable AppArmor nothing AppArmor-related is read or shown; Bubblewrap stands alone
-        lsm_ok = mac.apparmor
         svc_ok, svc_state = is_apparmor_service_active() if mac.apparmor else (False, "")
         profiles = load_all_profiles() if mac.apparmor else []
         ufw_state = load_ufw_state()
@@ -224,13 +224,15 @@ class _StateRefreshWorker(QThread):
         networks = load_network_view()
         view = FirewallView(backend=firewall_backend, ufw=ufw_state, firewalld=firewalld_state, networks=networks)
         profiles_by_file = {p.filename: p for p in profiles}
+        lost = apparmor_lost.look(apps, profiles_by_file, running_map)
+        holds = mac.apparmor and lost is None
         try:
             plan = build_plan(apps, profiles_by_file, bwrap_ok=bwrap_ok, bwrap_blocked=bwrap_blocked, firewall=view)
         except Exception:
             logging.getLogger(__name__).exception("Could not work out the plan")
             plan = None
         try:
-            risks = {a.app_id: app_risk(a, profiles_by_file, view, apparmor=mac.apparmor)[0] for a in apps}
+            risks = {a.app_id: app_risk(a, profiles_by_file, view, apparmor=holds)[0] for a in apps}
             unused_report = analyze_unused_apps(apps, risks)
         except Exception:
             logging.getLogger(__name__).exception("Could not analyze unused apps")
@@ -239,7 +241,7 @@ class _StateRefreshWorker(QThread):
         self.snapshotReady.emit(
             _SystemStateSnapshot(
                 mac=mac,
-                lsm_ok=lsm_ok,
+                lost=lost,
                 svc_ok=svc_ok,
                 svc_state=svc_state,
                 profiles=profiles,
@@ -266,7 +268,7 @@ class _StateRefreshWorker(QThread):
         facts = review.Facts(
             apps=apps,
             profiles=profiles_by_file,
-            labels={a.app_id: protection_label(a, profiles_by_file, apparmor=mac.apparmor) for a in apps},
+            labels={a.app_id: protection_label(a, profiles_by_file, apparmor=holds) for a in apps},
             risks=risks,
             report=unused_report,
             plan=plan,
@@ -276,6 +278,7 @@ class _StateRefreshWorker(QThread):
             bwrap_blocked=bwrap_blocked,
             denials=log_suggestions,
             problems=problems.open_problems(changes, apps),
+            lost=lost,
         )
         try:
             self.cardsReady.emit(facts, review.cards(facts))
@@ -430,6 +433,7 @@ class MainWindow(QMainWindow):
         self.rail_ebpf_lbl = QLabel("")
         self.rail_plan_lbl = QLabel("")
         self.rail_plan_lbl.linkActivated.connect(lambda _href: self._open_plan_dialog())
+        self.rail_lsm_lbl.linkActivated.connect(self.show_card)
         for lbl in (
             self.rail_plan_lbl,
             self.rail_lsm_lbl,
@@ -759,13 +763,13 @@ class MainWindow(QMainWindow):
         self._set_compact(event.size().width() < COMPACT_BELOW)
         super().resizeEvent(event)
 
-    def _apply_mac_support(self, mac: MacSupport) -> None:
+    def _apply_mac_support(self, mac: MacSupport, lost: apparmor_lost.Lost | None = None) -> None:
         """Show AppArmor features only where AppArmor is usable; Bubblewrap and UFW always stay."""
         self._mac = mac
         if self._aa_nav_btn is not None:
             self._aa_nav_btn.setVisible(mac.apparmor)
-        self.rail_lsm_lbl.setVisible(mac.apparmor)
-        self.app_page.set_apparmor_available(mac.apparmor)
+        self.rail_lsm_lbl.setVisible(mac.apparmor or apparmor_lost.news(lost) is not None)
+        self.app_page.set_apparmor_available(mac.apparmor, holds=lost is None)
         self.ufw_page.set_apparmor_available(mac.apparmor)
         self.history_page.set_apparmor_available(mac.apparmor)
         if not mac.apparmor and self.stack.currentWidget() is self.apparmor_page:
@@ -831,17 +835,19 @@ class MainWindow(QMainWindow):
         self._cached_apps = apps
         self._cached_plan = snap.plan
         self._show_plan_state(snap.plan)
-        self._apply_mac_support(snap.mac)
+        self._apply_mac_support(snap.mac, snap.lost)
         self.apparmor_page.editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
         self.app_page.aa_editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)
 
-        if snap.lsm_ok:
-            _state(self.rail_lsm_lbl, "green", tr("AppArmor on"))
+        if (lost := snap.lost) is not None:
+            text = tr("AppArmor off") if lost.how == apparmor_lost.OFF else html.escape(lost.title)
+            _state(self.rail_lsm_lbl, "red", f'{text}: <a href="{lost.key}">{tr("why")}</a>')
+            self.rail_lsm_lbl.setToolTip(lost.reason)
         else:
-            _state(self.rail_lsm_lbl, "red", tr("AppArmor off"))
-        self.rail_lsm_lbl.setToolTip(
-            tr("Its service is {state}; {n} profiles").format(state=snap.svc_state, n=len(profiles))
-        )
+            _state(self.rail_lsm_lbl, "green", tr("AppArmor on"))
+            self.rail_lsm_lbl.setToolTip(
+                tr("Its service is {state}; {n} profiles").format(state=snap.svc_state, n=len(profiles))
+            )
 
         fwd = snap.firewalld_state
         if fwd is not None and fwd.running:
@@ -886,7 +892,7 @@ class MainWindow(QMainWindow):
             observed_runs=snap.observed_runs,
             log_suggestions=snap.log_suggestions,
         )
-        self.radar_page.set_data(apps, profiles)
+        self.radar_page.set_data(apps, profiles if snap.lost is None else [])
         if snap.log_info is not None:
             self.apparmor_page.set_log_info(snap.log_info)
         self.apparmor_page.set_profiles(

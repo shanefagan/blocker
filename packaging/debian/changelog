@@ -1,3 +1,9 @@
+blocker (0.41.0-1) unstable; urgency=medium
+
+  * Notices when AppArmor has gone off, and says how to get it back
+
+ -- Shane Fagan <shane@performativenonsense.com>  Fri, 25 Dec 2026 21:24:53 +0000
+
 blocker (0.40.1-1) unstable; urgency=medium
 
   * No HTML escapes in what is shown

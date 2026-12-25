@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import json  # noqa: E402
 import socket  # noqa: E402
 import threading  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 socket.gethostname = lambda: "workstation"  # the flow map names the host
 
@@ -40,7 +41,7 @@ from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from blocker import problems, review  # noqa: E402
-from blocker.backends import audit_log, log_digest, netmon_client  # noqa: E402
+from blocker.backends import apparmor_lost, audit_log, log_digest, netmon_client  # noqa: E402
 from blocker.backends.history_db import ChangeRecord, HistoryDB, IncidentRecord  # noqa: E402
 from blocker.backends.mac import MacSupport  # noqa: E402
 from blocker.backends.risk import Reason, Risk, assess, protection_label  # noqa: E402
@@ -543,7 +544,7 @@ def demo_snapshot() -> main_window._SystemStateSnapshot:
     apps = demo_apps()
     state = audit_log.AuditLogState(running=True, readable=True, log_group="wheel", files=5)
     return main_window._SystemStateSnapshot(
-        lsm_ok=True,
+        lost=None,
         svc_ok=True,
         svc_state="active",
         profiles=demo_profiles(),
@@ -568,9 +569,22 @@ def demo_snapshot() -> main_window._SystemStateSnapshot:
 
 def demo_facts(snap: main_window._SystemStateSnapshot) -> review.Facts:
     profiles = {p.filename: p for p in snap.profiles}
-    labels = {a.app_id: protection_label(a, profiles) for a in snap.apps}
+    labels = {a.app_id: protection_label(a, profiles, apparmor=snap.lost is None) for a in snap.apps}
     risks = {a.app_id: assess(a, labels[a.app_id]) for a in snap.apps}
-    return review.Facts(snap.apps, profiles, labels, risks, snap.unused_report)
+    return review.Facts(snap.apps, profiles, labels, risks, snap.unused_report, lost=snap.lost)
+
+
+def demo_lost(snap: main_window._SystemStateSnapshot) -> apparmor_lost.Lost:
+    """AppArmor went off yesterday: an update wrote the boot entry again."""
+    limine = Path("/etc/default/limine")
+    apparmor_lost.MODULE = Path("/sys")
+    apparmor_lost.boot_options = list
+    apparmor_lost._place = lambda: SimpleNamespace(
+        file=limine, command="sudo limine-update", name="", file_with=lambda options: limine if options else None
+    )
+    held = apparmor_lost.held(snap.apps, {p.filename: p for p in snap.profiles})
+    options = ["apparmor=1", "lsm=landlock,lockdown,yama,integrity,apparmor,bpf"]
+    return apparmor_lost.explain(apparmor_lost.Note(NOW - 86400, "7.1", options, 214, held), apparmor_lost.OFF)
 
 
 def demo_monitor() -> None:
@@ -605,8 +619,12 @@ def demo_monitor() -> None:
 def main() -> int:
     demo_monitor()
 
+    gone: list[bool] = []  # AppArmor went off
+
     def refresh(worker) -> None:
         snap = demo_snapshot()
+        if gone:
+            snap.lost, snap.mac = demo_lost(snap), MacSupport()
         worker.snapshotReady.emit(snap)
         facts = demo_facts(snap)
         worker.cardsReady.emit(facts, review.cards(facts))
@@ -671,6 +689,10 @@ def main() -> int:
     app.processEvents()
     window.grab().save(str(OUT / "what-can-i-do.png"))
     print(OUT / "what-can-i-do.png")
+    gone.append(True)
+    win.resize(1200, 640)
+    win.show_card(demo_lost(demo_snapshot()).key)
+    shot("apparmor-off")
     win._shutdown_workers()
     win.close()
     return 0

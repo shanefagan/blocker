@@ -138,7 +138,7 @@ def test_every_word_a_policy_may_use_is_still_understood(tmp_path):
 @pytest.fixture
 def machine(monkeypatch):
     """One app with something to say in every field, and one with nothing."""
-    from blocker.backends import mac, netmon_client
+    from blocker.backends import apparmor_lost, mac, netmon_client
 
     busy = DesktopApp(
         app_id=APP, desktop_filename=f"{APP}.desktop", desktop_path="", name="Viewer", exec_line=EXEC,
@@ -149,6 +149,8 @@ def machine(monkeypatch):
     monkeypatch.setattr(cli, "_discover", lambda: ([busy, quiet], {}))
     monkeypatch.setattr(mac, "detect_mac_support", lambda: mac.MacSupport())
     monkeypatch.setattr(bwrap, "is_bwrap_available", lambda: True)
+    apparmor_lost._save(apparmor_lost.Note(1.0, "7.1", ["apparmor=1"], 1, {APP: "Viewer"}))
+    monkeypatch.setattr(apparmor_lost, "state", lambda running=None: apparmor_lost.OFF)
     today = time.strftime("%Y-%m-%d")
     monkeypatch.setattr(netmon_client, "daily_totals", lambda: {today: {"/usr/bin/cat": (10, 20)}})
     home = nw.TrustedNetwork("192.168.1.0/24", "aa:bb:cc:dd:ee:ff", "Home")

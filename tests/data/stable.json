@@ -296,6 +296,12 @@
     "[limits]"
    ]
   },
+  "apparmor": {
+   "options": {
+    "--off-is-fine": "flag"
+   },
+   "arguments": []
+  },
   "coverage": {
    "options": {
     "--json": "flag"
@@ -453,6 +459,14 @@
    "coverage.wrapped": "number",
    "health": "object",
    "health.apparmor_log": "text",
+   "health.apparmor_lost": "object",
+   "health.apparmor_lost.apps": "list",
+   "health.apparmor_lost.apps[]": "text",
+   "health.apparmor_lost.reason": "text",
+   "health.apparmor_lost.steps": "list",
+   "health.apparmor_lost.steps[]": "text",
+   "health.apparmor_lost.what": "text",
+   "health.apparmor_lost.worked": "text",
    "health.broken_profiles": "list",
    "health.stale_copies": "list",
    "health.unreadable_profiles": "list",

@@ -27,6 +27,7 @@ def status_report(
     firewall: str,
     last_change: Any = None,
     risks: dict[str, Any] | None = None,
+    lost: Any = None,
 ) -> dict[str, Any]:
     from blocker import policy, policy_render
     from blocker.selfcheck import blocker_version
@@ -71,6 +72,15 @@ def status_report(
         },
         "last_change": None,
     }
+    if lost is not None:  # AppArmor worked before, and you haven't said that it's meant to be off
+        here = {a.app_id for a in apps}
+        report["health"]["apparmor_lost"] = {
+            "what": lost.how,
+            "worked": time.strftime("%Y-%m-%d %H:%M", time.localtime(lost.note.seen)),
+            "apps": sorted(a for a in lost.note.apps if a in here),
+            "reason": lost.reason,
+            "steps": list(lost.steps),
+        }
     if risks is not None:
         by_score = sorted(risks.items(), key=lambda kv: (-kv[1].score, kv[0]))
         levels = Counter(r.level for r in risks.values())
@@ -120,6 +130,8 @@ def status_report(
 
 def exit_code(report: dict[str, Any]) -> int:
     cov, health = report["coverage"], report["health"]
+    if health.get("apparmor_lost"):
+        return exits.PROBLEMS
     if cov["outside_sandbox"] or cov["stale_launchers"] or health["broken_profiles"] or report["policy"]["errors"]:
         return exits.PROBLEMS
     return exits.CHANGES if report["plan"]["changes"] else exits.OK
@@ -170,6 +182,14 @@ def format_status(report: dict[str, Any]) -> str:
         lines += [f"           ⚠ {app}: {count(n, 'instance')} outside" for app, n in cov["outside_sandbox"].items()]
         lines += [f"           ⚠ {app}: launch command out of date" for app in cov["stale_launchers"]]
 
+    if gone := health.get("apparmor_lost"):
+        if gone["what"] == "no-tools":
+            text = "AppArmor's tools are gone: its profiles hold until the next start"
+        else:
+            text = f"AppArmor {'is off' if gone['what'] == 'off' else 'holds nothing'}, and worked {gone['worked']}"
+        if gone["apps"]:
+            text += f". It held {count(len(gone['apps']), 'app')}: {_few(gone['apps'])}"
+        lines += [f"Health:    ⚠ {text}.", "           See blockerctl apparmor"]
     for app, s in lay.get("selinux_apps", {}).items():
         if s["missing"]:
             gone = ", ".join(s["missing"])

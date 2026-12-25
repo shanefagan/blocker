@@ -105,6 +105,11 @@ def main(argv: list[str] | None = None) -> int:
     if args[:1] == ["--offer"] and len(args) == 2:
         missing_files.offer(args[1])
         return 0
+    if args == ["--apparmor-lost"]:
+        from blocker.backends import apparmor_lost
+
+        apparmor_lost.offer()
+        return 0
     if args[:1] == ["--once"] and len(args) > 2 and args[2] == "--":
         return _once(Path(args[1]), args[3:])
     app_id = ""
@@ -136,9 +141,17 @@ def main(argv: list[str] | None = None) -> int:
 
     launcher_exec.upgrade_entries()  # entries from older versions: let them outlive Blocker too
     t0 = time.monotonic()
-    lasts = (problems.SETTLED_S, lambda: _runs_well(app_id))
+    runner = shlex.split(_resolve_bwrap_exec_command())
+
+    def settled() -> None:
+        _runs_well(app_id)
+        with contextlib.suppress(Exception):  # nothing about the app, and it must not end for it
+            from blocker.backends import apparmor_lost
+
+            apparmor_lost.announce(runner)
+
     try:
-        returncode = run_sandboxed(profile, extra, runner=shlex.split(_resolve_bwrap_exec_command()), lasts=lasts)
+        returncode = run_sandboxed(profile, extra, runner=runner, lasts=(problems.SETTLED_S, settled))
     except (OSError, RuntimeError, ValueError) as exc:
         sys.stderr.write(f"blocker-bwrap-exec: could not start sandbox: {exc}\n")
         notify(tr("{app} didn't start").format(app=profile.app_name or app_id), str(exc))

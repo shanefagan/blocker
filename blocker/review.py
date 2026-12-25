@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from blocker import permission_edit, policy, policy_render, problems, recommend, settings, suggestion_apply, suggestions
 from blocker import plan as planning
-from blocker.backends import drives, selinux, selinux_log, userns
+from blocker.backends import apparmor_lost, drives, selinux, selinux_log, userns
 from blocker.backends import risk as risk_rating
 from blocker.backends.apparmor import AA_INSTALL_FLAGS_FILE, update_blocker_flags_conf_text
 from blocker.backends.enforce_advisor import assess_promotion
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from blocker.backends.unused_apps import UnusedGroup, UnusedReport
 
 ROUND = 10  # cards in one sitting
+LOST_SHOWN = 12  # apps on the card about AppArmor being off
 IDLE_DAYS = 90
 WATCHED_DAYS = 30  # before "never opened" means something
 LATER_DAYS = 7
@@ -70,6 +71,7 @@ class Facts:
     bwrap_ok: bool = True
     problems: list[problems.Problem] = field(default_factory=list)  # what went wrong after a change
     bwrap_blocked: bool = False  # the system keeps Bubblewrap from making sandboxes (backends.userns)
+    lost: apparmor_lost.Lost | None = None  # AppArmor worked before, and doesn't any more
 
 
 @dataclass
@@ -96,11 +98,13 @@ class Level:
 
 @dataclass
 class Card:
-    kind: str  # problem | plan | fix | kept | ai | sandbox | hold | enforce | remove | cleanup
+    kind: str  # lost | problem | plan | fix | kept | ai | sandbox | hold | enforce | remove | cleanup
     key: str  # the same thing has the same key next time
     title: str
     lead: str  # one sentence: what accepting does
     why: list[str] = field(default_factory=list)
+    reason: str = ""  # what is behind it, when that leads to
+    steps: list[str] = field(default_factory=list)  # ... what you can do yourself, one after the other
     changes: list[tuple[str, str]] = field(default_factory=list)  # (keeps | limits | loosens, text)
     diff: str = ""
     icon: str = ""
@@ -239,6 +243,45 @@ def _plan_card(facts: Facts) -> Card | None:
         why=[tr("An update or a change outside Blocker did this.")],
         items=[Item(i.change, i.reason, True, i) for i in items],
         icon="view-refresh",
+    )
+
+
+def _lost_card(facts: Facts) -> Card | None:
+    """AppArmor is off, though it worked before. Only you can turn it on again: it's the boot loader's."""
+    lost = facts.lost
+    if lost is None:
+        return None
+    now = {a.app_id: facts.labels.get(a.app_id, "") for a in facts.apps}
+    apps = [(now[app_id] == "Sandboxed", name) for app_id, name in lost.note.apps.items() if app_id in now]
+    apps.sort(key=lambda a: (a[0], a[1].lower()))
+    if lost.how == apparmor_lost.NO_TOOLS:
+        rows = []
+    else:
+        rows = [
+            (
+                "loosens",
+                (tr("{app}: only its sandbox now") if boxed else tr("{app}: nothing limits it now")).format(app=name),
+            )
+            for boxed, name in apps[:LOST_SHOWN]
+        ]
+        if len(apps) > LOST_SHOWN:
+            rows.append(("loosens", tr("and {n} more").format(n=len(apps) - LOST_SHOWN)))
+    return Card(
+        "lost",
+        lost.key,
+        lost.title,
+        lost.since(len(apps)),
+        why=[
+            tr(
+                "If it's meant to be off, choose Never. You then hear of it again only if AppArmor returns and "
+                "goes off again."
+            )
+        ],
+        reason=lost.reason,
+        steps=lost.steps,
+        changes=rows,
+        icon="security-low",
+        data=lost,
     )
 
 
@@ -709,7 +752,8 @@ def cards(facts: Facts, now: float | None = None) -> list[Card]:
     if facts.plan is not None:
         busy |= {i.subject for i in facts.plan.items if i.layer in ("copy", "mode")}
     denied = _selinux_cards(facts, now)
-    first = [c for c in (*_problem_cards(facts), *_fix_cards(facts), _plan_card(facts), *ai) if c is not None]
+    first = [_lost_card(facts), *_problem_cards(facts), *_fix_cards(facts), _plan_card(facts), *ai]
+    first = [c for c in first if c is not None]
     first += [c for c in denied if c.kind == "kept"]
     before = level(facts)
     rest = [*_sandbox_cards(facts, now), _enforce_card(facts, busy), *(c for c in denied if c.kind == "hold")]

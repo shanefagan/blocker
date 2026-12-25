@@ -66,6 +66,7 @@ CLI_COMMANDS = frozenset(
         "monitor",
         "traffic",
         "selinux",
+        "apparmor",
         "probe",
         "lint-bwrap",
         "lint",
@@ -224,6 +225,9 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_se.add_argument("app_id", nargs="?", default="", metavar="APP_ID", help="application ID (.desktop stem)")
     sp_se.add_argument("mode", nargs="?", choices=("enforce", "log", "off"), help="hold the limits, only log, or stop")
     sp_se.add_argument("limits", nargs="*", metavar="LIMIT", help="network, camera, usb, keys (default: as they are)")
+
+    sp_aa = _cmd("apparmor", "whether AppArmor works, and what to do if it did before (exit 3 then)")
+    sp_aa.add_argument("--off-is-fine", action="store_true", help="it's meant to be off: say nothing about it any more")
 
     sp_cov = _cmd("coverage", "list sandboxed apps running outside their sandbox (exit 3 if any)")
     sp_cov.add_argument("--json", action="store_true", help="print output as JSON")
@@ -653,6 +657,45 @@ def _selinux_found(app: DesktopApp) -> list[str]:
     return out
 
 
+def _apparmor(*, fine: bool) -> int:
+    from blocker import review, settings
+    from blocker.backends import apparmor_lost
+    from blocker.problems import ago
+
+    apps, profiles = _discover()
+    lost = apparmor_lost.look(apps, profiles)
+    note = apparmor_lost.load()
+    if lost is None:
+        if fine:
+            sys.stderr.write("There is nothing to put away: AppArmor works, or never did while Blocker was here\n")
+            return 1
+        if note is None:
+            print("AppArmor isn't used here.")
+        else:
+            print(
+                f"AppArmor works. {count(note.enforced, 'profile')} enforced, for {count(len(note.apps), 'app')} here."
+            )
+            for app_id, name in sorted(note.apps.items(), key=lambda x: x[1].lower()):
+                print(f"  {name} ({app_id})")
+        return exits.OK
+    if fine:
+        settings.put(review.NEVER_KEY, sorted({*settings.get(review.NEVER_KEY, []), lost.key}))
+        print("Blocker says nothing about it any more, unless AppArmor comes back and goes again.")
+        return exits.OK
+    print(f"{lost.title}. It worked {ago(note.seen)}, with Linux {note.kernel}.")
+    here = {a.app_id for a in apps}
+    if names := [f"{name} ({app_id})" for app_id, name in note.apps.items() if app_id in here]:
+        print("It held:")
+        print("\n".join(f"  {n}" for n in sorted(names, key=str.lower)))
+    print(f"\n{lost.reason}")
+    print("\n".join(f"  {n}. {step}" for n, step in enumerate(lost.steps, 1)))
+    if apparmor_lost.news(lost) is None:
+        print("\nYou said that this is fine.")
+        return exits.OK
+    print("\nIf it's meant to be off: blockerctl apparmor --off-is-fine")
+    return exits.PROBLEMS
+
+
 def _selinux(app_id: str, mode: str | None, limits: list[str]) -> int:
     from blocker.backends import selinux, selinux_log
     from blocker.backends.polkit import ChangeQueue
@@ -946,7 +989,7 @@ def _apply(saved: str, *, assume_yes: bool, diff: bool) -> int:
 
 def status_data() -> tuple[dict, list, dict]:
     """(what `status` says, the apps, the AppArmor profiles by file)"""
-    from blocker.backends import selinux, userns
+    from blocker.backends import apparmor_lost, selinux, userns
     from blocker.backends.inbound import load_firewall_view
     from blocker.backends.mac import detect_mac_support
     from blocker.backends.risk import app_risk
@@ -955,7 +998,8 @@ def status_data() -> tuple[dict, list, dict]:
     apps, profiles, plan, bwrap_ok = _current_plan()
     changes = HistoryDB().list_changes(limit=1)
     view = load_firewall_view()
-    aa_ok = detect_mac_support().apparmor
+    lost = apparmor_lost.look(apps, profiles)
+    aa_ok = detect_mac_support().apparmor and lost is None
     risks = {a.app_id: app_risk(a, profiles, view, apparmor=aa_ok)[0] for a in apps}
     report = status_report(
         apps,
@@ -968,6 +1012,7 @@ def status_data() -> tuple[dict, list, dict]:
         firewall=view.backend,
         last_change=changes[0] if changes else None,
         risks=risks,
+        lost=apparmor_lost.news(lost),
     )
     return report, apps, profiles
 
@@ -1250,6 +1295,8 @@ def run(ns: argparse.Namespace) -> int:
         return _permissions(ns.app_id, as_json=ns.json)
     if action == "monitor":
         return _monitor(ns.switch)
+    if action == "apparmor":
+        return _apparmor(fine=ns.off_is_fine)
     if action == "selinux":
         return _selinux(ns.app_id, ns.mode, ns.limits)
     if action == "traffic":

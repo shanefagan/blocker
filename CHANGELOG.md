@@ -4,6 +4,21 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.0] - 2026-12-25
+
+Blocker notices when AppArmor has gone off, says which apps have less protection, and how to get it back.
+
+### Added
+- An update can write the boot entry again without the options that turn AppArmor on, and nothing says so. Blocker now does: once in a notification, and on the **Review** page and in the side bar until you put it away.
+  - It names the apps that AppArmor held, and which of them still have their sandbox.
+  - It says what is different from before: missing boot options, an option that turns it off, another kernel, a service that didn't load the profiles, or tools that were removed.
+  - It says what to do. For Limine, GRUB and CachyOS's systemd-boot, it names the file and the command, and knows when the file is right and only the boot entries are old. For others, it gives the options to add.
+  - If you turned AppArmor off yourself, choose **Never**. It only comes up again if AppArmor returns and goes off again. Where AppArmor never ran, nothing is said.
+- `blockerctl apparmor` shows the same, `blockerctl status` mentions it and exits with 3, and `status --json` has it as `health.apparmor_lost`.
+
+### Fixed
+- When AppArmor ran but had loaded no profiles, apps were still shown as protected by it.
+
 ## [0.40.1] - 2026-12-25
 
 ### Fixed

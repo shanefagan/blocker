@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.40.1"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.41.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -108,6 +108,12 @@ Accepting suggestions from AI assistants can be turned off here, but only be tur
 .BR monitor " [" on | off | status ]
 Keep the network monitor on, now and after every boot, or turn it off. It counts traffic per
 program, not its contents.
+.TP
+.BR apparmor " [" \-\-off\-is\-fine ]
+Whether AppArmor works, and for which apps. If it worked before and doesn't now: what turned it off and what to
+do about it, with exit status 3.
+.B \-\-off\-is\-fine
+says that it's meant to be off.
 .TP
 .BR selinux " [" \fIAPP_ID " [" enforce | log | off " [" \fILIMIT ...\fR]]]
 List what SELinux holds for your apps, or change it for one: hold these limits, only log what they

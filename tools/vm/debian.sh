@@ -80,4 +80,25 @@ sandboxes_and_removal apt-get -y -q remove blocker-core
 
 say "What AppArmor denied Blocker"
 journalctl -b --no-pager -o cat -g 'apparmor="DENIED"' | grep -oE '(profile|operation|name|comm)="[^"]*"' | paste -sd' ' | sed 's/ operation=/\noperation=/g' | sort | uniq -c | sort -rn | head -25
+
+say "AppArmor goes off"
+apt-get install -y -q ./blocker-core_*.deb >>/tmp/apt.log 2>&1
+want "AppArmor works, and holds the app" "Lab-?fetch|lab-fetch" as blockerctl apparmor
+echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT apparmor=0"' > /etc/default/grub.d/99-lab.cfg
+update-grub >/dev/null 2>&1
+{
+    echo 'cd "$(dirname "$0")"; . ./lib.sh'
+    declare -f as
+    cat <<'SH'
+say "After a restart without AppArmor"
+want "the kernel doesn't have it" "^[a-z,]+$" sed 's/apparmor/-- still there --/' /sys/kernel/security/lsm
+want "status says so" "AppArmor is off, and worked 20.*It held [0-9]+ app" as blockerctl status
+want "why" "A boot option turns it off: apparmor=0" as blockerctl apparmor
+want "what to do" "1. Take this out of /etc/default/grub.d/99-lab.cfg \(GRUB_CMDLINE_LINUX_DEFAULT\): apparmor=0" as blockerctl apparmor
+want "and then" "2. Run: sudo update-grub" as blockerctl apparmor
+want "it can be meant like that" "says nothing about it any more" as blockerctl apparmor --off-is-fine
+want "then status is quiet" "^0$" sh -c 'runuser -u tester -- env HOME=/home/tester blockerctl status | grep -c "AppArmor is off"'
+exit $failed
+SH
+} > after-restart.sh
 exit $failed

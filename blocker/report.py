@@ -140,6 +140,8 @@ def _system_rows(status: dict[str, Any], red: Redactor) -> Rows:
             ("stale_copies", "are copies of an older package"))]  # fmt: skip
         rows.append(("Profiles", ", ".join(f"{n} {what}" for n, what in bad if n) or "all in order"))
         rows.append(("AppArmor's log", health.get("apparmor_log") or "unknown"))
+    if gone := health.get("apparmor_lost"):
+        rows.append(("AppArmor", red.text(f"{gone['what']}, worked {gone['worked']}: {gone['reason']}")))
     rows.append(("SELinux", layers.get("selinux") or "not used"))
     rows.append(("Firewall", layers["firewall"]))
     rows.append(

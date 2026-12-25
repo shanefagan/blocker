@@ -14,6 +14,7 @@ loses. There are cards for:
 - a **recommended sandbox** for an app you have
 - an app that a limit keeps from **a file of yours**
 - an app that ran into **a limit SELinux holds**, or limits that only logged for long enough
+- **AppArmor being off** although it worked before, and [the way back](#when-apparmor-goes-off)
 - an AppArmor profile that ran quietly long enough to **enforce**
 - apps you **don't use**, have twice, or that are past their end of life
 - suggestions from an **AI assistant**, if you turned those on
@@ -102,6 +103,23 @@ own rules for it, which go in `/etc/apparmor.d/local/`, so package updates keep 
 
 Blocker doesn't edit packaged profiles. It links or copies them, and says when the original changed.
 
+### When AppArmor goes off
+
+![AppArmor is off](screenshots/apparmor-off.png)
+
+An update can write the boot entry again without the options that turn AppArmor on. Everything then starts as
+usual, only without it. While AppArmor works, Blocker keeps a note of the kernel, its boot options and the apps
+AppArmor holds. If it doesn't work any more, Blocker says so once in a notification, and until you put it away on
+the **Review** page and in the side bar:
+
+- which apps have less protection, and which of them still have their sandbox
+- what turned it off: missing boot options, one that turns it off, another kernel, or profiles nobody loaded
+- what to do, with the options or the command to copy
+
+Blocker doesn't change boot options itself. If you turned AppArmor off yourself, choose **Never**, or run
+`blockerctl apparmor --off-is-fine`. Where AppArmor never ran, none of this appears. The notification comes at login
+with Blocker in the background, and otherwise when you next start a sandboxed app.
+
 ## Firewall
 
 UFW's rules and presets, or firewalld's zones. Mark your home network as **trusted**, and a port only it can
@@ -178,6 +196,7 @@ What the app itself printed isn't in it. Read it before you share it. Blocker se
 | Settings of sandboxed GNOME apps | `~/.local/share/blocker/gsettings/` |
 | Homes of sandboxed apps | `~/.local/share/blocker/homes/` |
 | History | `~/.local/share/blocker/history.db` |
+| How it was while AppArmor worked | `~/.local/share/blocker/apparmor_on.json` |
 | Logs of sandboxed apps | `~/.local/state/blocker/logs/` |
 | AppArmor rules and copies | `/etc/apparmor.d/local/`, `/etc/apparmor.d/blocker.*` |
 | AppArmor modes, where `aa-install` runs | `/etc/apparmor/flags.d/99-blocker.conf` |

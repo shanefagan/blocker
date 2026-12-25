@@ -188,6 +188,7 @@ class ApplicationsPage(QWidget):
         self._filtered_apps: list[DesktopApp] = []
         self._profiles_by_file: dict[str, AppArmorProfile] = {}
         self._aa_available = True
+        self._aa_holds = True  # its profiles are loaded, too
         self._ufw_state = UfwState()
         self._firewall = FirewallView()
         self._risks: dict[str, tuple[Risk, InboundReport]] = {}
@@ -1501,7 +1502,7 @@ class ApplicationsPage(QWidget):
         if hit is None:
             from blocker.backends.risk import app_risk
 
-            hit = app_risk(app, self._profiles_by_file, self._firewall, apparmor=self._aa_available)
+            hit = app_risk(app, self._profiles_by_file, self._firewall, apparmor=self._aa_holds)
             self._risks[app.app_id] = hit
         return hit
 
@@ -1519,7 +1520,7 @@ class ApplicationsPage(QWidget):
         p0 = target_profile([p for f in app.matched_apparmor if (p := self._profiles_by_file.get(f))], app)
         return protection(
             launch=launch_mode(wrapped=app.is_bwrap_overridden, saved=app.has_saved_bwrap),
-            aa_mode=p0.mode if p0 is not None and (self._aa_available or p0 is app.selinux) else None,
+            aa_mode=p0.mode if p0 is not None and (self._aa_holds or p0 is app.selinux) else None,
             outside=bool(app.outside_sandbox),
             selinux=app.selinux is not None,
         )
@@ -1806,9 +1807,9 @@ class ApplicationsPage(QWidget):
         else:
             QMessageBox.warning(self, tr("Not Changed"), msg)
 
-    def set_apparmor_available(self, on: bool) -> None:
+    def set_apparmor_available(self, on: bool, *, holds: bool = True) -> None:
         """Hide every AppArmor control when AppArmor is not usable on this machine."""
-        self._aa_available = on
+        self._aa_available, self._aa_holds = on, on and holds
         self.detail_tabs.setTabVisible(self._aa_tab_index, on)
         i = self.filter_cb.findData("aa")
         if i >= 0:

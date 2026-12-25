@@ -16,7 +16,7 @@ from PySide6.QtGui import QAction, QColor, QIcon, QPainter
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from blocker import preferences
-from blocker.backends import app_link, missing_files
+from blocker.backends import app_link, apparmor_lost, missing_files
 from blocker.backends.bwrap import _resolve_bwrap_exec_command
 from blocker.backends.mac import detect_mac_support
 from blocker.cli import GUI_PAGES
@@ -28,6 +28,7 @@ PAGE_INDEX = {
 }  # fmt: skip
 
 
+GLANCE_AFTER_MS = 5000  # the desktop is busy enough at login, and may not show notifications yet
 TRAY = "org.kde.StatusNotifierWatcher"  # what every tray on Wayland goes by, not only KDE's
 
 
@@ -105,6 +106,21 @@ class _DenialWatch(QThread):
             logging.getLogger(__name__).exception("Could not look through AppArmor's log")
 
 
+class _AppArmorGlance(QThread):
+    """At login: does AppArmor still work? Says so once if it doesn't, and keeps its note fresh if it does."""
+
+    done = Signal(object)
+
+    def run(self) -> None:
+        try:
+            lost = apparmor_lost.look()
+            if lost is not None:
+                apparmor_lost.announce(apparmor_lost.launcher_command())
+            self.done.emit(lost)
+        except Exception:
+            logging.getLogger(__name__).exception("Could not look whether AppArmor works")
+
+
 class Presence(QObject):
     """Shows the window when asked, and stays in the tray without one while that is turned on. The
     window is built when it is needed and dropped when it closes, so staying costs little."""
@@ -116,6 +132,8 @@ class Presence(QObject):
         self.tray: QSystemTrayIcon | None = None
         self._stay = False
         self._watch: _DenialWatch | None = None
+        self._lost: apparmor_lost.Lost | None = None
+        self._glance: _AppArmorGlance | None = None
         self._scheme: theme.DesktopScheme | None = None
         app.setQuitOnLastWindowClosed(False)
         self.bell = Doorbell(self)
@@ -147,6 +165,10 @@ class Presence(QObject):
         self._soon = QTimer(self, interval=1000, singleShot=True)
         self._soon.timeout.connect(self.update_tray)
         self._add_tray()
+        self._glance = _AppArmorGlance(self)
+        self._glance.done.connect(self._glanced)
+        self._app.aboutToQuit.connect(self._glance.wait)
+        QTimer.singleShot(GLANCE_AFTER_MS, self._glance.start)
         if detect_mac_support().apparmor:
             self._watch = _DenialWatch(self)
             self._watch.found.connect(self._denied)
@@ -175,6 +197,10 @@ class Presence(QObject):
         self._every.stop()
         self._watch.wait(5000)
 
+    def _glanced(self, lost: apparmor_lost.Lost | None) -> None:
+        self._lost = lost
+        self.update_tray()
+
     def _denied(self, app_ids: list[str]) -> None:
         self.update_tray()
         if preferences.find("missing-files").get():
@@ -192,12 +218,17 @@ class Presence(QObject):
         menu.addAction(tr("Quit"), self._app.quit)
 
     def update_tray(self) -> None:
-        """Say in the tray which app can't get at your files, until you have looked at it."""
+        """Say in the tray that AppArmor is gone or which app can't get at your files, until you have
+        looked at it."""
         if self.tray is None:
             return
-        waiting = missing_files.waiting()
+        lost = apparmor_lost.news(self._lost)
+        waiting = lost or missing_files.waiting()
         self._news.setVisible(bool(waiting))
-        if waiting:
+        if lost is not None:
+            self._news.setText(tr("{what}…").format(what=lost.title))
+            self._news.setData(lost.key)
+        elif waiting:
             app_id, name = waiting[0]
             self._news.setText(tr("{name} can't open some of your files…").format(name=name).replace("&", "&&"))
             self._news.setData(f"{missing_files.CARD}{app_id}")

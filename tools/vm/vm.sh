@@ -4,6 +4,7 @@
 #
 #   tools/vm/vm.sh fedora|debian-13|ubuntu-26.04 SCRIPT [FILE...]
 #
+# If the script leaves /home/tester/after-restart.sh and nothing failed, the VM restarts and runs that too.
 # What the script leaves in /home/tester/out comes back to target/vm/DISTRO/out.
 #
 # lib.sh and the files are copied next to the script in the VM. Needs qemu-system-x86, qemu-utils,
@@ -65,6 +66,16 @@ ssh "${opts[@]}" -p "$port" tester@127.0.0.1 '. /etc/os-release; echo "$PRETTY_N
 scp -q "${opts[@]}" -P "$port" -r "$(dirname "$0")/lib.sh" "$@" tester@127.0.0.1:
 code=0
 ssh "${opts[@]}" -p "$port" tester@127.0.0.1 "sudo timeout ${LIMIT:-900} bash ./$(basename "$1")" </dev/null || code=$?
+if [ $code = 0 ] && ssh "${opts[@]}" -p "$port" tester@127.0.0.1 test -e after-restart.sh; then
+    boot() { ssh "${opts[@]}" -p "$port" tester@127.0.0.1 cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
+    before=$(boot)
+    ssh "${opts[@]}" -p "$port" tester@127.0.0.1 sudo systemctl reboot 2>/dev/null || true
+    for _ in $(seq 90); do
+        now=$(boot) && [ "$now" != "$before" ] && break
+        sleep 2
+    done
+    ssh "${opts[@]}" -p "$port" tester@127.0.0.1 "sudo timeout 300 bash ./after-restart.sh" </dev/null || code=$?
+fi
 rm -rf "$work/out" # what a script leaves in out/, such as pictures of the screen
 scp -q "${opts[@]}" -P "$port" -r tester@127.0.0.1:out "$work/" 2>/dev/null || true
 exit $code

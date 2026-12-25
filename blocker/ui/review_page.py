@@ -37,6 +37,7 @@ from blocker.ui.widgets import BannerBox, StatusBadge, run_off_gui_thread
 SEEN_KEY = "review_seen"
 KIND_BADGES = {
     "plan": (tr("Put back"), "amber"),
+    "lost": (tr("Less protected"), "red"),
     "problem": (tr("Problem"), "red"),
     "fix": (tr("In the way"), "amber"),
     "kept": (tr("In the way"), "amber"),
@@ -277,6 +278,13 @@ class CardView(QFrame):
             self.body.addWidget(self._changes(card.changes))
         for item in card.items:
             self.body.addWidget(self._item(item))
+        if card.reason:
+            self.body.addSpacing(6)
+            self.body.addWidget(_label(card.reason, bold=True))
+        for n, step in enumerate(card.steps, 1):
+            lbl = _label(f"{n}.  {step}" if len(card.steps) > 1 else step)
+            lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.body.addWidget(lbl)
         for line in card.why:
             self.body.addWidget(_label(line, muted=True))
         self.body.addStretch(1)
@@ -382,6 +390,7 @@ class ReviewPage(QWidget):
         self._level_before = 0
         self._wanted = ""  # a card to show as soon as it is there
         self._alone = False  # this round is that one card: accepting it does it
+        self._copied = ""  # the card from which something was copied
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 20, 28, 20)
@@ -667,6 +676,7 @@ class ReviewPage(QWidget):
         self.level.set_levels(self._level_before, review.level(self._facts, self._accepted()))
         n = len(card.chosen)
         text = {
+            "lost": self._lost_text(card),
             "problem": tr("What Can I Do? (A)"),
             "ai": tr("Accept This (A)"),
             "sandbox": tr("Sandbox It (A)"),
@@ -680,6 +690,11 @@ class ReviewPage(QWidget):
         }[card.kind]
         self.accept_btn.setText(text if card.ready else tr("Tick What You Want"))
         self.accept_btn.setEnabled(card.ready)
+
+    def _lost_text(self, card: review.Card) -> str:
+        if card.kind != "lost" or self._copied == card.key or not (card.data.options or card.data.command):
+            return tr("Next (A)")
+        return tr("Copy the Boot Options (A)") if card.data.options else tr("Copy the Command (A)")
 
     def _items_changed(self) -> None:
         if self._decisions[self._at] == ACCEPT and not self._round[self._at].ready:
@@ -701,11 +716,19 @@ class ReviewPage(QWidget):
 
     def _decide(self, what: str) -> None:
         card = self._round[self._at]
+        if card.kind == "lost" and what == ACCEPT:  # nothing to apply: what is to be done is up to you
+            text = card.data.options or card.data.command
+            if text and self._copied != card.key:
+                QApplication.clipboard().setText(text)
+                self._copied = card.key  # and the card stays, for what else it says
+                self._update_card()
+                return
+            what = ""
         if card.kind == "problem" and what == ACCEPT:  # that has a window of its own, and nothing to apply later
             self.problemRequested.emit(card.data.change.id)
             what = ""
         self._decisions[self._at] = what
-        if card.kind == "problem" and self._alone:
+        if card.kind in ("problem", "lost") and self._alone and what == "":
             self._show_intro()
         else:
             self._go(self._at + 1)
