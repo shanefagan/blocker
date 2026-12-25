@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from blocker import app_updates
 from blocker.backends.history_db import ChangeRecord, HistoryDB
 from blocker.backends.sandbox_try import Start
 from blocker.i18n import tr, trn
@@ -86,6 +87,8 @@ def explain(rec: ChangeRecord, apps: list[DesktopApp] = (), now: float | None = 
         text = tr("In its sandbox, {when}: {how}.").format(when=ago(when, now), how=how)
         if same > 1:
             text += " " + trn("That was {n} time.", "That happened {n} times.", same).format(n=same)
+        if updated := app_updates.suspect(rec.subject, rec.created_at, when):
+            text += " " + updated
     elif last.source == DENIED:
         title = tr("AppArmor denied {app} something after this change").format(app=name)
         if m := _DENIED.search(text):

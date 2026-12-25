@@ -125,6 +125,7 @@ say "The rest of Blocker under SELinux"
 want "monitor on" "is on, now and after" as blockerctl monitor on
 sleep 3; as curl -sS -m 20 -o /dev/null $url; sleep 3
 want "monitor counts" "curl|python|firefox" as blockerctl traffic --days 1
+costs "and costs next to nothing" blocker-netmon 0.3 40
 as blockerctl probe org.example.lab-fetch | cat > /tmp/probe.log
 want "the sandbox probe passes" "PASS +keyctl" cat /tmp/probe.log
 want "no probe check fails" "^0$" grep -c FAIL /tmp/probe.log

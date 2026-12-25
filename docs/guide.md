@@ -59,7 +59,8 @@ for the reasons.
 start. **★ Recommended…** opens the card with the sandbox made for this app.
 
 - **Permissions**: what the app can reach and what holds each limit. Changes to the sandbox count from the
-  next start; changes to kernel rules show their diff and ask for your password.
+  next start; changes to kernel rules show their diff and ask for your password. If the app was updated since you
+  set this, it says from which version to which, and whether the new one ran well in its sandbox.
 - **Sandbox**: every setting of its sandbox, presets to start from, and the command behind it. **Test This
   Sandbox** starts a small program in it that tries to get out.
 - **AppArmor**: its profile, or a new one made from that of a similar app.
@@ -167,7 +168,8 @@ root, and what to do about the ones that are off.
 
 ![What Can I Do?](screenshots/what-can-i-do.png)
 
-**What Can I Do?** is on the app's page, in History and on its card in Review. It shows the last thing the app
+**What Can I Do?** is on the app's page, in History and on its card in Review. If the app was updated after it last
+worked, it says so: a new version may need something that the one before didn't. It shows the last thing the app
 said, and offers what fits:
 
 - **Try It Again** starts it in its sandbox for a few seconds. If it stays open, the problem is over.
@@ -196,6 +198,7 @@ What the app itself printed isn't in it. Read it before you share it. Blocker se
 | Settings of sandboxed GNOME apps | `~/.local/share/blocker/gsettings/` |
 | Homes of sandboxed apps | `~/.local/share/blocker/homes/` |
 | History | `~/.local/share/blocker/history.db` |
+| Versions of your apps, and when each last ran well in its sandbox | `~/.local/share/blocker/app_versions.json`, `~/.local/share/blocker/worked/` |
 | How it was while AppArmor worked | `~/.local/share/blocker/apparmor_on.json` |
 | Logs of sandboxed apps | `~/.local/state/blocker/logs/` |
 | AppArmor rules and copies | `/etc/apparmor.d/local/`, `/etc/apparmor.d/blocker.*` |

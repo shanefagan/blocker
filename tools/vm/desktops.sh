@@ -113,6 +113,7 @@ both() { # what has to work on every desktop
     want "Blocker's window lists the apps" "[0-9]+ apps · " until_there "[0-9]+ apps · " 40 here lab-read blocker
     want "nothing went wrong in it" "^0$" sh -c 'journalctl -o cat -u lab-blocker | grep -c Traceback'
     here $shot $out/$name-blocker.png >/dev/null
+    costs "an open window that nobody touches costs little" blocker 3 250
     want "a second start brings up the first" "^1$" bash -c "$(declare -f as here); desktop=$desktop display=$display sock=${sock:-}; here blocker --page settings >/dev/null; pgrep -u tester -c '^blocker$'"
     here blockerctl recommend org.gnome.TextEditor --use --strict >/dev/null
     here blockerctl recommend org.gnome.Loupe --use >/dev/null
@@ -179,13 +180,24 @@ display=$(basename "$(ls /run/user/1000/wayland-? | head -1)") sock=$(ls /run/us
 desktop_env
 want "it runs" "sway" here swaymsg -t get_version
 here blockerctl settings background on
+want "the network monitor is on" "is on, now and after" here blockerctl monitor on
 shot=grim
 both
+listening() { ss -xH state connected | grep -c /run/blocker-netmon/socket; }
+want "Blocker's window follows the monitor" "^[1-9]" until_there "^[1-9]" 20 listening
+here swaymsg workspace 2 >/dev/null
+want "but not when it can't be seen" "^0$" until_there "^0$" 20 listening
+costs "one on another workspace costs next to nothing" blocker 0.3 250
+costs "and the monitor rests with it" blocker-netmon 0.3 40
+here swaymsg workspace 1 >/dev/null
+want "and again once it can" "^[1-9]" until_there "^[1-9]" 20 listening
 want "Blocker's icon is in the tray" "StatusNotifierItem" here gdbus call --session -d org.kde.StatusNotifierWatcher \
     -o /StatusNotifierWatcher -m org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems
 here swaymsg '[app_id=blocker] kill' >/dev/null
 sleep 2
 want "closing its window leaves it there" "active" systemctl is-active lab-blocker
+sleep 5
+costs "in the tray it costs next to nothing" blocker 0.3 160
 want "an app without a sandbox can take a picture of the screen" "^0$" bash -c "$(declare -f as here); desktop=$desktop display=$display sock=$sock; here grim /tmp/x.png; echo \$?"
 want "one in a sandbox can't" "screencopy|screen-?copy|capture" here lab-in org.gnome.TextEditor grim /tmp/x.png
 logged sway 15 > $out/sway.log

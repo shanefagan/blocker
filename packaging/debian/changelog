@@ -1,3 +1,9 @@
+blocker (0.42.0-1) unstable; urgency=medium
+
+  * Next to no cost while nobody looks, and updates named as a reason
+
+ -- Shane Fagan <shane@performativenonsense.com>  Fri, 25 Dec 2026 22:34:19 +0000
+
 blocker (0.41.0-1) unstable; urgency=medium
 
   * Notices when AppArmor has gone off, and says how to get it back

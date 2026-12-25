@@ -30,6 +30,12 @@ as() {
 
 service() { systemd-run -q --pipe --wait "$@" 2>&1 | cat; } # as a system service
 
+# What Blocker may use while nobody does anything with it, in % of one processor and in MB
+costs() { # costs DESCRIPTION PROGRAM PERCENT MB [SECONDS]
+    want "$1" "^$2 .*limit" python3 idle.py "${5:-30}" --most "$2=$3,$4"
+    grep -E '% of a processor' /tmp/want.out | sed 's/^/      /'
+}
+
 set_up_user() { # a user manager that stays, and Polkit saying yes to Blocker without a password
     loginctl enable-linger tester
     mkdir -p /etc/polkit-1/rules.d

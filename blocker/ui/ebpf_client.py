@@ -46,6 +46,7 @@ class EbpfMonitorClient(QObject):
         self._notifier: QSocketNotifier | None = None
         self._switch: _SwitchWorker | None = None
         self._running = False
+        self._resting = False
         self._buffer = b""
         self._by_exe: dict[str, EbpfExeTraffic] = {}
         self._newly_seen_exes: set[str] = set()
@@ -57,7 +58,7 @@ class EbpfMonitorClient(QObject):
     @property
     def always_on(self) -> bool:
         """Connected to the service, which goes on counting when the app closes."""
-        return self._sock is not None
+        return self._sock is not None or self._resting
 
     def connect_service(self) -> bool:
         """Listen to the always-on monitor if it runs. Needs no password."""
@@ -76,6 +77,21 @@ class EbpfMonitorClient(QObject):
         self._notifier = QSocketNotifier(sock.fileno(), QSocketNotifier.Type.Read, self)
         self._notifier.activated.connect(self._on_socket)
         return True
+
+    def rest(self) -> None:
+        """Nobody sees the numbers: hang up, so that the service looks every ten seconds and not every one."""
+        if self._sock is not None:
+            running = self._running
+            self._disconnect_service()
+            self._running, self._resting = running, True
+
+    def resume(self) -> None:
+        if not self._resting:
+            return
+        self._resting = False
+        if not self.connect_service():  # it was turned off in the meantime
+            self._running = False
+            self.stateChanged.emit(False, "Off")
 
     def _disconnect_service(self) -> None:
         if self._notifier is not None:
@@ -159,6 +175,7 @@ class EbpfMonitorClient(QObject):
 
     def stop(self) -> None:
         """End the app's own monitor (its hooks detach at once), or stop listening to the service."""
+        self._resting = False
         if self._sock is not None:
             self._disconnect_service()
             return

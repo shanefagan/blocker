@@ -496,6 +496,7 @@
    "policy.errors": "list",
    "policy.every_launch": "number",
    "policy.files": "by name",
+   "policy.files{}": "number",
    "risk": "object",
    "risk.high": "list",
    "risk.high[]": "text",
@@ -561,7 +562,12 @@
    "risk.reasons": "list",
    "risk.reasons[]": "text",
    "risk.score": "number",
-   "summary": "text"
+   "summary": "text",
+   "updated": "object or nothing",
+   "updated.before": "text",
+   "updated.ran_since": "yes or no",
+   "updated.version": "text",
+   "updated.when": "text"
   },
   "risk": {
    "[]": "object",

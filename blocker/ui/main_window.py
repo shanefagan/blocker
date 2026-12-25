@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import APP_NAME, __version__, policy_render, problems, review, settings
+from blocker import APP_NAME, __version__, app_updates, policy_render, problems, review, settings
 from blocker.backends import apparmor_lost, launcher_exec, log_digest, netmon_client, selinux_log, userns
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
@@ -77,10 +77,13 @@ from blocker.ui.settings_page import SettingsPage
 from blocker.ui.ufw_page import UfwPage
 from blocker.ui.unused_page import UnusedAppsPage
 
-# The pages in the side bar: label, icon (names for Breeze first, then what Adwaita has), page number
+NETWORK_PAGES = (0, 1)  # Applications and Network show what each app has open
+LOOK_EVERY_S = 3.0  # ... and read it from /proc this often while they are open
+REST_AFTER_MS = 4000  # unseen for this long, the window stops following the network monitor
 COMPACT_BELOW = 960  # pixels of window width under which the side bar shows only icons
 COMPACT_RAIL = 64
 MIN_WIDTH = 700
+# The pages in the side bar: label, icon (names for Breeze first, then what Adwaita has), page number
 NAV_ITEMS: tuple[tuple[str, tuple[str, ...], int], ...] = (
     (N_("Review"), ("view-task", "task-due"), 7),
     (N_("Applications"), ("applications-all", "view-app-grid"), 0),
@@ -234,6 +237,7 @@ class _StateRefreshWorker(QThread):
         try:
             risks = {a.app_id: app_risk(a, profiles_by_file, view, apparmor=holds)[0] for a in apps}
             unused_report = analyze_unused_apps(apps, risks)
+            app_updates.note(apps)
         except Exception:
             logging.getLogger(__name__).exception("Could not analyze unused apps")
             risks, unused_report = {}, UnusedReport()
@@ -347,9 +351,14 @@ class MainWindow(QMainWindow):
         self._cached_ufw = UfwState()
         self._cached_apps: list[DesktopApp] = []
         self._cached_plan: Plan | None = None
+        self._aa_holds = True
         self._restyle_pending = False
         self._elf_cache: dict[str, tuple[list[str], bool]] = {}
         self._net_worker: _NetTickWorker | None = None
+        self._looked = 0.0  # when open sockets were last read
+        self._behind: set[int] = set()  # pages that don't show the newest network reports
+        self._rest_timer = QTimer(self, singleShot=True, interval=REST_AFTER_MS)
+        self._rest_timer.timeout.connect(self._rest_if_unseen)
         self._refresh_worker: _StateRefreshWorker | None = None
         self._refresh_queued = False
         self._closing = False
@@ -657,14 +666,48 @@ class MainWindow(QMainWindow):
             _state(self.rail_ebpf_lbl, "gray", tr("Network monitor off"))
         self.rail_ebpf_lbl.setToolTip(msg)
 
+    # -- while nobody looks ---------------------------------------------------------------------
+    def _seen(self) -> bool:
+        """Whether any of the window is on a screen. Minimised, covered or on another desktop, it isn't."""
+        handle = self.windowHandle()
+        return self.isVisible() and not self.isMinimized() and handle is not None and handle.isExposed()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.windowHandle().installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.Expose and watched is self.windowHandle():
+            self._seen_or_not()
+        return super().eventFilter(watched, event)
+
+    def _seen_or_not(self) -> None:
+        if not self._seen():
+            self._rest_timer.start()  # (it may only be moving)
+            return
+        self._rest_timer.stop()
+        self.ebpf.resume()
+
+    def _rest_if_unseen(self) -> None:
+        if not self._seen():
+            self.ebpf.rest()
+
     def _on_ebpf_tick(self) -> None:
-        """Lightweight 1s refresh updating network exposure without re-reading /etc/apparmor.d."""
+        """New traffic, once a second: the totals in the side bar, and every few seconds what each app has
+        open, if the page that is open shows it."""
+        if not self._seen():
+            if not self._rest_timer.isActive():
+                self._rest_timer.start()
+            return
         tx_r, rx_r = self.ebpf.total_rates
         self.rail_ebpf_lbl.setText(f"↑ {format_bytes(tx_r)}/s &nbsp; ↓ {format_bytes(rx_r)}/s")
         self.rail_ebpf_lbl.setToolTip(tr("What all apps send and receive right now"))
         self.radar_page.set_ebpf_state(True, "", tx_r, rx_r, always_on=self.ebpf.always_on)
 
-        if not self._cached_apps or self._closing:
+        page = self.stack.currentIndex()
+        if not self._cached_apps or self._closing or page not in NETWORK_PAGES:
+            return
+        if time.monotonic() - self._looked < LOOK_EVERY_S:
             return
         if self._net_worker is not None and self._net_worker.isRunning():
             return  # previous tick still scanning /proc: skip rather than queue up
@@ -674,6 +717,7 @@ class MainWindow(QMainWindow):
         worker.finished.connect(worker.deleteLater)
         worker.finished.connect(self._on_net_worker_finished)
         self._net_worker = worker
+        self._looked = time.monotonic()
         worker.start()
 
     def _on_net_worker_finished(self) -> None:
@@ -683,9 +727,18 @@ class MainWindow(QMainWindow):
         for app in self._cached_apps:
             if app.app_id in reports:
                 app.net_report = reports[app.app_id]
-        self.radar_page.set_data(self._cached_apps, self._cached_profiles)
-        if self.stack.currentIndex() == 0:
-            self.app_page.set_data(self._cached_apps, self._cached_profiles, self._cached_ufw)
+        self._behind = set(NETWORK_PAGES)
+        self._catch_up(self.stack.currentIndex())
+
+    def _catch_up(self, page: int) -> None:
+        """Give a page the newest network reports, once it is open."""
+        if page not in self._behind:
+            return
+        self._behind.discard(page)
+        if page == 1:
+            self.radar_page.set_data(self._cached_apps, self._cached_profiles if self._aa_holds else [])
+        else:
+            self.app_page.refresh_network()
 
     def _apply_chrome_style(self) -> None:
         """Rail, selected page and pending bar in the desktop's own colours (and its accent)."""
@@ -784,6 +837,8 @@ class MainWindow(QMainWindow):
             index = 0
         if 0 <= index < self.stack.count():
             self.stack.setCurrentIndex(index)
+            self._looked = 0.0
+            self._catch_up(index)
             btn = self.nav_group.button(index)
             if btn is not None:
                 btn.setChecked(True)
@@ -834,6 +889,8 @@ class MainWindow(QMainWindow):
         self._cached_ufw = ufw_state
         self._cached_apps = apps
         self._cached_plan = snap.plan
+        self._aa_holds = snap.lost is None
+        self._behind.clear()
         self._show_plan_state(snap.plan)
         self._apply_mac_support(snap.mac, snap.lost)
         self.apparmor_page.editor.set_apparmor_d_in_repo(snap.aa_d_in_repo)

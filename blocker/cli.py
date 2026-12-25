@@ -802,6 +802,7 @@ def _copy_settings(app_id: str) -> int:
 
 
 def _permissions(app_id: str, *, as_json: bool) -> int:
+    from blocker import app_updates
     from blocker.backends import selinux_log
     from blocker.backends.bwrap import load_bwrap_profile
     from blocker.permissions import as_dicts, enforced_label, launch_mode, launch_summary, permission_rows
@@ -817,6 +818,7 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
     selinux_log.look([app])
     rows = permission_rows(load_bwrap_profile(app), launch, aa, app)
     summary = launch_summary(app.name, launch, aa, len(app.outside_sandbox))
+    app_updates.note(apps)
     if as_json:
         from blocker.backends.inbound import load_firewall_view
         from blocker.backends.risk import app_risk
@@ -825,6 +827,7 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
         doc = {
             "app_id": app.app_id,
             "summary": summary,
+            "updated": app_updates.as_dict(app.app_id),
             "risk": risk.as_dict(),
             "inbound": [p.as_dict() for p in inbound.ports],
             "permissions": as_dicts(rows),
@@ -832,6 +835,8 @@ def _permissions(app_id: str, *, as_json: bool) -> int:
         print(json.dumps(doc, indent=2))
         return 0
     print(summary)
+    if updated := app_updates.in_words(app.app_id, sandboxed=app.is_bwrap_overridden or app.has_saved_bwrap):
+        print(updated)
     group = ""
     for r in rows:
         if r.group != group:

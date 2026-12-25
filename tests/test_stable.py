@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import stable_surface
 
-from blocker import cli, exits, plan, policy, policy_render
+from blocker import app_updates, cli, exits, plan, policy, policy_render
 from blocker.backends import (
     autostart_intel,
     autostart_wrap,
@@ -174,6 +174,10 @@ def machine(monkeypatch):
         app_id=APP, title="x", profile_file=Path("/x"), existed_before=False, before_profile_json="",
         after_profile_json="{}",
     )  # fmt: skip
+    policy.write_user_policy(APP, {})
+    monkeypatch.setattr(app_updates, "note", lambda apps: None)
+    monkeypatch.setattr(app_updates, "_load", lambda: {APP: [["1", 1.0], ["2", time.time() + 9]]})
+    app_updates.note_worked(APP)
 
 
 BY_NAME = ("days", "days{}", "coverage.outside_sandbox", "coverage.stale_launchers", "outside_sandbox", "stale_launchers",

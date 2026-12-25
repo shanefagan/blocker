@@ -93,6 +93,7 @@ Blocker is a **Python 3.12+ / PySide6 (Qt6)** Linux desktop app, with a Qt-free 
 22. **What 1.x keeps**: docs/stable.md says it, `tests/data/stable.json` records it, `tests/test_stable.py` holds it. Something new that others will go by is added with `just record-stable`; nothing in it is renamed or removed. A new kind of file Blocker keeps gets a sample in `tests/data/old/`.
 23. **Not only KDE**: a window is usable at 720 pixels (half a screen on Sway), icons and dark mode work without KDE's, and nothing relies on a tray. `tools/vm/desktops.sh` runs GNOME and Sway in CI; its pictures are the run's `desktops` artifact.
 24. **Good containment on a working system beats perfect containment**: when a limit breaks an app or needs a fix upstream, leave that limit out, or the app alone, rather than ship something fragile. Say plainly what isn't covered. Limits Blocker does claim must still hold (17).
+25. **Nothing to see, nothing to do**: what the window works out again and again starts only while it is seen (`MainWindow._seen`) and its page is open, and writes only what changed: filling a page anew drops what somebody is editing on it. The background process and the services poll in minutes, not seconds, with nobody connected. `tools/idle.py` measures it (`just idle`), and `costs` in `tools/vm/lib.sh` sets the limits in CI.
 
 ## Standard Verification Commands
 

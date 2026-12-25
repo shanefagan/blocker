@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from blocker import problems
+from blocker import app_updates, problems
 from blocker.backends import launcher_exec, missing_files, open_outside
 from blocker.backends.bwrap import _resolve_bwrap_exec_command, load_bwrap_profile_by_id
 from blocker.backends.history_db import HistoryDB
@@ -67,6 +67,7 @@ def _try() -> int:
 
 def _runs_well(app_id: str) -> None:
     """It has started, so what was noted when it once didn't is over."""
+    app_updates.note_worked(app_id)
     with contextlib.suppress(OSError, sqlite3.Error):
         HistoryDB().settle(problems.CLOSED, subject=app_id)
 

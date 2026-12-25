@@ -1037,8 +1037,9 @@ def test_mainwindow_radar_history_and_diff_dialog_offscreen(tmp_path, monkeypatc
     assert "other machines can connect" in ap.app_table.item(0, 4).toolTip()
     ap.filter_cb.setCurrentIndex(ap.filter_cb.findData("inbound"))
     assert [a.app_id for a in ap._filtered_apps] == ["z_net"]
-    ap._populate_inbound(zeta)
-    assert ap.inbound_layout.count() == 1
+    from PySide6.QtWidgets import QLabel
+
+    assert "27036/tcp" in ap.inbound_layout.itemAt(0).widget().findChild(QLabel).text()  # its Network tab says so
     ap.filter_cb.setCurrentIndex(0)
 
     win.queue.stage(

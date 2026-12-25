@@ -1032,7 +1032,11 @@ def _dpkg_lookup(paths: list[Path]) -> dict[str, PackageMeta]:
                         list_file.read_text(encoding="utf-8", errors="replace").splitlines()
                     )
                     metas[pkg_name] = replace(
-                        metas[pkg_name], binaries=bins, user_services=usvcs, has_system_service=has_sys
+                        metas[pkg_name],
+                        install_date=list_file.stat().st_mtime,  # dpkg writes it with every version
+                        binaries=bins,
+                        user_services=usvcs,
+                        has_system_service=has_sys,
                     )
     return {p: metas[pkg] for p, pkg in owners.items() if pkg in metas}
 

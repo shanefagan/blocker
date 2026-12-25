@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import os
 import re
 import struct
 import time
@@ -190,9 +191,8 @@ def match_exe_keys(
 
     if binary_path:
         _add(binary_path)
-        p = Path(binary_path)
-        if p.exists():
-            _add(str(p.resolve()))
+        with contextlib.suppress(OSError):
+            _add(os.path.realpath(binary_path, strict=True))
 
     for wt in wrapper_targets if wrapper_targets is not None else resolve_wrapper_targets(binary_path):
         _add(wt)
@@ -200,7 +200,8 @@ def match_exe_keys(
     bname_low = binary_name.lower()
     if len(bname_low) >= 3 and bname_low not in _GENERIC_BIN_NAMES:
         for k in available_keys:
-            if k not in seen and Path(k).name.lower() == bname_low:
+            # (no pathlib: this goes through everything that was ever online, for each app)
+            if k not in seen and k.rpartition("/")[2].lower() == bname_low:
                 seen.add(k)
                 matched.append(k)
 

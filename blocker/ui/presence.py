@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import gc
 import json
 import logging
 import os
@@ -28,6 +30,7 @@ PAGE_INDEX = {
 }  # fmt: skip
 
 
+TIDY_AFTER_MS = 2000  # after the window closed: Qt deletes it once it gets round to it
 GLANCE_AFTER_MS = 5000  # the desktop is busy enough at login, and may not show notifications yet
 TRAY = "org.kde.StatusNotifierWatcher"  # what every tray on Wayland goes by, not only KDE's
 
@@ -38,6 +41,13 @@ def tray_available() -> bool:
         return QSystemTrayIcon.isSystemTrayAvailable()
     bus = QDBusConnection.sessionBus()
     return bus.isConnected() and bool(bus.interface().isServiceRegistered(TRAY).value())
+
+
+def give_back_memory() -> None:
+    """What the window used, back to the system. Freed memory otherwise stays with the process."""
+    gc.collect()
+    with contextlib.suppress(OSError, AttributeError):  # musl has no malloc_trim
+        ctypes.CDLL(None).malloc_trim(0)
 
 
 class Doorbell(QObject):
@@ -272,6 +282,11 @@ class Presence(QObject):
             self._app.quit()
         else:
             self.update_tray()
+            QTimer.singleShot(TIDY_AFTER_MS, self, self._tidy)
+
+    def _tidy(self) -> None:
+        if self.window is None:
+            give_back_memory()
 
     def _setting_changed(self, key: str, on: bool) -> None:
         if key == "background":

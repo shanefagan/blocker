@@ -51,6 +51,10 @@ security:
 test:
     QT_QPA_PLATFORM=offscreen {{ python }} -m pytest -q -p no:cacheprovider
 
+# What the Blocker that runs here costs while nobody uses it (its limits are in tools/vm)
+idle seconds="60":
+    @/usr/bin/python3 tools/idle.py {{ seconds }}
+
 # Add what is new to the record of what 1.x keeps (docs/stable.md); refuses when something is gone
 record-stable:
     BLOCKER_RECORD_STABLE=1 {{ python }} -m pytest -q -p no:cacheprovider tests/test_stable.py -k nothing_others_go_by

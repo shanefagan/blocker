@@ -61,6 +61,7 @@ want "the plan is done" "[Ii]n sync" as blockerctl plan
 want "monitor on" "is on, now and after" as blockerctl monitor on
 sleep 3; as curl -sS -m 20 -o /dev/null $url; sleep 3
 want "monitor counts" "curl|python|apt" as blockerctl traffic --days 1
+costs "and costs next to nothing" blocker-netmon 0.3 40
 
 if [ -n "${blocked:-}" ]; then
     say "Letting Bubblewrap make sandboxes"

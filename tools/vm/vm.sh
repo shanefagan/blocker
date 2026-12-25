@@ -7,7 +7,7 @@
 # If the script leaves /home/tester/after-restart.sh and nothing failed, the VM restarts and runs that too.
 # What the script leaves in /home/tester/out comes back to target/vm/DISTRO/out.
 #
-# lib.sh and the files are copied next to the script in the VM. Needs qemu-system-x86, qemu-utils,
+# lib.sh, idle.py and the files are copied next to the script in the VM. Needs qemu-system-x86, qemu-utils,
 # cloud-image-utils and /dev/kvm. Used by CI.
 set -euo pipefail
 distro=$1
@@ -63,7 +63,7 @@ for _ in $(seq 60); do
     sleep 2
 done
 ssh "${opts[@]}" -p "$port" tester@127.0.0.1 '. /etc/os-release; echo "$PRETTY_NAME, $(uname -r)"; cat /sys/kernel/security/lsm; echo'
-scp -q "${opts[@]}" -P "$port" -r "$(dirname "$0")/lib.sh" "$@" tester@127.0.0.1:
+scp -q "${opts[@]}" -P "$port" -r "$(dirname "$0")"/{lib.sh,../idle.py} "$@" tester@127.0.0.1:
 code=0
 ssh "${opts[@]}" -p "$port" tester@127.0.0.1 "sudo timeout ${LIMIT:-900} bash ./$(basename "$1")" </dev/null || code=$?
 if [ $code = 0 ] && ssh "${opts[@]}" -p "$port" tester@127.0.0.1 test -e after-restart.sh; then

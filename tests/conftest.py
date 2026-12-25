@@ -110,7 +110,7 @@ def _isolated_policy_layers(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _private_home_paths(tmp_path, monkeypatch):
     """Nothing a test does may write to the real home folder (sandboxes, launchers, ledgers, history)."""
-    from blocker import scan_cache, suggestions
+    from blocker import app_updates, scan_cache, suggestions
     from blocker.backends import (
         apparmor_lost,
         autostart_intel,
@@ -127,6 +127,8 @@ def _private_home_paths(tmp_path, monkeypatch):
 
     home = tmp_path / "home"
     monkeypatch.setattr(apparmor_lost, "NOTE_PATH", home / ".local/share/blocker/apparmor_on.json")
+    monkeypatch.setattr(app_updates, "VERSIONS_PATH", home / ".local/share/blocker/app_versions.json")
+    monkeypatch.setattr(app_updates, "WORKED_DIR", home / ".local/share/blocker/worked")
     monkeypatch.setattr(bwrap, "CONFIG_DIR", home / ".config/blocker/bwrap")
     monkeypatch.setattr(bwrap, "SANDBOX_HOMES_DIR", home / ".local/share/blocker/homes")
     monkeypatch.setattr(bwrap, "USER_APPS_DIR", home / ".local/share/applications")

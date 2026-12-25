@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import policy_render, problems, recommend
+from blocker import app_updates, policy_render, problems, recommend
 from blocker.backends import seed_home
 from blocker.backends.apparmor import (
     AA_INSTALL_FLAGS_FILE,
@@ -192,6 +192,7 @@ class ApplicationsPage(QWidget):
         self._ufw_state = UfwState()
         self._firewall = FirewallView()
         self._risks: dict[str, tuple[Risk, InboundReport]] = {}
+        self._net_shown: dict[str, tuple] = {}  # by app: what the list and its page show of its network use
         self._current_app: DesktopApp | None = None
         self._sort_col: int = 0
         self._sort_desc: bool = False
@@ -460,6 +461,11 @@ class ApplicationsPage(QWidget):
         self.perm_policy_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.perm_policy_lbl.setStyleSheet("color: palette(placeholder-text);")
         lay.addWidget(self.perm_policy_lbl)
+        self.perm_updated_lbl = QLabel("")
+        self.perm_updated_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        self.perm_updated_lbl.setWordWrap(True)
+        self.perm_updated_lbl.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.perm_updated_lbl)
         self.perm_launch_banner = BannerBox("", variant="amber")
         self.perm_always_btn = QPushButton(tr("Always Use This Sandbox"))
         self.perm_always_btn.setToolTip(tr("From the menu and at login. You can turn it off again in the Sandbox tab."))
@@ -559,6 +565,9 @@ class ApplicationsPage(QWidget):
         wrapped, root = launch == LAUNCH_WRAPPED, app.priv_report.tier == PrivilegeTier.ROOT
         self.perm_summary_lbl.setVisible(wrapped)
         self.perm_summary_lbl.setText(summary)
+        updated = app_updates.in_words(app.app_id, sandboxed=wrapped or app.has_saved_bwrap)
+        self.perm_updated_lbl.setText(updated)
+        self.perm_updated_lbl.setVisible(bool(updated))
         self.perm_launch_banner.setVisible(not wrapped)
         self.perm_launch_banner.set_text(summary)
         self.perm_always_btn.setVisible(not root)
@@ -1330,6 +1339,46 @@ class ApplicationsPage(QWidget):
             self.aa_editor.set_log_suggestions(log_suggestions)
         self._apply_filter(restore_app_id=prev_id)
 
+    def refresh_network(self) -> None:
+        """New network reports for the same apps, every few seconds. Only what shows them changes: the rest is
+        as slow as it is unnecessary, and would lose what you are editing."""
+        changed, opened = [], []  # apps with something new to show, and those with other ports or exposure
+        for app in self._apps:
+            nr = app.net_report
+            shown = (nr.exposure, nr.is_blocked, nr.uses_network, nr.listeners), (nr.signals, self._network_words(app))
+            before = self._net_shown.get(app.app_id)
+            if shown != before:
+                self._net_shown[app.app_id] = shown
+                changed.append(app)
+                if before is None or shown[0] != before[0]:
+                    self._risks.pop(app.app_id, None)
+                    opened.append(app)
+        if not changed:
+            return
+        ai_pending = {x.app_id for x in self._pending_ai_suggestions()}
+        filtered = self._in_order(ai_pending)
+        current = self._current_app
+        if [a.app_id for a in filtered] != [a.app_id for a in self._filtered_apps]:
+            self._filtered_apps = filtered
+            bar = self.app_table.verticalScrollBar()
+            scrolled = bar.value()
+            row = self._fill_table(ai_pending, current.app_id if current else "")
+            if row is not None:  # (else it stays open, although the filter leaves it out now)
+                self.app_table.blockSignals(True)
+                self.app_table.selectRow(row)
+                self.app_table.blockSignals(False)
+            bar.setValue(scrolled)
+        else:
+            rows = {a.app_id: n for n, a in enumerate(filtered)}
+            for app in changed:
+                if (row := rows.get(app.app_id)) is not None:
+                    self._show_network_cells(row, app)
+        if any(a is current for a in changed):
+            self._show_verdict(current)
+            self._show_network_signals(current)
+        if any(a is current for a in opened):
+            self._populate_inbound(current)
+
     def apps(self) -> list[DesktopApp]:
         return list(self._apps)
 
@@ -1408,11 +1457,10 @@ class ApplicationsPage(QWidget):
         hay = f"{app.name} {app.generic_name} {app.binary_name} {app.app_id} {pr.tier.value} {caps_s}".lower()
         return q in hay
 
-    def _apply_filter(self, *_args, restore_app_id: str = "") -> None:
+    def _in_order(self, ai_pending: set[str]) -> list[DesktopApp]:
+        """The apps that the filter and the search let through, sorted."""
         q = self.search_edit.text().strip().lower()
         mode = self.filter_cb.currentData()
-        ai_pending = {x.app_id for x in self._pending_ai_suggestions()}
-
         filtered = [a for a in self._apps if self._passes(a, mode, ai_pending) and self._matches(a, q)]
 
         if self._sort_col == 0:
@@ -1421,30 +1469,38 @@ class ApplicationsPage(QWidget):
             # Keep alphabetical tie-breaking A->Z while flipping the primary metric rank
             filtered.sort(key=lambda a: a.name.lower())
             filtered.sort(key=lambda a: self._app_sort_key(a)[:-1], reverse=self._sort_desc)
+        return filtered
 
-        self._filtered_apps = filtered
+    def _apply_filter(self, *_args, restore_app_id: str = "") -> None:
+        ai_pending = {x.app_id for x in self._pending_ai_suggestions()}
+        self._filtered_apps = self._in_order(ai_pending)
+        row = self._fill_table(ai_pending, restore_app_id) or 0
+        if self._filtered_apps:
+            self.app_table.selectRow(row)
+            self._on_app_selected(row)
+        else:
+            self._current_app = None
+            self.app_name_lbl.setText(tr("No matching applications"))
+
+    def _fill_table(self, ai_pending: set[str], find_app_id: str = "") -> int | None:
+        """Write the list anew. Returns the row of the app to find."""
+        filtered = self._filtered_apps
         self.app_count_lbl.setText(f"{len(filtered)}/{len(self._apps)}")
 
         self.app_table.blockSignals(True)
         self.app_table.setRowCount(0)
-        restore_row = 0
+        found = None
         fallback_ic = QIcon.fromTheme("application-x-executable")
         bold = QFont()
         bold.setWeight(QFont.Weight.DemiBold)
 
         for idx, app in enumerate(filtered):
             self._add_app_row(idx, app, ai_pending, bold, fallback_ic)
-            if restore_app_id and app.app_id == restore_app_id:
-                restore_row = idx
+            if find_app_id and app.app_id == find_app_id:
+                found = idx
 
         self.app_table.blockSignals(False)
-
-        if filtered:
-            self.app_table.selectRow(restore_row)
-            self._on_app_selected(restore_row)
-        else:
-            self._current_app = None
-            self.app_name_lbl.setText(tr("No matching applications"))
+        return found
 
     def _add_app_row(self, idx: int, app: DesktopApp, ai_pending: set[str], bold: QFont, fallback_ic: QIcon) -> None:
         """One row of the app list: name (with any AI-suggestion marker), network, protection, risk."""
@@ -1464,6 +1520,22 @@ class ApplicationsPage(QWidget):
         if has_ai:
             self.app_table.resizeRowToContents(idx)
 
+        for column in (2, 3, 4):
+            self.app_table.setItem(idx, column, QTableWidgetItem())
+        self._show_network_cells(idx, app)
+
+        # Column 3: Protection, in plain words
+        prot = self._protection(app)
+        pos_item = self.app_table.item(idx, 3)
+        pos_item.setText(tr(prot.label))
+        pos_item.setForeground(qcolor_for_variant(prot.variant))
+        tip = tr(prot.detail)
+        if app.outside_sandbox:
+            tip += f" Started from: {_gap_places(app)}."
+        pos_item.setToolTip(tip)
+
+    def _show_network_cells(self, row: int, app: DesktopApp) -> None:
+        """The columns that go by what the app does online."""
         # Column 2: Network, in one word
         nr = app.net_report
         nlabel, nvar = {
@@ -1472,29 +1544,20 @@ class ApplicationsPage(QWidget):
             NetExposure.BLOCKED: (tr("Cut off"), "green"),
             NetExposure.LOCAL: ("—", "gray"),
         }[nr.exposure]
-        net_item = QTableWidgetItem(nlabel)
+        net_item = self.app_table.item(row, 2)
+        net_item.setText(nlabel)
         net_item.setForeground(qcolor_for_variant(nvar))
         net_item.setToolTip("\n".join([self._network_words(app)[0], *nr.signals]))
-        self.app_table.setItem(idx, 2, net_item)
-
-        # Column 3: Protection, in plain words
-        prot = self._protection(app)
-        pos_item = QTableWidgetItem(tr(prot.label))
-        pos_item.setForeground(qcolor_for_variant(prot.variant))
-        tip = tr(prot.detail)
-        if app.outside_sandbox:
-            tip += f" Started from: {_gap_places(app)}."
-        pos_item.setToolTip(tip)
-        self.app_table.setItem(idx, 3, pos_item)
 
         # Column 4: Risk, with its reasons on hover
         risk = self._risk(app)[0]
-        risk_item = QTableWidgetItem(tr(risk.label))
+        risk_item = self.app_table.item(row, 4)
+        risk_item.setText(tr(risk.label))
         risk_item.setForeground(qcolor_for_variant(risk.tone))
-        if risk.level != "low":
-            risk_item.setFont(bold)
+        font = QFont()
+        font.setWeight(QFont.Weight.Normal if risk.level == "low" else QFont.Weight.DemiBold)
+        risk_item.setFont(font)
         risk_item.setToolTip(_risk_tip(risk))
-        self.app_table.setItem(idx, 4, risk_item)
 
     def _risk(self, app: DesktopApp) -> tuple[Risk, InboundReport]:
         """The app's risk and incoming ports, worked out once per refresh."""
@@ -2570,10 +2633,13 @@ class ApplicationsPage(QWidget):
         )
         self.reviewRequested.emit()
 
-    def _populate_app_ufw_tab(self, app: DesktopApp) -> None:
+    def _show_network_signals(self, app: DesktopApp) -> None:
         signals = app.net_report.signals or [tr("Nothing seen so far.")]
         self.net_detail_lbl.setText("\n".join(f"• {signal}" for signal in signals))
 
+    def _populate_app_ufw_tab(self, app: DesktopApp) -> None:
+        self._show_network_signals(app)
+        self._populate_inbound(app)
         clear_layout(self.ufw_presets_layout)
 
         preset_map = {p.name: p for p in self._ufw_state.app_presets}

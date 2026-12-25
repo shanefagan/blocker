@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from blocker import problems
+from blocker import app_updates, problems
 from blocker.backends.bwrap import load_bwrap_profile, save_bwrap_profile
 from blocker.backends.history_db import HistoryDB
 from blocker.backends.sandbox_try import start
@@ -232,6 +232,7 @@ class ProblemDialog(QDialog):
             self._say(tr("The sandbox couldn't start"), str(exc))
             return
         if got.up:
+            app_updates.note_worked(app.app_id)
             self._over(tr("{app} starts").format(app=app.name), tr("The mark is gone. You don't need to do anything."))
         else:
             how = problems.how_it_ended(got.status or 0)

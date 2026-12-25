@@ -4,6 +4,25 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.0] - 2026-12-25
+
+Blocker costs next to nothing while you don't look at it, and says when an update may be why an app stopped working.
+
+### Added
+- **Permissions** says when an app was updated since you set them: from which version to which, and whether the new one ran well in its sandbox. `blockerctl permissions` has it too, as `updated` with `--json`. There is no card and no notification for it, since most updates change nothing here.
+- When an app doesn't start in its sandbox, Blocker says if it worked until it was updated. Before, only your last change was named, however old.
+- `just idle` measures what Blocker uses while nothing happens. CI does the same on Debian, Ubuntu, Fedora, GNOME and Sway, and fails above a limit.
+
+### Changed
+- With the network monitor on, Blocker looked through all apps once a second, whichever page was open and whether or not you could see it. On a PC with 97 apps, that took 20 % of a processor core for as long as the window was there, even minimised.
+  - A minimised or covered window now does nothing, and the network monitor slows down with it.
+  - An open window that you don't touch uses 2 to 3 % on **Applications** and **Network**, and next to nothing on the other pages.
+- Closing the window with Blocker in the background gives its memory back.
+
+### Fixed
+- **While the network monitor was on, a permission you picked but hadn't applied yet was reset within a second.** So was anything unsaved on the **Sandbox** tab.
+- The **Network** tab of an app showed nothing under "Incoming Connections" since 0.36.0, even for an app that others could connect to. Its risk was right.
+
 ## [0.41.0] - 2026-12-25
 
 Blocker notices when AppArmor has gone off, says which apps have less protection, and how to get it back.

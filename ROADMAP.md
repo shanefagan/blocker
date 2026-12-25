@@ -9,8 +9,7 @@ Nothing left. What remains is using it for a while.
 
 ## Should be done
 
-- [ ] Say when an app was updated since you set its permissions.
-- [ ] Measure what Blocker costs while idle, with the network monitor on, and set a limit in CI.
+Nothing left either.
 
 ## Decisions
 
@@ -25,6 +24,10 @@ Nothing left. What remains is using it for a while.
 
 ## Done on the way
 
+- [x] Says when an app was updated since you set its permissions, and when that is the likely reason why it
+      stopped working (0.42.0)
+- [x] Costs next to nothing while nobody looks at it, with a limit in CI for the network monitor, the background
+      process and an open window (0.42.0)
 - [x] Says when AppArmor was on and isn't any more: which apps it held, what turned it off, and
       [the way back](docs/guide.md#when-apparmor-goes-off) (0.41.0)
 - [x] SELinux denials turned into [readable suggestions](docs/selinux.md#what-it-denied) (0.40.0)
