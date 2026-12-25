@@ -106,6 +106,7 @@ class ReviewChangesDialog(QDialog):
 
         w_bg, w_fg = theme.tone("amber")
         self.warn_lbl = QLabel("")
+        self.warn_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.warn_lbl.setWordWrap(True)
         self.warn_lbl.setStyleSheet(
             f"QLabel {{ background-color: {w_bg}; color: {w_fg}; "

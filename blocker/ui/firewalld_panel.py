@@ -161,7 +161,7 @@ class FirewalldPanel(QWidget):
     def set_state(self, state: FirewalldState) -> None:
         self._state = state
         if state.error:
-            self.error_banner.set_text(tr("<b>Can't read firewalld:</b> {error}.").format(error=escape(state.error)))
+            self.error_banner.set_html(tr("<b>Can't read firewalld:</b> {error}.").format(error=escape(state.error)))
         self.error_banner.setVisible(bool(state.error))
         self.state_badge.set_badge(
             tr("Running · default zone {default_zone}").format(default_zone=state.default_zone)

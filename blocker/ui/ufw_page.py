@@ -336,7 +336,7 @@ class UfwPage(QWidget):
         """Show the view for the firewall in charge; warn when it is one Blocker can't edit (nftables)."""
         self._stack.setCurrentWidget(self.firewalld_panel if kind == "firewalld" else self._stack.widget(0))
         if kind == "nftables":
-            self.backend_banner.set_text(
+            self.backend_banner.set_html(
                 tr(
                     "<b>{kind} manages this machine's firewall.</b> Rules added here would go to UFW and get in "
                     "its way. Use the tools {kind} has; "

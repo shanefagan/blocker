@@ -175,6 +175,7 @@ class NetworkRadarPage(QWidget):
             tr("Of the app selected above, right now"),
         )
         self.ep_summary_lbl = QLabel(tr("No app selected."))
+        self.ep_summary_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.ep_summary_lbl.setWordWrap(True)
         self.ep_summary_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.ep_panel.body_layout.addWidget(self.ep_summary_lbl)

@@ -799,7 +799,7 @@ class ReviewPage(QWidget):
         else:
             self.done_title.setText(tr("Done") if out.ok else tr("Not everything worked"))
         for text in out.failed:
-            self.done_rows.addWidget(BannerBox(html.escape(text), "red"))
+            self.done_rows.addWidget(BannerBox(text, "red"))
         for text in out.done:
             self.done_rows.addWidget(_label(f"✓  {text}", bigger=1))
         for text in out.notes:

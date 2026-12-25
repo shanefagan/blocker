@@ -93,6 +93,7 @@ class PlanDialog(QDialog):
         self.notes_lbl = QLabel(
             tr("<b>Not covered by this plan:</b><br>") + "<br>".join(f"• {html.escape(n)}" for n in plan.notes)
         )
+        self.notes_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.notes_lbl.setWordWrap(True)
         self.notes_lbl.setVisible(bool(plan.notes))
         root.addWidget(self.notes_lbl)

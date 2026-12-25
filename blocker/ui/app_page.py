@@ -332,6 +332,7 @@ class ApplicationsPage(QWidget):
         title_col.addLayout(badge_row)
 
         self.app_sub_lbl = QLabel("")
+        self.app_sub_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.app_sub_lbl.setWordWrap(True)
         self.app_sub_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         title_col.addWidget(self.app_sub_lbl)
@@ -396,12 +397,12 @@ class ApplicationsPage(QWidget):
         self._active_ai_suggestion = None
 
         # XWayland Exposure Alert Banner (shown when running app holds an X11 socket on Wayland)
-        self.xwayland_banner = BannerBox(
+        self.xwayland_banner = BannerBox(variant="amber")
+        self.xwayland_banner.set_html(
             tr(
                 "<b>It is using X11.</b> Every app on X11 can read what the others show and what you type in them. "
                 "Most apps work without it."
-            ),
-            variant="amber",
+            )
         )
         self.force_wayland_btn = QPushButton(tr("Switch to Wayland"))
         self.force_wayland_btn.setToolTip(tr("Saves a sandbox without X11, and tells the app's toolkit to use Wayland"))
@@ -449,9 +450,11 @@ class ApplicationsPage(QWidget):
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(8)
         self.perm_summary_lbl = QLabel("")
+        self.perm_summary_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.perm_summary_lbl.setWordWrap(True)
         lay.addWidget(self.perm_summary_lbl)
         self.perm_policy_lbl = QLabel("")
+        self.perm_policy_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.perm_policy_lbl.setWordWrap(True)
         self.perm_policy_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.perm_policy_lbl.setStyleSheet("color: palette(placeholder-text);")
@@ -556,7 +559,7 @@ class ApplicationsPage(QWidget):
         self.perm_summary_lbl.setVisible(wrapped)
         self.perm_summary_lbl.setText(summary)
         self.perm_launch_banner.setVisible(not wrapped)
-        self.perm_launch_banner.set_text(escape(summary))
+        self.perm_launch_banner.set_text(summary)
         self.perm_always_btn.setVisible(not root)
         self.perm_hint_lbl.setText(
             tr("Changes are saved in this app's sandbox and count from its next start")
@@ -613,7 +616,7 @@ class ApplicationsPage(QWidget):
         try:
             res = policy_render.resolve(app.app_id, app.binary_name)
         except (policy.PolicyError, OSError) as exc:
-            self.perm_policy_lbl.setText(tr("Policy files could not be read: {exc}").format(exc=exc))
+            self.perm_policy_lbl.setText(tr("Policy files could not be read: {exc}").format(exc=escape(str(exc))))
             return {}
         parts = []
         if res.files:
@@ -1828,7 +1831,7 @@ class ApplicationsPage(QWidget):
         self._active_ai_suggestion = pending[0] if pending else None
         if self._active_ai_suggestion is not None:
             more = tr(" (1 of {n})").format(n=len(pending)) if len(pending) > 1 else ""
-            self.ai_banner.set_text(
+            self.ai_banner.set_html(
                 tr(
                     "<b>✦ AI suggestion{more}:</b> an assistant suggested changes for this app. Look at them "
                     "and accept or dismiss them. Nothing has changed yet."
@@ -1934,7 +1937,7 @@ class ApplicationsPage(QWidget):
         if not app.launcher_stale:
             self.stale_banner.setVisible(False)
             return
-        self.stale_banner.set_text(
+        self.stale_banner.set_html(
             tr(
                 "<b>{name} is started with another command now</b>, probably since a package update, but its "
                 "sandbox still starts the old one. Refresh it to start <code>{launcher_stale}</code>."
@@ -1966,7 +1969,7 @@ class ApplicationsPage(QWidget):
         n = len(gaps)
         one = n == 1
         pids = ", ".join(str(g.pid) for g in gaps[:6]) + ("…" if n > 6 else "")
-        self.coverage_banner.set_text(
+        self.coverage_banner.set_html(
             tr(
                 "<b>⚠ {n} running instance{value} of {name} {value2} outside its sandbox</b>, started from "
                 "{escape} (PID {pids}). Close {value3} and start {name} from the menu, in its sandbox."
@@ -1988,7 +1991,7 @@ class ApplicationsPage(QWidget):
         self._problem = next(iter(problems.open_problems(recent, [app])), None)
         self.prob_banner.setVisible(self._problem is not None)
         if self._problem is not None:
-            self.prob_banner.set_text(f"<b>{escape(self._problem.title)}</b><br>{escape(self._problem.detail)}")
+            self.prob_banner.set_html(f"<b>{escape(self._problem.title)}</b><br>{escape(self._problem.detail)}")
 
     # ------------------------------------------------------------------
     # Bubblewrap Handlers
@@ -2398,7 +2401,7 @@ class ApplicationsPage(QWidget):
         suggestions = suggest_similar_profiles(app, all_profs, self._apps, limit=6)
 
         if app.matched_apparmor:
-            self.aa_gen_banner.set_text(
+            self.aa_gen_banner.set_html(
                 tr(
                     "<b>A new profile for {name}</b> in <code>{target_file}</code>. History can bring the current one "
                     "back."
@@ -2415,7 +2418,7 @@ class ApplicationsPage(QWidget):
                 if suggestions
                 else tr("No similar app has one either, so this is Blocker's own template.")
             )
-            self.aa_gen_banner.set_text(
+            self.aa_gen_banner.set_html(
                 tr("<b>No AppArmor profile covers <code>{value}</code> yet.</b> {rec_note}").format(
                     value=escape(app.binary_path or app.exec_line), rec_note=rec_note
                 )
@@ -2633,6 +2636,7 @@ class ApplicationsPage(QWidget):
                 port=port.port, proto=port.proto, where=escape(where), usual=usual
             )
             info = QLabel(text)
+            info.setTextFormat(Qt.TextFormat.RichText)
             info.setWordWrap(True)
             info.setToolTip(port.rule)
             rl.addWidget(info, stretch=1)

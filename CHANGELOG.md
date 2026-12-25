@@ -4,6 +4,12 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.1] - 2026-12-25
+
+### Fixed
+- The Permissions tab showed `Blocker&#x27;s` instead of "Blocker's" for an app without a sandbox. The same happened to errors at the end of a review and to warnings about policy files.
+- A name with a tag in it, such as `<b>`, was taken for markup and lost a part of it.
+
 ## [0.40.0] - 2026-12-25
 
 Where SELinux runs: Blocker says what it denied an app, and what you can do about it.

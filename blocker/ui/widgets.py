@@ -319,7 +319,11 @@ class CheckItem(QWidget):
 
 
 class BannerBox(QFrame):
-    """Compact callout banner with optional right-aligned action buttons."""
+    """Compact callout banner with optional right-aligned action buttons.
+
+    `set_text` shows text as it is; `set_html` takes markup, in which names and paths have to be escaped.
+    Qt isn't left to guess: it would show `&#x27;` where escaped text happens to have no tag in it.
+    """
 
     def __init__(self, text: str = "", variant: str = "blue", parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -328,7 +332,8 @@ class BannerBox(QFrame):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(10)
 
-        self.label = QLabel(text, self)
+        self.label = QLabel(self)
+        self.set_text(text)
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.label, stretch=1)
@@ -341,7 +346,12 @@ class BannerBox(QFrame):
         self._action_layout.addWidget(w)
 
     def set_text(self, text: str) -> None:
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
         self.label.setText(text)
+
+    def set_html(self, markup: str) -> None:
+        self.label.setTextFormat(Qt.TextFormat.RichText)
+        self.label.setText(markup)
 
     def set_variant(self, variant: str) -> None:
         self._variant = variant

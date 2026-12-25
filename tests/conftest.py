@@ -6,6 +6,7 @@ from __future__ import annotations
 import atexit
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -244,3 +245,31 @@ def qt(monkeypatch):
     app = widgets.QApplication.instance() or widgets.QApplication([])
     yield app
     app.setQuitOnLastWindowClosed(True)
+
+
+_ENTITY = re.compile(r"&(?:#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos|nbsp);")
+
+
+@pytest.fixture(autouse=True)
+def _no_markup_shown_as_text(monkeypatch):
+    """A label that shows `&#x27;` got escaped text that Qt doesn't take for markup. Every UI test looks for it."""
+    try:
+        from PySide6 import QtWidgets as widgets
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import Qt as QtText
+    except ImportError:
+        yield
+        return
+    wrong: list[str] = []
+    set_text = widgets.QLabel.setText
+
+    def checked(label, text: str) -> None:
+        set_text(label, text)
+        kind = label.textFormat()
+        plain = kind == Qt.TextFormat.PlainText or (kind == Qt.TextFormat.AutoText and not QtText.mightBeRichText(text))
+        if plain and _ENTITY.search(text):
+            wrong.append(text)
+
+    monkeypatch.setattr(widgets.QLabel, "setText", checked)
+    yield
+    assert not wrong, f"shown with the escapes in it: {wrong}"

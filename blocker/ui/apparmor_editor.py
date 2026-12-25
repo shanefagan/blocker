@@ -162,17 +162,18 @@ class AppArmorProfileEditor(QWidget):
         self.vbox.addLayout(hdr)
 
         self.meta_lbl = QLabel("")
+        self.meta_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.meta_lbl.setWordWrap(True)
         self.meta_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.vbox.addWidget(self.meta_lbl)
 
         # Contextual Banners
-        self.stub_banner = BannerBox(
+        self.stub_banner = BannerBox(variant="blue")
+        self.stub_banner.set_html(
             tr(
                 "This profile limits nothing: it only names the program and lets it make sandboxes of its own. Deny "
                 "rules count once it is in <b>Complain</b> or <b>Enforce</b>."
-            ),
-            variant="blue",
+            )
         )
         self.stub_banner.setVisible(False)
         self.vbox.addWidget(self.stub_banner)
@@ -252,6 +253,7 @@ class AppArmorProfileEditor(QWidget):
             f"border: 1px solid {warn_border}; border-radius: 7px; }}"
         )
         self.missing_explain_lbl = QLabel("")
+        self.missing_explain_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.missing_explain_lbl.setWordWrap(True)
         self.missing_explain_lbl.setStyleSheet("background: transparent;")
         self.missing_panel.body_layout.addWidget(self.missing_explain_lbl)
@@ -586,21 +588,23 @@ class AppArmorProfileEditor(QWidget):
             )
             if assessment.ready:
                 self.promo_banner.set_variant("green")
-                self.promo_banner.set_text(
-                    tr("<b>✓ Ready to enforce:</b> {summary}").format(summary=assessment.summary)
+                self.promo_banner.set_html(
+                    tr("<b>✓ Ready to enforce:</b> {summary}").format(summary=html.escape(assessment.summary))
                 )
                 self.promo_btn.setVisible(True)
             elif assessment.complaint_count == 0:
                 self.promo_banner.set_variant("blue")
-                self.promo_banner.set_text(
-                    tr("<b>Not yet ready to enforce:</b> {summary}").format(summary=assessment.summary)
+                self.promo_banner.set_html(
+                    tr("<b>Not yet ready to enforce:</b> {summary}").format(summary=html.escape(assessment.summary))
                 )
                 self.promo_btn.setVisible(False)
             else:
                 sample_txt = "<br>".join(f"<code>{html.escape(s)}</code>" for s in assessment.samples[:3])
                 self.promo_banner.set_variant("amber")
-                self.promo_banner.set_text(
-                    tr("<b>It would block things the app does:</b> {summary}").format(summary=assessment.summary)
+                self.promo_banner.set_html(
+                    tr("<b>It would block things the app does:</b> {summary}").format(
+                        summary=html.escape(assessment.summary)
+                    )
                     + (tr("<br>{sample_txt}").format(sample_txt=sample_txt) if sample_txt else "")
                 )
                 self.promo_btn.setVisible(False)
@@ -614,7 +618,11 @@ class AppArmorProfileEditor(QWidget):
             tr(
                 "<b>File:</b> <code>{file_path}</code> &nbsp;·&nbsp; <b>For:</b> <code>{att_display}</code> "
                 "&nbsp;·&nbsp; <b>Your rules:</b> <code>/etc/apparmor.d/{local_include}</code>"
-            ).format(file_path=p.file_path, att_display=att_display, local_include=p.local_include)
+            ).format(
+                file_path=html.escape(p.file_path),
+                att_display=html.escape(att_display),
+                local_include=html.escape(p.local_include or f"local/{p.filename}"),
+            )
         )
 
         self._selected_mode = p.mode
@@ -968,7 +976,7 @@ class AppArmorProfileEditor(QWidget):
 
     def _show_copy_banner(self, p: AppArmorProfile) -> None:
         if _replaced_by_copy(p):
-            self.copy_banner.set_text(
+            self.copy_banner.set_html(
                 tr(
                     "Blocker's copy <code>{copy}</code> replaces this packaged profile, which stays disabled. "
                     "Change the mode on the copy; choosing this file's own mode there brings it back."
@@ -999,7 +1007,7 @@ class AppArmorProfileEditor(QWidget):
                 "Choosing the packaged file's own mode goes back to it and removes the copy."
             ).format(original=original)
             variant = "blue"
-        self.copy_banner.set_text(text)
+        self.copy_banner.set_html(text)
         self.copy_banner.set_variant(variant)
         self.copy_refresh_btn.setVisible(p.copy_stale and Path(p.copy_of).is_file())
         self.copy_banner.setVisible(True)
