@@ -49,21 +49,19 @@ body:
       description: What did you expect to happen instead?
 
   - type: textarea
-    id: environment
+    id: report
     attributes:
-      label: Environment
-      description: Output of `blocker --version`, distro, desktop session, and AppArmor/UFW status.
-      placeholder: |
-        - Blocker version: (e.g. 0.1.0)
-        - Distro & kernel: (e.g. CachyOS / Arch, Linux 6.x)
-        - Desktop / Display: (e.g. KDE Plasma Wayland)
-        - AppArmor / apparmor.d installed: (yes/no)
+      label: Report
+      description: |
+        The text from **Settings → Report a Problem**, or from `blockerctl report APP` (without `APP` if the problem isn't with one app). It leaves out the names of people, files, networks and other apps. Please read it before you paste it.
+
+        Versions before 0.38 don't have it: say which Blocker, distribution and desktop you use.
+      render: text
     validations:
       required: true
 
   - type: textarea
-    id: logs
+    id: more
     attributes:
-      label: Logs or error output
-      description: Relevant terminal output, `journalctl` AppArmor denials, or screenshots.
-      render: shell
+      label: Anything else
+      description: Error messages or pictures. Take out what is private.
