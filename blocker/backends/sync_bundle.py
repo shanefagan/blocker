@@ -63,6 +63,7 @@ class RulesetBundle:
     hostname: str = ""
     bwrap_profiles: dict[str, str] = field(default_factory=dict)  # <safe_id>.json -> raw json
     policies: dict[str, str] = field(default_factory=dict)  # <app>.yaml under policy.d -> text
+    recommendations: dict[str, str] = field(default_factory=dict)  # <name>.yaml that those policies build on -> text
     desktop_overrides: list[str] = field(default_factory=list)  # <app>.desktop filenames
     apparmor_flags_conf: str = ""  # /etc/apparmor/flags.d/99-blocker.conf
     apparmor_local: dict[str, str] = field(default_factory=dict)  # filename under local/ -> text
@@ -125,11 +126,13 @@ def collect_local_ruleset(cfg: SyncConfig | None = None) -> RulesetBundle:
             for p in sorted(BWRAP_CONFIG_DIR.glob("*.json")):
                 with contextlib.suppress(OSError):
                     bundle.bwrap_profiles[p.name] = p.read_text(encoding="utf-8")
-        pdir = policy.user_policy_dir()
-        if pdir.is_dir():
-            for p in sorted(pdir.glob("*.yaml")):
+        for folder, into in (
+            (policy.user_policy_dir(), bundle.policies),
+            (policy.user_apps_dir(), bundle.recommendations),
+        ):
+            for p in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
                 with contextlib.suppress(OSError):
-                    bundle.policies[p.name] = p.read_text(encoding="utf-8")
+                    into[p.name] = p.read_text(encoding="utf-8")
         if USER_APPS_DIR.is_dir():
             for dp in sorted(USER_APPS_DIR.glob("*.desktop")):
                 with contextlib.suppress(OSError):
@@ -213,12 +216,13 @@ def sync_bundle_to_folder(bundle: RulesetBundle, sync_dir: Path) -> None:
     sync_dir.mkdir(parents=True, exist_ok=True)
     bwrap_dir = sync_dir / "bwrap"
     policy_dir = sync_dir / "policy.d"
+    apps_dir = sync_dir / "apps"
     aa_local_dir = sync_dir / "apparmor" / "local"
     aa_custom_dir = sync_dir / "apparmor" / "custom"
     aa_flags_dir = sync_dir / "apparmor" / "flags.d"
     ufw_dir = sync_dir / "ufw"
 
-    for d in (bwrap_dir, policy_dir, aa_local_dir, aa_custom_dir, aa_flags_dir, ufw_dir):
+    for d in (bwrap_dir, policy_dir, apps_dir, aa_local_dir, aa_custom_dir, aa_flags_dir, ufw_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     # Write manifest
@@ -240,13 +244,14 @@ def sync_bundle_to_folder(bundle: RulesetBundle, sync_dir: Path) -> None:
     for stale in existing_bw:
         (bwrap_dir / stale).unlink(missing_ok=True)
 
-    existing_pol = {p.name for p in policy_dir.glob("*.yaml")}
-    for name, content in bundle.policies.items():
-        if _is_safe_single_name(name) and name.endswith(".yaml"):
-            (policy_dir / name).write_text(content, encoding="utf-8")
-            existing_pol.discard(name)
-    for stale in existing_pol:
-        (policy_dir / stale).unlink(missing_ok=True)
+    for folder, texts in ((policy_dir, bundle.policies), (apps_dir, bundle.recommendations)):
+        stale_files = {p.name for p in folder.glob("*.yaml")}
+        for name, content in texts.items():
+            if _is_safe_single_name(name) and name.endswith(".yaml"):
+                (folder / name).write_text(content, encoding="utf-8")
+                stale_files.discard(name)
+        for stale in stale_files:
+            (folder / stale).unlink(missing_ok=True)
 
     # Sync AppArmor flags.d
     flags_file = aa_flags_dir / "99-blocker.conf"
@@ -291,11 +296,9 @@ def load_bundle_from_folder(sync_dir: Path) -> RulesetBundle:
             if _is_safe_single_name(p.name):
                 bwrap_map[p.name] = p.read_text(encoding="utf-8")
 
-    policy_map: dict[str, str] = {}
-    if (sync_dir / "policy.d").is_dir():
-        for p in sorted((sync_dir / "policy.d").glob("*.yaml")):
-            if _is_safe_single_name(p.name):
-                policy_map[p.name] = p.read_text(encoding="utf-8")
+    def texts(name: str) -> dict[str, str]:
+        files = sorted((sync_dir / name).glob("*.yaml")) if (sync_dir / name).is_dir() else []
+        return {p.name: p.read_text(encoding="utf-8") for p in files if _is_safe_single_name(p.name)}
 
     flags_txt = ""
     flags_path = sync_dir / "apparmor" / "flags.d" / "99-blocker.conf"
@@ -327,7 +330,8 @@ def load_bundle_from_folder(sync_dir: Path) -> RulesetBundle:
         {
             **manifest,
             "bwrap_profiles": bwrap_map,
-            "policies": policy_map,
+            "policies": texts("policy.d"),
+            "recommendations": texts("apps"),
             "apparmor_flags_conf": flags_txt,
             "apparmor_local": aa_local,
             "apparmor_custom": aa_custom,
@@ -357,6 +361,15 @@ def _dict_to_validated_bundle(data: dict) -> RulesetBundle:
                 raise ValueError(f"policy {k} names app {pf.doc.get('app')!r}, not {Path(k).stem!r}")
             pol_clean[k] = v
 
+    rec_clean: dict[str, str] = {}
+    for k, v in (data.get("recommendations") or {}).items():
+        if isinstance(k, str) and isinstance(v, str) and _is_safe_single_name(k) and k.endswith(".yaml"):
+            try:
+                policy.parse_text(v, Path(k), is_preset=True)
+            except policy.PolicyError as exc:
+                raise ValueError(f"recommendation {k}: {exc}") from None
+            rec_clean[k] = v
+
     loc_clean: dict[str, str] = {}
     for k, v in (data.get("apparmor_local") or {}).items():
         if isinstance(k, str) and isinstance(v, str) and _is_safe_single_name(k):
@@ -381,6 +394,7 @@ def _dict_to_validated_bundle(data: dict) -> RulesetBundle:
         hostname=str(data.get("hostname", "")),
         bwrap_profiles=bw_clean,
         policies=pol_clean,
+        recommendations=rec_clean,
         desktop_overrides=desk_clean,
         apparmor_flags_conf=str(data.get("apparmor_flags_conf", "")),
         apparmor_local=loc_clean,
@@ -546,6 +560,10 @@ def stage_and_apply_bundle(
     notes: list[str] = []
     bwrap_applied = 0
     if apply_bwrap:
+        for name, content in bundle.recommendations.items():  # first: the others build on them
+            dest = policy.user_apps_dir() / name
+            if not dest.exists():  # what you accepted here stays
+                _write_private(dest, content, ".yaml.tmp")
         if bundle.bwrap_profiles:
             bwrap_applied = _apply_bwrap_profiles(bundle, db, allow_dangerous_bwrap, notes)
         if bundle.policies:

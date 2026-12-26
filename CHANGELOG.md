@@ -4,6 +4,21 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.43.0] - 2026-12-26
+
+A sandbox for apps nobody knows one for, made from what their package contains, and no update that widens it by itself.
+
+### Added
+- **★ Make a Sandbox…** on an app's page works out what the app needs from its package: the libraries, functions and Rust crates of a program, the modules a Python program imports, and its menu entry. Nothing is started, what nothing points to stays blocked, and each permission says what points to it. `blockerctl recommend APP_ID` does the same.
+- Where the files can't tell, or a sandbox would be in the way, Blocker says so and offers none.
+- For apps you install with [tagalong](https://github.com/shanefagan/tagalong), the **Review** page offers it by itself.
+- Maintainers can put a sandbox for their app into its package. `blockerctl recommend APP_ID --draft` writes one to start from ([how](docs/policy.md#for-maintainers)).
+- A sandbox that came from a package stays as you accepted it. If a new version wants more, Review shows what, and you tick what it may have.
+- `blockerctl recommend` has `--json`.
+
+### Changed
+- Exported rules bring along the recommendations they build on, if those came from a package.
+
 ## [0.42.0] - 2026-12-25
 
 Blocker costs next to nothing while you don't look at it, and says when an update may be why an app stopped working.

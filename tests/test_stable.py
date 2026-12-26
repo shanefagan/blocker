@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import stable_surface
 
-from blocker import app_updates, cli, exits, plan, policy, policy_render
+from blocker import app_needs, app_updates, cli, exits, plan, policy, policy_render, recommend
 from blocker.backends import (
     autostart_intel,
     autostart_wrap,
@@ -178,10 +178,12 @@ def machine(monkeypatch):
     monkeypatch.setattr(app_updates, "note", lambda apps: None)
     monkeypatch.setattr(app_updates, "_load", lambda: {APP: [["1", 1.0], ["2", time.time() + 9]]})
     app_updates.note_worked(APP)
+    found = app_needs.Needs({"network": "libcurl"}, package="viewer", version="1")
+    monkeypatch.setattr(recommend, "needs", lambda app: found if app is busy else app_needs.Needs(against="x"))
 
 
 BY_NAME = ("days", "days{}", "coverage.outside_sandbox", "coverage.stale_launchers", "outside_sandbox", "stale_launchers",
-           "plan.by_layer", "policy.files")  # fmt: skip
+           "plan.by_layer", "policy.files", "[].found", "[].permissions", "[].wants")  # fmt: skip
 JSON_COMMANDS = {
     "status": [["status"]],
     "plan": [["plan"]],
@@ -191,6 +193,7 @@ JSON_COMMANDS = {
     "unused": [["unused", "1"], ["unused", "never"]],
     "traffic": [["traffic"]],
     "networks": [["networks"]],
+    "recommend": [["recommend", APP], ["recommend", "b"]],
 }
 
 
@@ -200,7 +203,7 @@ def test_nothing_others_go_by_is_gone(machine, capsys):
     for name, calls in JSON_COMMANDS.items():
         seen = []
         for call in calls:
-            assert cli.main([*call, "--json"]) in (exits.OK, exits.CHANGES, exits.PROBLEMS)
+            assert cli.main([*call, "--json"]) in (exits.OK, exits.CHANGES, exits.PROBLEMS, 1)
             seen.append(stable_surface.shape(json.loads(capsys.readouterr().out), "", BY_NAME))
         shapes[name] = stable_surface.merged(*seen)
     shapes["plan"] = {k: v for k, v in shapes["plan"].items() if not k.startswith("items[].actions[]")}  # its own

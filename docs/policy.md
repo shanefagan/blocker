@@ -159,7 +159,59 @@ can't start inside a sandbox. GIMP with the profile from `apparmor.d` stops at s
 
 Blocker doesn't recommend a sandbox there; the app keeps its AppArmor profile.
 
-Admins can add their own in `/etc/blocker/apps/`, and distributions in `/usr/share/blocker/apps/`.
+Admins can add their own in `/etc/blocker/apps/`.
+
+### Apps nobody knows a sandbox for
+
+For any other app, Blocker can make one from what its package contains. It reads the files and starts nothing:
+
+- the libraries a program is linked to, the functions it calls and the Rust crates in it
+- the modules a Python program imports, followed through its own package
+- what its menu entry says about files, links and what kind of app it is
+
+What nothing points to stays blocked, and each permission comes with what points to it:
+
+```
+$ blockerctl recommend chimp-loop
+chimp-loop: No network, its own home
+  Blocker made it from what the package contains, without starting it. It can miss something.
+  What points to its needs: sound (PySide6.QtMultimedia).
+  …
+```
+
+**★ Make a Sandbox…** on the app's page does the same. For apps you install with
+[tagalong](https://github.com/shanefagan/tagalong), it is on the **Review** page by itself.
+
+Compared with what Flathub gives 55 well-known apps, it finds the camera, sound and network of most, and rarely
+claims one that isn't there. It can't see what an app only does through a plug-in or a program it starts. Blocker
+offers none where the files can't tell (Java, JavaScript, .NET), or where a sandbox would be in the way: browsers
+and apps built on one, terminals, file managers, development tools, and apps that change the system.
+
+### For maintainers
+
+You know better what your app needs. Put a recommendation into your package as
+`/usr/share/blocker/apps/<desktop ID>.yaml`, and it is offered in place of what Blocker would make:
+
+```yaml
+blocker: 1
+for: [org.example.Radio, radio]     # the desktop ID, and the program's name if it differs
+description: Network and sound
+extends: recommended-base           # recommended-kde for KDE apps
+permissions:
+  network: allow
+  audio: allow
+```
+
+`blockerctl recommend APP_ID --draft` prints one to start from, made from your installed package. Try it with
+`blockerctl recommend APP_ID --use` and `blocker-bwrap-exec --app-id APP_ID`. One that leaves a way out of the
+sandbox, such as an unfiltered session bus, isn't offered.
+
+### After an update
+
+A sandbox that comes from a package, or was made from one, is copied when you accept it, to
+`~/.config/blocker/apps/`. Otherwise an update could widen the app's own sandbox. If a new version wants more,
+the app doesn't get it. Blocker shows what it is on the **Review** page, and you tick what it may have.
+`blockerctl recommend APP_ID` says it too.
 
 ## Files you pick
 

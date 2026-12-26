@@ -182,6 +182,29 @@ permissions: {network: internet-only}'
     want "and what connects it is gone afterwards" "^none$" sh -c 'pgrep -a pasta || echo none'
 }
 
+# A package that says nothing about sandboxes: `pack ROOT NAME VERSION` (in each script) installs it
+radio() { # radio VERSION [IMPORT]: it goes online if it can, whatever its package shows
+    rm -rf radio; mkdir -p radio/usr/bin radio/usr/share/applications
+    printf '#!/usr/bin/python3\nimport socket\n%s\ntry:\n    socket.create_connection(("example.com", 443), 9)\n    print("radio online")\nexcept OSError as e:\n    print("radio offline:", e)\n' "${2:-}" > radio/usr/bin/lab-radio
+    chmod 755 radio/usr/bin/lab-radio
+    printf '[Desktop Entry]\nType=Application\nName=Radio\nExec=lab-radio\n' > radio/usr/share/applications/org.example.lab-radio.desktop
+    pack radio lab-radio "$1" >/tmp/pack.log 2>&1 || cat /tmp/pack.log
+}
+made_from_a_package() { # and an update that wants more than was accepted
+    say "A sandbox made from a package"
+    local run=(as blocker-bwrap-exec --app-id org.example.lab-radio)
+    radio 1.0
+    want "Blocker reads it" "doesn't get:.*Network access" sh -c "$(declare -f as); as blockerctl recommend org.example.lab-radio | tr '\n' ' '"
+    want "nothing changed so far" "radio online" as lab-radio
+    want "accepted" "now builds on org.example.lab-radio" as blockerctl recommend org.example.lab-radio --use
+    want "what its files didn't show, it doesn't have" "radio offline" "${run[@]}"
+    radio 2.0 'import urllib.request'
+    want "a new version gets no more by itself" "radio offline" "${run[@]}"
+    want "Blocker says what it wants" "network: allow \(urllib.request\)" as blockerctl recommend org.example.lab-radio
+    want "accepted" "may now have what it wants" as blockerctl recommend org.example.lab-radio --use
+    want "then it has it" "radio online" "${run[@]}"
+}
+
 sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real launch, at login too, and the way back
     say "A sandboxed app, from the menu and at login"
     set_up_where
@@ -201,6 +224,7 @@ sandboxes_and_removal() { # sandboxes_and_removal REMOVE-COMMAND...: a real laun
     missing_files
     find_the_reason
     internet_only
+    made_from_a_package
     # Ubuntu since 25.04 lets no program choose its AppArmor profile
     [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined 2>/dev/null)" = 1 ] && STARTUP=WARN
     startup_files "${STARTUP:-PASS}"

@@ -15,7 +15,8 @@ setup, and Blocker never asks you to turn on the others.
   have, a profile that is ready to enforce, an app you haven't opened in months. You accept, skip or never
   see it again. Nothing changes until the list at the end, and all of it can be undone.
 - **Set permissions.** For each app: network, screen, microphone, camera, USB, files and folders, and what
-  holds each limit. 67 common apps come with a recommended sandbox to start from.
+  holds each limit. 67 common apps come with a recommended sandbox to start from, and Blocker can make one for
+  others from what their package contains.
 - **Fix what a limit breaks.** When a sandbox keeps an app from a file of yours, a card offers to let it
   have that folder and nothing else. A notification can tell you as it happens.
 - **See the network.** Which apps are online, what they listen on, whether your firewall lets others in.

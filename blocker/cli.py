@@ -13,7 +13,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from blocker import exits, selfcheck
 from blocker.backends.history_db import HistoryDB
@@ -21,6 +21,7 @@ from blocker.i18n import count
 
 if TYPE_CHECKING:
     from blocker.models import DesktopApp
+    from blocker.recommend import Recommendation
 
 SIGNATURE_NAMESPACE = "blocker-rules"
 
@@ -202,10 +203,12 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_perm.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
     sp_perm.add_argument("--json", action="store_true", help="print output as JSON")
 
-    sp_rec = _cmd("recommend", "sandboxes learned from Flathub for the apps you have (or one app)")
+    sp_rec = _cmd("recommend", "sandboxes for the apps you have: from Flathub, their maintainer or their package")
     sp_rec.add_argument("app_id", nargs="?", default="", metavar="APP_ID", help="application ID (.desktop stem)")
     sp_rec.add_argument("--use", action="store_true", help="base the app's sandbox on it (its launcher stays as it is)")
     sp_rec.add_argument("--strict", action="store_true", help="with --use: only the usual folders, no other drives")
+    sp_rec.add_argument("--draft", action="store_true", help="for maintainers: print one to put into the app's package")
+    sp_rec.add_argument("--json", action="store_true", help="print output as JSON")
 
     sp_seed = _cmd("copy-settings", "copy an app's current settings into its separate sandbox home")
     sp_seed.add_argument("app_id", metavar="APP_ID", help="application ID (.desktop stem)")
@@ -551,7 +554,7 @@ def _discover() -> tuple[list, dict]:
     return apps, {p.filename: p for p in profiles}
 
 
-def _recommend(app_id: str, *, use: bool, strict: bool = False) -> int:
+def _recommend(app_id: str, *, use: bool, strict: bool = False, as_json: bool = False, draft: bool = False) -> int:
     from blocker import recommend
     from blocker.backends import seed_home
     from blocker.backends.bwrap import load_bwrap_profile
@@ -560,22 +563,108 @@ def _recommend(app_id: str, *, use: bool, strict: bool = False) -> int:
     if app_id and not any(a.app_id == app_id for a in apps):
         sys.stderr.write(f"Unknown app {app_id}; app IDs are desktop file names without .desktop\n")
         return 1
-    if use and not app_id:
-        sys.stderr.write("--use needs an app: blockerctl recommend APP_ID --use\n")
+    if (use or draft) and not app_id:
+        sys.stderr.write(f"--{'use' if use else 'draft'} needs an app: blockerctl recommend APP_ID\n")
         return exits.USAGE
-    found = [(a, r) for a in apps if (not app_id or a.app_id == app_id) and (r := recommend.for_app(a)) is not None]
+    chosen = [a for a in apps if not app_id or a.app_id == app_id]
+    if draft:
+        return _draft(chosen[0])
+    # (one that has none gets one made from its package, if you ask about it)
+    found = [(a, r) for a in chosen if (r := recommend.for_app(a, make=bool(app_id))) is not None]
+    if as_json:
+        out = [_recommendation_json(a, r) for a, r in found]
+        if app_id and not found:
+            out = [_recommendation_json(chosen[0], None)]
+        print(json.dumps(out, indent=2))
+        return 1 if app_id and not found else 0
     if not found:
-        print(f"No recommendation for {app_id}." if app_id else "No recommendations for the apps installed here.")
+        if app_id:
+            print(f"No sandbox to recommend for {chosen[0].name}. {recommend.needs(chosen[0]).against}".rstrip())
+        else:
+            print("No recommendations for the apps installed here.")
         return 1 if app_id else 0
     for app, rec in found:
+        new = recommend.news(app) if app_id and rec.in_use else None
+        if use and new is not None:
+            recommend.accept_news(app, new, list(new.more))
+            print(f"{app.name} {new.version} may now have what it wants. Start it again, so that it counts.")
+            continue
         if use:
             recommend.use(app, rec, strict=strict)
             if seed_home.offer(app, load_bwrap_profile(app).home_mode):
                 print(f"It starts with fresh settings. To bring yours: blockerctl copy-settings {app.app_id}")
             print(f"{app.name} now builds on {rec.preset}. Try it with: blocker-bwrap-exec --app-id {app.app_id}")
-        else:
-            state = " (in use, strict)" if rec.strict else " (in use)" if rec.in_use else ""
-            print(f"{app.app_id}: {rec.description}{state}")
+            continue
+        state = " (in use, strict)" if rec.strict else " (in use)" if rec.in_use else ""
+        print(f"{app.app_id}: {rec.description}{state}")
+        if app_id and not rec.in_use:
+            _explain_recommendation(app, rec)
+        if new is not None:
+            print(f"  {new.version} wants more than you accepted, and doesn't have it:")
+            for key, value in sorted(new.more.items()):
+                sign = f" ({new.reasons[key]})" if key in new.reasons else ""
+                print(f"    {key}: {', '.join(value) if isinstance(value, list) else value}{sign}")
+            print("  Choose in Blocker, under Review, or accept all of it with:")
+            print(f"    blockerctl recommend {app.app_id} --use")
+    return 0
+
+
+def _explain_recommendation(app: DesktopApp, rec: Recommendation) -> None:
+    """The same as on its card in Review."""
+    from blocker import review
+    from blocker.backends.bwrap import load_bwrap_profile
+
+    for line in review.where_from(rec, app):
+        print(f"  {line}")
+    changes = review.levels(app, load_bwrap_profile(app), rec)[0].changes
+    for kind, title in (("keeps", "It gets"), ("limits", "It doesn't get")):
+        print(f"  {title}:")
+        for text in (t for k, t in changes if k == kind):
+            print(f"    {text}")
+    print("  Nothing changes until you accept it in Blocker, under Review, or with:")
+    print(f"    blockerctl recommend {app.app_id} --use")
+
+
+def _recommendation_json(app: DesktopApp, rec: Recommendation | None) -> dict[str, Any]:
+    from blocker import policy_render, recommend
+
+    known = rec if rec is not None and rec.source not in ("made", "package") else None
+    needs = recommend.needs(app) if known is None else None
+    settings = policy_render.preset_settings(rec.preset).settings if rec is not None else {}
+    new = recommend.news(app) if rec is not None and rec.in_use else None
+    return {
+        "app_id": app.app_id,
+        "app": app.name,
+        "preset": rec.preset if rec is not None else "",
+        "source": rec.source if rec is not None else "",
+        "description": rec.description if rec is not None else "",
+        "in_use": rec.in_use if rec is not None else False,
+        "strict": rec.strict if rec is not None else False,
+        "package": needs.package if needs is not None else "",
+        "version": needs.version if needs is not None else "",
+        "found": needs.found if needs is not None else {},
+        "against": needs.against if needs is not None and rec is None else "",
+        "permissions": {k: s.value for k, s in sorted(settings.items())},
+        "wants": new.more if new is not None else {},  # by a newer version, beyond what you accepted
+    }
+
+
+def _draft(app: DesktopApp) -> int:
+    """For the app's maintainer: a recommendation to correct and to put into the package."""
+    import yaml
+
+    from blocker import recommend
+
+    needs = recommend.needs(app)
+    print(f"# A sandbox for {app.name}, drafted from {needs.package or 'nothing'} {needs.version}.".replace(" .", "."))
+    print("# Try it, correct it, and install it with your package as")
+    print(f"# {recommend.PACKAGED}/{app.app_id}.yaml")
+    if needs.against:
+        print(f"# Blocker wouldn't offer one by itself: {needs.against}")
+    for need, sign in needs.found.items():
+        if need not in ("wayland", "streams"):  # (every app has the one, and the other is no permission)
+            print(f"# found: {need} ({sign})")
+    print(yaml.safe_dump(recommend.draft(app), sort_keys=False, default_flow_style=None, width=110), end="")
     return 0
 
 
@@ -1311,7 +1400,7 @@ def run(ns: argparse.Namespace) -> int:
     if action == "settings":
         return _settings(ns.key, ns.value)
     if action == "recommend":
-        return _recommend(ns.app_id, use=ns.use, strict=ns.strict)
+        return _recommend(ns.app_id, use=ns.use, strict=ns.strict, as_json=ns.json, draft=ns.draft)
     if action == "cat-policy":
         return _cat_policy(ns.app_id)
     if action == "check-policy":

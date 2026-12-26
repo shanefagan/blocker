@@ -1,4 +1,4 @@
-.TH BLOCKERCTL 1 "2026-12" "blocker 0.42.0"
+.TH BLOCKERCTL 1 "2026-12" "blocker 0.43.0"
 .SH NAME
 blockerctl \- command-line interface to Blocker without the GUI
 .SH SYNOPSIS
@@ -87,13 +87,17 @@ Report settings in a saved Bubblewrap profile that weaken the sandbox.
 Run the escape probe inside the app's saved sandbox and check every restriction it promises.
 Exits 3 when a limit doesn't hold.
 .TP
-.BR recommend " [" \fIAPP_ID\fR "] [" \-\-use " [" \-\-strict ]]
-List the sandboxes Blocker recommends for the apps installed here, learned from what Flathub
-grants the same apps. With
+.BR recommend " [" \fIAPP_ID\fR "] [" \-\-use " [" \-\-strict "] | " \-\-draft " | " \-\-json ]
+List the sandboxes Blocker recommends for the apps installed here: learned from what Flathub
+grants the same apps, or brought by their package. With an app that has neither, one is made from
+what its package contains, and shown with what points to each permission. If a new version of an
+app wants more than the sandbox you accepted, this says what. With
 .B \-\-use
 the app's policy extends its recommendation; the launcher stays as it is. With
 .B \-\-strict
 the app gets only the usual folders and a home of its own, not all your files and drives.
+.B \-\-draft
+prints one for the app's maintainer to put into its package.
 .TP
 .BR settings " [" \fINAME\fR " [" on | off ]]
 List Blocker's own settings, say how one is, or change it:

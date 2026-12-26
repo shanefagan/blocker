@@ -14,8 +14,9 @@ and what each one means. Later versions keep reading the files of earlier ones, 
 An older Blocker may not know what a newer one added. It then says so and leaves that file out, so don't
 share a policy with a machine that runs an older version than the one the policy was made for.
 
-Recommended sandboxes are the exception. They get better with each release, and an app that builds on one
-follows. Copy its settings into your own policy if you don't want that.
+Recommended sandboxes are the exception. Those that Blocker ships get better with each release, and an app that
+builds on one follows. Copy its settings into your own policy if you don't want that. One that came from the
+app's package stays as you accepted it.
 
 ## Commands
 
@@ -31,11 +32,11 @@ follows. Copy its settings into your own policy if you don't want that.
 | 64 | An option or argument that doesn't exist or doesn't fit |
 
 What the commands print for people changes with every release. Scripts should use `--json`, which
-`status`, `plan`, `coverage`, `permissions`, `risk`, `unused`, `traffic` and `networks` have. Its fields keep
+`status`, `plan`, `coverage`, `permissions`, `recommend`, `risk`, `unused`, `traffic` and `networks` have. Its fields keep
 their names, places and types. Three things in it may still change:
 
 - sentences and labels meant for reading: `change`, `reason`, `reasons`, `note`, `notes`, `summary`, `title`,
-  `detail`, and a permission's `group`, `permission` and `access`. Go by its `key`, `restricted` and
+  `detail`, `description`, `against`, what `found` says, and a permission's `group`, `permission` and `access`. Go by its `key`, `restricted` and
   `enforced_by`.
 - what a plan's `actions` hold. Save a plan with `plan --out` and give it to `apply` as it is.
 - which entries there are, such as the layers in `status` or the kinds in `unused`. Skip what you don't know.

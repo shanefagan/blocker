@@ -4,11 +4,17 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
+pack() { # pack ROOT NAME VERSION: make a package of a folder, and install it
+    printf 'Name: %s\nVersion: %s\nRelease: 1\nSummary: lab\nLicense: MIT\nBuildArch: noarch\nAutoReqProv: no\n%%description\nlab\n%%install\ncp -r %s/. %%{buildroot}\n%%files\n/usr/bin/*\n/usr/share/applications/*\n' \
+        "$2" "$3" "$PWD/$1" > "$2.spec"
+    rpmbuild -bb --define "_topdir $PWD/rpm" --define '__brp_mangle_shebangs %{nil}' "$2.spec" &&
+        rpm -U --nosignature "rpm/RPMS/noarch/$2-$3-1.noarch.rpm"
+}
 
 say "Set up"
 [ "$(getenforce)" = Enforcing ] || { echo "SELinux isn't enforcing"; exit 1; }
 dnf -y -q install ./blocker-core-[0-9]*.rpm firefox xdg-utils desktop-file-utils \
-    xdg-desktop-portal xdg-desktop-portal-gtk xorg-x11-server-Xvfb passt >/tmp/dnf.log 2>&1 || { tail -20 /tmp/dnf.log; exit 1; }
+    xdg-desktop-portal xdg-desktop-portal-gtk xorg-x11-server-Xvfb passt rpm-build >/tmp/dnf.log 2>&1 || { tail -20 /tmp/dnf.log; exit 1; }
 rpm -q blocker-core firefox selinux-policy-targeted policycoreutils
 set_up_user
 cp /usr/bin/curl /usr/bin/lab-fetch

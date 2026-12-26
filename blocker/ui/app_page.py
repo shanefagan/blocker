@@ -358,9 +358,7 @@ class ApplicationsPage(QWidget):
 
         self.recommended_btn = QPushButton(tr("★ Recommended…"))
         self.recommended_btn.setToolTip(tr("There is a tried sandbox for this app. See what it keeps and loses."))
-        self.recommended_btn.clicked.connect(
-            lambda: self._current_app and self.cardRequested.emit(f"sandbox:{self._current_app.app_id}")
-        )
+        self.recommended_btn.clicked.connect(self._show_recommendation)
         btn_col.addWidget(self.recommended_btn)
         btn_col.addStretch(1)
         hdr.addLayout(btn_col)
@@ -736,7 +734,7 @@ class ApplicationsPage(QWidget):
 
         if new_bw != bw_old or always or not app.has_saved_bwrap:
             if rec is not None:
-                recommend.extend(app.app_id, rec.preset, strict=False)
+                recommend.extend(app, rec.preset, strict=False)
             if always:
                 self._offer_settings_copy(new_bw)
             save_bwrap_profile(new_bw, title=f"Changed permissions of {app.name}")
@@ -1680,7 +1678,33 @@ class ApplicationsPage(QWidget):
         self.launch_bwrap_btn.setEnabled(not root)
         self.launch_bwrap_btn.setToolTip(tr("It becomes root, and root can't be held in a sandbox.") if root else "")
         self.quick_net_btn.setEnabled(not root)
-        self.recommended_btn.setVisible(not root and not app.is_bwrap_overridden and recommend.for_app(app) is not None)
+        known = recommend.for_app(app) is not None
+        self.recommended_btn.setText(tr("★ Recommended…") if known else tr("★ Make a Sandbox…"))
+        self.recommended_btn.setToolTip(
+            tr("There is a tried sandbox for this app. See what it keeps and loses.")
+            if known
+            else tr("Blocker works out what the app needs from what its package contains. You see it before it counts.")
+        )
+        self.recommended_btn.setVisible(not root and not app.is_bwrap_overridden and (known or not app.has_saved_bwrap))
+
+    def _show_recommendation(self) -> None:
+        """Its card in Review. An app nobody knows a sandbox for gets one made from its package first."""
+        app = self._current_app
+        if app is None:
+            return
+        if recommend.for_app(app) is None:
+            self.recommended_btn.setEnabled(False)
+            try:
+                made = run_off_gui_thread(lambda: recommend.for_app(app, make=True) or recommend.needs(app).against)
+            finally:
+                self.recommended_btn.setEnabled(True)
+            if isinstance(made, str):
+                text = tr("There is no sandbox to suggest for {name}.").format(name=app.name)
+                why = f"{tr(made)}\n\n" if made else ""
+                rest = tr("You can still set one up yourself on the Sandbox tab, and see what works.")
+                QMessageBox.information(self, tr("Make a Sandbox"), f"{text} {why}{rest}")
+                return
+        self.cardRequested.emit(f"sandbox:{app.app_id}")
 
     @staticmethod
     def _network_words(app: DesktopApp) -> tuple[str, str]:

@@ -17,6 +17,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from blocker import policy
 from blocker.models import AppArmorManagedOverrides, BwrapExtraBind, BwrapProfile
 
@@ -198,6 +200,7 @@ def locked_rows(res: policy.Resolved) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 # Store cache and the bridge every existing save/load path uses
 # ---------------------------------------------------------------------------
+OFFERED = "offered"
 _cache: dict[str, Any] = {"sig": None, "store": None}
 
 
@@ -235,7 +238,22 @@ def get_store() -> policy.PolicyStore:
     if _cache["store"] is None or _cache["sig"] != sig:
         _cache["store"] = policy.load_store()
         _cache["sig"] = sig
+    for name, pf in list(_offered.items()):
+        _cache["store"].presets.setdefault(name, pf)
     return _cache["store"]
+
+
+# Recommendations that Blocker made and nobody accepted yet. A file with the same name wins
+_offered: dict[str, policy.PolicyFile] = {}
+
+
+def offer_preset(name: str, doc: dict[str, Any]) -> None:
+    text = yaml.safe_dump(doc, sort_keys=False)
+    before = _offered.get(name)
+    _offered[name] = policy.parse_text(text, Path(f"{name}.yaml"), OFFERED, is_preset=True)
+    store = _cache["store"]
+    if store is not None and store.presets.get(name) is before:
+        store.presets.pop(name, None)  # the older offer
 
 
 def preset_settings(name: str) -> policy.Resolved:

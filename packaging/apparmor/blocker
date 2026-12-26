@@ -87,7 +87,7 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   /etc/blocker/{,**} r,
   /usr/share/{,**} r,
   /usr/local/share/{,**} r,
-  /usr/bin/** r,
+  /usr/{bin,games}/** r,
   /opt/** r,
 
   # Process, socket, LSM, UEFI, TPM2, IOMMU, sysctl, and BTF read-only telemetry
@@ -146,6 +146,8 @@ profile blocker /usr/bin/blocker flags=(attach_disconnected) {
   owner @{HOME}/{.cache,.config,.local,.local/share,.local/state}/ w,
   # Blocker's own config, history database, suggestions, sandbox homes and launch logs
   owner @{HOME}/.config/blocker/{,**} rwk,
+  # Which packages came through tagalong
+  owner @{HOME}/.config/tagalong/repos.toml r,
   owner @{HOME}/.local/share/blocker/{,**} rwk,
   owner @{HOME}/.local/state/blocker/{,**} rwk,
   # Toolkit caches (Qt, Mesa shaders, fontconfig, KDE sycoca) and file-dialog state

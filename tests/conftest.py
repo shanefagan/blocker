@@ -101,7 +101,9 @@ def _isolated_policy_layers(tmp_path, monkeypatch):
         lambda: [("vendor", [policy.DATA_DIR]), ("admin", [root / "etc"]), ("user", [root / "user"])],
     )
     monkeypatch.setattr(policy, "user_policy_dir", lambda: root / "user" / "policy.d")
+    monkeypatch.setattr(policy, "user_apps_dir", lambda: root / "user" / "apps")
     policy_render._cache.update(sig=None, store=None)
+    policy_render._offered.clear()
     policy.host_facts.cache_clear()
     yield root
     policy_render._cache.update(sig=None, store=None)
@@ -120,6 +122,7 @@ def _private_home_paths(tmp_path, monkeypatch):
         gsettings,
         media_intel,
         net_intel,
+        package_files,
         sync_bundle,
         unused_apps,
         userns,
@@ -140,6 +143,7 @@ def _private_home_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(bwrap, "WRAPPER_BIN", home / ".local/bin/blocker-bwrap-exec")
     monkeypatch.setattr(bwrap, "LOG_DIR", home / ".local/state/blocker/logs")
     monkeypatch.setattr(scan_cache, "CACHE_DIR", home / ".cache/blocker")
+    monkeypatch.setattr(package_files, "TAGALONG", home / ".config/tagalong/repos.toml")
     monkeypatch.setattr(userns, "RESTRICTED", home / "proc-restrict-userns")  # whatever Ubuntu runs CI
     monkeypatch.setattr(enforce_advisor, "PROFILE_SEEN_PATH", home / ".local/share/blocker/profile_seen.json")
     monkeypatch.setattr(net_intel, "OBSERVED_CACHE_PATH", home / ".local/share/blocker/network_observed.json")

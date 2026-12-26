@@ -98,7 +98,7 @@ class Level:
 
 @dataclass
 class Card:
-    kind: str  # lost | problem | plan | fix | kept | ai | sandbox | hold | enforce | remove | cleanup
+    kind: str  # lost | problem | plan | fix | news | kept | ai | sandbox | hold | enforce | remove | cleanup
     key: str  # the same thing has the same key next time
     title: str
     lead: str  # one sentence: what accepting does
@@ -133,7 +133,7 @@ class Card:
     def summary(self) -> str:
         """The card in the list at the end: its title, or what was ticked on it."""
         names = ", ".join(i.title for i in self.chosen)
-        if self.kind in ("fix", "kept") and self.items:
+        if self.kind in ("fix", "kept", "news") and self.items:
             return tr("Let {app} have {names}").format(app=self.data[0].name, names=names)
         if self.kind == "kept":
             return tr("Let SELinux only log for {app}").format(app=self.data[0].name)
@@ -581,7 +581,7 @@ def _access_lines(profile: BwrapProfile, app: DesktopApp) -> list[tuple[str, str
     return [("keeps", x) for x in keeps] + [("limits", x) for x in limits]
 
 
-def _levels(app: DesktopApp, profile: BwrapProfile, rec: recommend.Recommendation | None) -> list[Level]:
+def levels(app: DesktopApp, profile: BwrapProfile, rec: recommend.Recommendation | None) -> list[Level]:
     from blocker.backends.bwrap import format_bwrap_command_preview
 
     def level_of(name: str, detail: str, prof: BwrapProfile, *, strict: bool) -> Level:
@@ -598,12 +598,69 @@ def _levels(app: DesktopApp, profile: BwrapProfile, rec: recommend.Recommendatio
     return out
 
 
+def _followed(apps: list[DesktopApp]) -> set[str]:
+    """Apps that came through tagalong, from their maintainer and not from the distribution."""
+    from blocker.backends import package_files
+    from blocker.backends.unused_apps import lookup_packages_for_apps
+
+    names = package_files.from_tagalong()
+    if not names:
+        return set()
+    return {aid for aid, meta in lookup_packages_for_apps(apps).items() if meta.name in names}
+
+
+# What was found in a package, in the words of the permission list
+_FOUND = {
+    "network": N_("network"),
+    "audio": N_("sound"),
+    "camera": N_("camera"),
+    "usb": N_("USB devices"),
+    "x11-only": N_("X11"),
+}
+
+
+def where_from(rec: recommend.Recommendation | None, app: DesktopApp) -> list[str]:
+    if rec is None:
+        return [tr("You set this sandbox up before, but only starts from Blocker use it.")]
+    if rec.source == "flathub":
+        return [tr("Based on the permissions the same app has on Flathub, where many people use it.")]
+    if rec.source == "admin":
+        return [tr("An administrator of this computer recommends it.")]
+    stays = tr("An update of {name} doesn't change this sandbox. If a new version wants more, you are asked.").format(
+        name=app.name
+    )
+    if rec.source == "package":
+        return [
+            tr("Its package comes with it: the maintainer says that {name} needs this.").format(name=app.name),
+            stays,
+        ]
+    out = [tr("Blocker made it from what the package contains, without starting it. It can miss something.")]
+    if rec.needs is not None:
+        found = [
+            tr("{what} ({sign})").format(what=tr(_FOUND[need]), sign=sign)
+            for need, sign in rec.needs.found.items()
+            if need in _FOUND
+        ]
+        out.append(
+            tr("What points to its needs: {found}.").format(found=", ".join(found))
+            if found
+            else tr("Nothing in it points to the network, sound, a camera or USB devices.")
+        )
+        if rec.needs.has("passwords"):
+            out.append(
+                tr("It can save passwords in your keyring. The sandbox keeps it out: the keyring holds them all.")
+            )
+        if rec.needs.has("gamepad"):
+            out.append(tr("Game controllers don't reach a sandbox."))
+    return [*out, stays]
+
+
 def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
     from blocker.backends.bwrap import load_bwrap_profile
 
     if not facts.bwrap_ok:
         return []
-    used = _last_used(facts)
+    used, followed = _last_used(facts), _followed(facts.apps)
     cards = []
     for app in facts.apps:
         if app.is_bwrap_overridden:
@@ -611,10 +668,10 @@ def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
         last = used.get(app.app_id, 0.0)
         if last and now - last > IDLE_DAYS * 86400:
             continue  # better removed than sandboxed
-        rec = recommend.for_app(app)
+        rec = recommend.for_app(app, make=app.app_id in followed)
         if rec is None and not app.has_saved_bwrap:
             continue
-        levels = _levels(app, load_bwrap_profile(app), rec)
+        choices = levels(app, load_bwrap_profile(app), rec)
         aa = _profile_of(app, facts)
         kernel = aa is not None and aa.mode == AppArmorMode.ENFORCE
         reasons = [r.text(tr) for r in facts.risks[app.app_id].parts] if app.app_id in facts.risks else []
@@ -624,11 +681,7 @@ def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
             why.append(
                 tr("You used it today.") if days < 1 else tr("You last used it {time} ago.").format(time=_ago(days))
             )
-        why.append(
-            tr("Based on the permissions the same app has on Flathub, where many people use it.")
-            if rec is not None
-            else tr("You set this sandbox up before, but only starts from Blocker use it.")
-        )
+        why += where_from(rec, app)
         if facts.bwrap_blocked:
             why.append(tr("This system stops sandboxes until an AppArmor profile allows them, so this adds it too."))
         cards.append(
@@ -638,9 +691,9 @@ def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
                 tr("Give {name} a sandbox").format(name=app.name),
                 tr("Every start from the menu then runs in it, at login too."),
                 why=why,
-                changes=levels[0].changes,
-                diff=levels[0].diff,
-                levels=levels,
+                changes=choices[0].changes,
+                diff=choices[0].diff,
+                levels=choices,
                 icon=app.icon_name,
                 app_id=app.app_id,
                 confines={app.app_id: "Sandbox + kernel" if kernel else "Sandboxed"},
@@ -649,6 +702,62 @@ def _sandbox_cards(facts: Facts, now: float) -> list[Card]:
             )
         )
     return cards
+
+
+_KEY_ROWS = {  # policy key -> its words
+    "network": N_("Network access"),
+    "display.wayland": N_("Wayland"),
+    "display.x11": N_("X11 (XWayland)"),
+    "display.control": N_("Screen, other windows and fake input"),
+    "audio": N_("Audio playback and microphone"),
+    "camera": N_("Camera"),
+    "gpu": N_("GPU acceleration"),
+    "usb": N_("USB devices"),
+    "system-bus": N_("System bus"),
+    "files.home": N_("Home folder"),
+    "files.downloads": N_("Downloads"),
+    "files.documents": N_("Documents"),
+    "files.pictures": N_("Pictures"),
+    "files.music": N_("Music"),
+    "files.videos": N_("Videos"),
+    "files.desktop": N_("Desktop"),
+    "files.drives": N_("Other drives"),
+    "files.keys": N_("SSH, GPG and cloud keys"),
+    "files.private": N_("Other apps' hidden folders: browsers, mail, wallets, settings"),
+    "files.startup": N_("Start-up files and settings with commands"),
+}
+
+
+def _news_cards(facts: Facts) -> list[Card]:
+    """A new version of an app wants more than the sandbox you accepted lets it."""
+    out = []
+    for app in facts.apps:
+        new = recommend.news(app) if app.has_saved_bwrap or app.is_bwrap_overridden else None
+        if new is None:
+            continue
+        items = []
+        for key, value in sorted(new.more.items()):
+            detail = ", ".join(map(str, value)) if isinstance(value, list) else new.reasons.get(key, "")
+            items.append(Item(tr(_KEY_ROWS.get(key, key)), detail, False, key))
+        out.append(
+            Card(
+                "news",
+                f"news:{app.app_id}:{new.version}",
+                tr("{name} {version} wants more than before").format(name=app.name, version=new.version),
+                tr("Its sandbox is as you accepted it, so it doesn't have these. Tick what it may have."),
+                why=[
+                    tr("Its maintainer asks for them.")
+                    if new.by == "maintainer"
+                    else tr("Blocker found signs of them in the new package."),
+                    tr("If everything in it works, leave this as it is."),
+                ],
+                items=items,
+                icon=app.icon_name,
+                app_id=app.app_id,
+                data=(app, new),
+            )
+        )
+    return out
 
 
 def _enforce_card(facts: Facts, busy: set[str]) -> Card | None:
@@ -752,7 +861,7 @@ def cards(facts: Facts, now: float | None = None) -> list[Card]:
     if facts.plan is not None:
         busy |= {i.subject for i in facts.plan.items if i.layer in ("copy", "mode")}
     denied = _selinux_cards(facts, now)
-    first = [_lost_card(facts), *_problem_cards(facts), *_fix_cards(facts), _plan_card(facts), *ai]
+    first = [_lost_card(facts), *_problem_cards(facts), *_fix_cards(facts), *_news_cards(facts), _plan_card(facts), *ai]
     first = [c for c in first if c is not None]
     first += [c for c in denied if c.kind == "kept"]
     before = level(facts)
@@ -900,6 +1009,10 @@ def _do(card: Card, facts: Facts, db: HistoryDB | None) -> None:
             with contextlib.suppress(OSError):
                 seed_home.copy_settings(app)
         install_desktop_override(app, load_bwrap_profile(app), db=db)
+    elif card.kind == "news":
+        app, new = card.data
+        recommend.accept_news(app, new, [i.data for i in card.chosen])
+        save_bwrap_profile(load_bwrap_profile(app), title=card.summary, db=db)
     elif card.kind == "fix":
         from blocker.backends import missing_files
 
@@ -950,7 +1063,7 @@ def apply(accepted: list[Card], facts: Facts, queue: ChangeQueue) -> Outcome:
     running = [
         c.data[0].name
         for c in accepted
-        if c.kind in ("sandbox", "fix", "kept", "hold") and c.data[0].running_pids and c.summary in out.done
+        if c.kind in ("sandbox", "fix", "news", "kept", "hold") and c.data[0].running_pids and c.summary in out.done
     ]
     if running:
         out.notes.append(tr("Close and start again, so the change applies: {names}").format(names=", ".join(running)))

@@ -11,7 +11,8 @@ sandboxes, Secure Boot and, with the network monitor on, the traffic right now.
 What is worth doing next, the most useful first. A card says what it is, why, and what an app keeps and
 loses. There are cards for:
 
-- a **recommended sandbox** for an app you have
+- a **recommended sandbox** for an app you have, or one [made from its package](policy.md#apps-nobody-knows-a-sandbox-for)
+- what a new version of an app **wants beyond** the sandbox you accepted
 - an app that a limit keeps from **a file of yours**
 - an app that ran into **a limit SELinux holds**, or limits that only logged for long enough
 - **AppArmor being off** although it worked before, and [the way back](#when-apparmor-goes-off)

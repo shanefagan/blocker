@@ -24,7 +24,7 @@ def sandbox_for(app: DesktopApp) -> BwrapProfile:
     recommended one, else one with its files as they are."""
     profile, rec = recommend.proposed(app)
     if rec is not None:
-        recommend.extend(app.app_id, rec.preset, strict=False)
+        recommend.extend(app, rec.preset, strict=False)
     elif not (app.has_saved_bwrap or app.is_bwrap_overridden):
         profile.home_mode, profile.drives, profile.x11 = "real_rw", "rw", True
     return profile

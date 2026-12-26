@@ -24,6 +24,8 @@ Nothing left either.
 
 ## Done on the way
 
+- [x] A sandbox for apps nobody knows one for, made from their package or by their maintainer. An update that
+      wants more has to ask (0.43.0)
 - [x] Says when an app was updated since you set its permissions, and when that is the likely reason why it
       stopped working (0.42.0)
 - [x] Costs next to nothing while nobody looks at it, with a limit in CI for the network monitor, the background

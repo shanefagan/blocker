@@ -10,6 +10,11 @@ as() {
         XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$@" 2>&1 </dev/null
 }
 export DEBIAN_FRONTEND=noninteractive
+pack() { # pack ROOT NAME VERSION: make a package of a folder, and install it
+    mkdir -p "$1/DEBIAN"
+    printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: Lab <lab@example.org>\nDescription: lab\n' "$2" "$3" > "$1/DEBIAN/control"
+    dpkg-deb --root-owner-group -b "$1" "$2.deb" && dpkg -i "$2.deb"
+}
 
 say "Set up"
 cloud-init status --wait >/dev/null

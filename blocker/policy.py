@@ -56,6 +56,11 @@ def layer_dirs() -> list[tuple[str, list[Path]]]:
     ]
 
 
+def user_apps_dir() -> Path:
+    """Recommendations you accepted that a package could change otherwise (see recommend.py)."""
+    return _config_home() / "blocker" / "apps"
+
+
 def user_policy_dir() -> Path:
     return _config_home() / "blocker" / "policy.d"
 
@@ -124,7 +129,8 @@ TOP_KEYS = {
     "when",
     "locked",
 }
-PRESET_KEYS = (TOP_KEYS - {"app", "match"}) | {"for"}
+MADE_FROM = "made-from"  # in a recommendation you accepted: the package it is for, as it was then
+PRESET_KEYS = (TOP_KEYS - {"app", "match"}) | {"for", MADE_FROM}
 WHEN_KEYS = {"if", "permissions", "launcher", "sandbox", "enforce"}
 COND_KEYS = {"kernel", "session", "distro", "host", "group", "exists", "package", "all", "any", "not"}
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$")
@@ -396,6 +402,9 @@ def validate(pf: PolicyFile) -> None:
                     raise PolicyError(f"{pf.where('match')}: match entries are names")
     if not all(isinstance(v, str) and v for v in _as_list(doc.get("for", []))):
         raise PolicyError(f"{pf.where('for')}: for takes desktop IDs or program names")
+    origin = doc.get(MADE_FROM, {})
+    if not isinstance(origin, dict) or not all(isinstance(v, str) for v in origin.values()):
+        raise PolicyError(f"{pf.where(MADE_FROM)}: {MADE_FROM} takes package, version and by")
     for name in _as_list(doc.get("extends", [])):
         if not isinstance(name, str) or not _NAME_RE.match(name):
             raise PolicyError(f"{pf.where('extends')}: extends takes preset names")
@@ -743,7 +752,7 @@ HEADER = (
 )
 
 
-def _nest(flat: dict[str, Any]) -> dict:
+def nest(flat: dict[str, Any]) -> dict:
     perms: dict[str, Any] = {}
     launcher: dict[str, Any] = {}
     for key, value in flat.items():
@@ -793,7 +802,7 @@ def write_user_policy(
         k: ({"access": v, "enforce": per_key[k]} if per_key.get(k) is not None and k in ACCESS else v)
         for k, v in flat.items()
     }
-    nested = _nest(shaped)
+    nested = nest(shaped)
     doc: dict[str, Any] = {"blocker": SCHEMA_VERSION, "app": app_id}
     for k in ("description", "extends", "match"):
         if k in keep:
@@ -812,6 +821,21 @@ def write_user_policy(
         doc["when"] = keep["when"]
     text = HEADER.format(app=app_id) + yaml.safe_dump(_plain(doc), sort_keys=False, default_flow_style=False)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.chmod(0o600)
+    tmp.replace(path)
+    return path
+
+
+def write_recommendation(name: str, doc: dict[str, Any], header: str) -> Path:
+    """Keep a recommendation among the user's own files, where no package changes it."""
+    if not _NAME_RE.match(name):
+        raise PolicyError(f"not a valid name: {name!r}")
+    text = f"# {header}\n{yaml.safe_dump(_plain(doc), sort_keys=False, default_flow_style=None, width=110)}"
+    path = user_apps_dir() / f"{name}.yaml"
+    parse_text(text, path, is_preset=True)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_suffix(".yaml.tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.chmod(0o600)

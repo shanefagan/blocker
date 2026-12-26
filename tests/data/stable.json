@@ -156,6 +156,7 @@
    "for",
    "launcher",
    "locked",
+   "made-from",
    "permissions",
    "sandbox",
    "when"
@@ -256,7 +257,9 @@
   "recommend": {
    "options": {
     "--use": "flag",
-    "--strict": "flag"
+    "--strict": "flag",
+    "--draft": "flag",
+    "--json": "flag"
    },
    "arguments": [
     "[app_id]"
@@ -679,6 +682,25 @@
    "trusted[].cidr": "text",
    "trusted[].gateway_mac": "text",
    "trusted[].name": "text"
+  },
+  "recommend": {
+   "[]": "object",
+   "[].against": "text",
+   "[].app": "text",
+   "[].app_id": "text",
+   "[].description": "text",
+   "[].found": "by name",
+   "[].found{}": "text",
+   "[].in_use": "yes or no",
+   "[].package": "text",
+   "[].permissions": "by name",
+   "[].permissions{}": "list or text or yes or no",
+   "[].permissions{}[]": "text",
+   "[].preset": "text",
+   "[].source": "text",
+   "[].strict": "yes or no",
+   "[].version": "text",
+   "[].wants": "by name"
   }
  }
 }

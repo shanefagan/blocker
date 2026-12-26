@@ -1177,9 +1177,10 @@ def lookup_packages_for_apps(apps: list[DesktopApp]) -> dict[str, PackageMeta]:
     # Same programs, same package database: same answer
     stamp = scan_cache.packages_stamp()
     stamp = stamp and f"{stamp} {scan_cache.file_stamp(unique_paths)}"
+    key = "apps" if len(apps) != 1 else f"app {apps[0].app_id}"  # (one app mustn't push out the answer for all)
     by_path = {
         path: PackageMeta(**{k: tuple(v) if isinstance(v, list) else v for k, v in meta.items()})
-        for path, meta in scan_cache.remember("packages", "apps", stamp, ask).items()
+        for path, meta in scan_cache.remember("packages", key, stamp, ask).items()
     }
     return {aid: by_path[str(p)] for aid, p in probe_paths.items() if str(p) in by_path}
 
