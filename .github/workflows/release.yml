@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 #
 # Runs only on version tag pushes (vX.Y.Z): reuses ci.yml to test and build
-# the .deb, .rpm, and Arch packages, then publishes them as a GitHub Release.
+# the .deb, .rpm, and Arch packages, then drafts a GitHub Release with them.
+# `just sign vX.Y.Z` on the maintainer's computer signs the files and publishes
+# it: the key isn't here.
 name: Release
 
 on:
@@ -43,7 +45,7 @@ jobs:
       - uses: actions/attest-build-provenance@8beda2b7ed98355c0e97c0a63bec38ae472e66c4 # v4
         with:
           subject-path: release/*
-      - name: Publish the release
+      - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -54,4 +56,5 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "Blocker ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag release/*
+            --title "Blocker ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag --draft release/*
+          echo "::notice::To sign and publish it, on your computer: just sign $GITHUB_REF_NAME"
