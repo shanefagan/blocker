@@ -60,8 +60,15 @@ just install core    # blocker-core alone
 just uninstall
 ```
 
-To check that a downloaded package was built by this repository:
-`gh attestation verify FILE -R shanefagan/blocker`.
+Next to each package from 0.44.0 on is a signature by the maintainer's key,
+`351BB1F42821DB17E8150A8F4E29164D00A85202`. apt and dnf don't look at it, so check it yourself or let
+[tagalong](https://github.com/shanefagan/tagalong) do it, which also keeps Blocker up to date:
+
+```bash
+tagalong add https://github.com/shanefagan/blocker --key 351BB1F42821DB17E8150A8F4E29164D00A85202
+```
+
+[Checking a download](SECURITY.md#checking-a-download) has the way by hand.
 
 **Removing it** breaks nothing: menu and login entries start their apps directly once Blocker is gone. Run
 `blockerctl undo-all` first to take the rest back too, or use **Put Everything Back** on the History page.

@@ -4,6 +4,11 @@ All notable changes to **Blocker** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Each package in a release now has a signature by the maintainer's key next to it, and so has the list of checksums ([how to check one](SECURITY.md#checking-a-download)). The key isn't in GitHub: the files are signed on the maintainer's computer, after checking that they were built from the signed tag.
+
 ## [0.43.0] - 2026-12-26
 
 A sandbox for apps nobody knows one for, made from what their package contains, and no update that widens it by itself.

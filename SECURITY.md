@@ -59,3 +59,15 @@ It limits what a bug in Blocker can reach. It isn't a boundary, by design:
 Packages are built by GitHub Actions from the tagged commit, with every action pinned to a commit.
 `gh attestation verify FILE -R shanefagan/blocker` checks that a file came from there. Tags and commits are
 signed.
+
+From 0.44.0 on, the maintainer signs each file too, on their own computer and after checking that it was built from
+the signed tag. The signature lies next to the file:
+
+```bash
+curl https://github.com/shanefagan.gpg | gpg --import
+gpg --verify blocker_0.44.0-1_all.deb.sig
+```
+
+It has to say "Good signature", and the key `351BB1F42821DB17E8150A8F4E29164D00A85202`. It also says that nothing
+vouches for the key, as with every key you haven't signed yourself. `SHA256SUMS.asc` is the same for the list of
+checksums.
