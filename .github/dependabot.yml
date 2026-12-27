@@ -7,8 +7,13 @@ updates:
     groups:
       small:
         update-types: [minor, patch]
+    # These come from the distribution, so their lowest versions follow the oldest one we
+    # package for, and not PyPI.
     ignore:
       - dependency-name: "hatchling"
+      - dependency-name: "jeepney"
+      - dependency-name: "pyside6"
+      - dependency-name: "pyyaml"
 
   - package-ecosystem: "github-actions"
     directory: "/"
