@@ -60,14 +60,14 @@ Packages are built by GitHub Actions from the tagged commit, with every action p
 `gh attestation verify FILE -R shanefagan/blocker` checks that a file came from there. Tags and commits are
 signed.
 
-From 0.44.0 on, the maintainer signs each file too, on their own computer and after checking that it was built from
-the signed tag. The signature lies next to the file:
+From 0.44.0 on, there is also `SHA256SUMS.asc`: the checksums of all files, signed by the maintainer on their own
+computer, after checking that each was built from the signed tag. Put it next to the package:
 
 ```bash
 curl https://github.com/shanefagan.gpg | gpg --import
-gpg --verify blocker_0.44.0-1_all.deb.sig
+gpg --verify SHA256SUMS.asc
+sha256sum -c --ignore-missing SHA256SUMS.asc
 ```
 
-It has to say "Good signature", and the key `351BB1F42821DB17E8150A8F4E29164D00A85202`. It also says that nothing
-vouches for the key, as with every key you haven't signed yourself. `SHA256SUMS.asc` is the same for the list of
-checksums.
+The first has to say "Good signature", and the key `351BB1F42821DB17E8150A8F4E29164D00A85202`. It also says that
+nothing vouches for the key, as with every key you haven't signed yourself. The second has to say OK for the package.

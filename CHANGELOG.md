@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
-- Each package in a release now has a signature by the maintainer's key next to it, and so has the list of checksums ([how to check one](SECURITY.md#checking-a-download)). The key isn't in GitHub: the files are signed on the maintainer's computer, after checking that they were built from the signed tag.
+- Each release has `SHA256SUMS.asc`, the checksums of its packages, signed by the maintainer's key ([how to check a package](SECURITY.md#checking-a-download)). The key isn't in GitHub: the list is signed on the maintainer's computer, after checking that every file was built from the signed tag.
 
 ## [0.43.0] - 2026-12-26
 

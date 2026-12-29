@@ -209,10 +209,10 @@ bump new *note:
 check-tag tag:
     @test "{{ tag }}" = "v{{ version }}" || { echo "tag {{ tag }}, but pyproject.toml says {{ version }}: run 'just bump'"; exit 1; }
 
-# It needs tagalong 0.3, and gh, signed in once with: gh auth login
+# It needs tagalong 0.7.1, and gh, signed in once with: gh auth login
 # The last step of a release, after its tag was pushed: sign what the workflow built, and publish it
 sign tag *more:
-    tagalong sign https://github.com/shanefagan/blocker {{ tag }} {{ more }}
+    tagalong sign https://github.com/shanefagan/blocker {{ tag }} --install-notes {{ more }}
 
 # Remove build output
 clean:
