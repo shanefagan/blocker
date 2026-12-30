@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -213,7 +213,7 @@ def fold_map(rules: Iterable[str]) -> dict[str, str]:
     return out
 
 
-def folded_into(rule: str, existing: Iterable[str]) -> str | None:
+def folded_into(rule: str, existing: Container[str]) -> str | None:
     """The folder rule among `existing` that already covers `rule`, if any."""
     fr = FileRule.parse(rule)
     if fr is None:
@@ -222,7 +222,7 @@ def folded_into(rule: str, existing: Iterable[str]) -> str | None:
     if folder is None:
         return None
     target = FileRule(f"{folder}/*", fr.perms, fr.owner).text()
-    return target if target in set(existing) else None
+    return target if target in existing else None
 
 
 def shape(items: list[AppArmorLogSuggestion], root: Path | None = None) -> list[AppArmorLogSuggestion]:

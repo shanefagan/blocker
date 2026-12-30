@@ -6,8 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-30
+
+The first release whose packages are signed, and suggested AppArmor rules that no longer miss half of a rename.
+
 ### Added
 - Each release has `SHA256SUMS.asc`, the checksums of its packages, signed by the maintainer's key ([how to check a package](SECURITY.md#checking-a-download)). The key isn't in GitHub: the list is signed on the maintainer's computer, after checking that every file was built from the signed tag.
+
+### Fixed
+- Suggested AppArmor rules could lack a part. Some actions write several messages to AppArmor's log at once, such as renaming a file, which needs the old name and the new one. Blocker took them for the same message and kept only the first. On a PC with a busy log, that lost one message in four.
+- Summarising AppArmor's log took far too long once a program had touched more than 200 different places in a day, as containers, compilers and `git` do. On the same PC, it's 8 times faster now.
 
 ## [0.43.0] - 2026-12-26
 

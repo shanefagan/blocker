@@ -255,3 +255,39 @@ def test_loud_profiles_are_the_ones_filling_the_log():
     _, per_day, share = loud[0]
     assert per_day == 73_500 and 0.82 < share < 0.84
     assert log_digest.loud_profiles(log_digest.Digest(), now) == []
+
+
+def test_one_call_can_have_several_messages(audit_dir):
+    """A rename asks for the old name and the new one under the same number: both are needed to allow it."""
+
+    def rename(which: str, name: str) -> str:
+        return _avc(NOW - 60, 7, "ALLOWED", "git", name, "w").replace('operation="open"', f'operation="rename_{which}"')
+
+    lines = [rename("src", "/srv/a/config.lock"), rename("dest", "/srv/a/config")]
+    (audit_dir / "audit.log").write_text("\n".join([*lines, *lines]) + "\n")
+    rec = _update().days[log_digest._day(NOW - 60)]["git"]
+    assert rec["allowed"] == 2  # the repeated lines are the same two
+    assert set(rec["rules"]) == {"/srv/a/config.lock w,", "/srv/a/config w,"}
+
+
+def test_the_journal_repeats_what_auditd_wrote(audit_dir, monkeypatch):
+    line = _avc(NOW - 60, 7, "DENIED", "git", "/srv/a/config")
+    journal = f"{NOW - 60:.6f} host kernel: audit: type=1400 " + line.partition("msg=")[2].partition("\x1d")[0]
+    monkeypatch.setattr(log_digest, "_read_journal", lambda digest, days: [journal])
+    (audit_dir / "audit.log").write_text(line + "\n")
+    assert _update().days[log_digest._day(NOW - 60)]["git"]["denied"] == 1
+
+
+def test_a_full_day_is_sorted_once(monkeypatch):
+    """A profile that touches everything filled its day, and then every message sorted all of it again."""
+    monkeypatch.setattr(log_digest, "MAX_RULES", 5)
+    folds = []
+    monkeypatch.setattr(log_digest, "_compact", lambda rules: folds.append(len(rules)))
+    digest = log_digest.Digest()
+    lines = [_avc(1_000_000.0 + i, i, "ALLOWED", "git", f"/srv/{i}/x/y/config") for i in range(50)]
+    assert log_digest._ingest(digest, lines) == 50
+    rec = next(iter(digest.days.values()))["git"]
+    assert (rec["allowed"], len(rec["rules"]), folds) == (50, 5, [5])
+    # what it has a rule for is still counted
+    log_digest._ingest(digest, [_avc(1_000_100.0, 99, "DENIED", "git", "/srv/3/x/y/config")])
+    assert rec["rules"]["/srv/3/x/y/config r,"][3] == 2

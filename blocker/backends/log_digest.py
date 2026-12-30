@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import time
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,7 @@ class ReadResult:
 @dataclass
 class Digest:
     data: dict[str, Any] = field(default_factory=dict)
+    full: set[tuple[str, str]] = field(default_factory=set)  # days and profiles without room for more rules
 
     @property
     def days(self) -> dict[str, dict]:
@@ -206,7 +208,8 @@ def _add_event(digest: Digest, ts: float, verdict: str, tail: str) -> None:
     profile = kv.get("profile", "").split("//", 1)[0].strip()
     if not profile:
         return
-    rec = digest.days.setdefault(_day(ts), {}).setdefault(
+    day = _day(ts)
+    rec = digest.days.setdefault(day, {}).setdefault(
         profile, {"allowed": 0, "denied": 0, "last": 0.0, "samples": [], "rules": {}}
     )
     rec["allowed" if verdict == "ALLOWED" else "denied"] += 1
@@ -224,13 +227,14 @@ def _add_event(digest: Digest, ts: float, verdict: str, tail: str) -> None:
     hit = rules.get(rule)
     if hit is None and (into := folded_into(rule, rules)) is not None:
         hit = rules[into]
-    if hit is None and len(rules) >= MAX_RULES:
+    if hit is None and len(rules) >= MAX_RULES and (day, profile) not in digest.full:
         _compact(rules)
         hit = rules.get(rule)
         if hit is None and (into := folded_into(rule, rules)) is not None:
             hit = rules[into]
     if hit is None:
         if len(rules) >= MAX_RULES:
+            digest.full.add((day, profile))  # no rule comes or goes any more, so there is nothing new to fold
             return
         rules[rule] = [verdict, op, target_disp, 1, ts, warn]
     else:
@@ -244,10 +248,11 @@ def _ingest(digest: Digest, lines: list[str]) -> int:
     seen = set(recent)
     added = 0
     for line in lines:
-        m = _EVENT_RE.search(line.replace("\x1d", " "))
+        m = _EVENT_RE.search(line.partition("\x1d")[0])  # auditd adds names after it, which the journal hasn't
         if m is None:
             continue
-        event_id = f"{m.group(1)}:{m.group(2)}"
+        # One system call can have several messages under the same number: a rename has two
+        event_id = f"{m.group(1)}:{m.group(2)}:{zlib.crc32(m.group(4).strip().encode()):x}"
         if event_id in seen:
             continue
         seen.add(event_id)
