@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from blocker import app_updates, problems
-from blocker.backends import launcher_exec, missing_files, open_outside
+from blocker.backends import gone, launcher_exec, missing_files, open_outside
 from blocker.backends.bwrap import _resolve_bwrap_exec_command, load_bwrap_profile_by_id
 from blocker.backends.history_db import HistoryDB
 from blocker.backends.sandbox_launch import notify, run_sandboxed
@@ -83,6 +83,16 @@ def _note_end(profile: BwrapProfile, status: int, elapsed: float) -> None:
         # Without a screen it doesn't start outside a sandbox either
         and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY") or not (profile.wayland or profile.x11))
     ):
+        if status in (1, 126, 127) and not gone.is_there(  # Bubblewrap says 1 when there is nothing to run
+            profile.app_id, [launcher_exec.program_of(profile.exec_cmd)]
+        ):
+            notify(
+                tr("{app} isn't installed any more").format(app=profile.app_name or profile.app_id),
+                tr("To take its menu entry away too: {command}").format(
+                    command=f"blockerctl gone --yes {profile.app_id}"
+                ),
+            )
+            return  # not its sandbox's fault
         HistoryDB().record_incident(
             source=problems.CLOSED,
             subject=profile.app_id,

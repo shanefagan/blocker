@@ -21,7 +21,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from blocker.backends import autostart_intel
-from blocker.backends.launcher_exec import ORIG_KEY, WRAP_KEY, app_of, main_keys, own_program_args, wrapped
+from blocker.backends.launcher_exec import (
+    ORIG_KEY,
+    TRY_KEY,
+    WRAP_KEY,
+    app_of,
+    main_keys,
+    own_program_args,
+    try_exec,
+    wrapped,
+)
 from blocker.models import BackgroundHelperEntry, DesktopApp
 
 COPY_KEY = "X-Blocker-Autostart-Copy"
@@ -87,6 +96,8 @@ def wrap(app: DesktopApp, entry: BackgroundHelperEntry, runner: str) -> Autostar
     extra = {WRAP_KEY: "true", ORIG_KEY: entry.exec_line}
     if not existed:
         extra[COPY_KEY] = "true"  # a user copy of a system entry: unwrapping deletes it
+    if "TryExec" not in main_keys(base):
+        extra |= try_exec(entry.exec_line)
     after = _entry_lines(base, new_exec, extra, (WRAP_KEY, ORIG_KEY, COPY_KEY))
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".blocker-tmp")
@@ -110,7 +121,8 @@ def unwrap_file(path: Path) -> AutostartChange | None:
     orig = keys.get(ORIG_KEY, "")
     if not orig:
         return None  # wrapped by hand, or by something else: leave it
-    after = _entry_lines(text, orig, {}, (WRAP_KEY, ORIG_KEY, COPY_KEY))
+    ours = ("TryExec", TRY_KEY) if TRY_KEY in keys else ()
+    after = _entry_lines(text, orig, {}, (WRAP_KEY, ORIG_KEY, COPY_KEY, *ours))
     tmp = path.with_suffix(".blocker-tmp")
     tmp.write_text(after, encoding="utf-8")
     tmp.replace(path)

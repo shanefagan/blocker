@@ -15,6 +15,10 @@ goes wrong is the file to open, never whether the app gets its sandbox.
 
 The rest of the entry stays as it is, with what was there before in X-Blocker keys beside each
 changed line, so unwrapping gives back the same file.
+
+Removing the app leaves this entry behind, and with the runner there it would look as if the app
+still started. TryExec names the program: without it, menus and logins pass the entry by. If the app
+comes back, so does its entry, and with it the sandbox.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import re
 import shlex
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -30,12 +35,15 @@ ORIG_KEY = "X-Blocker-Orig-Exec"
 WRAP_KEY = "X-Blocker-Bwrap"
 COPY_KEY = "X-Blocker-Copy"  # Blocker made this file; without it the entry was the user's own
 DBUS_KEY = "X-Blocker-Orig-DBusActivatable"
+TRY_KEY = "X-Blocker-TryExec"  # the TryExec line is Blocker's
 UNSANDBOXED = "BlockerUnsandboxed"
 FILE_CODES = ("%U", "%u", "%F", "%f")
 FIELD_CODES = frozenset({*FILE_CODES, "%i", "%c", "%k", "%d", "%D", "%n", "%N", "%v", "%m"})
 
 _MAIN = "[Desktop Entry]"
 _UNSANDBOXED_GROUP = f"[Desktop Action {UNSANDBOXED}]"
+# A program that keeps its place when the app is updated: a command, or a file of the system's
+_STAYS_RE = re.compile(r"[\w.+-]+|/(?:usr/(?:local/)?(?:s?bin|games)|bin|opt)/[^\\\s]+")
 _EXEC_SAFE = re.compile(r"[A-Za-z0-9_@+=:,./-]+")
 # Inside Exec's double quotes: a backslash escape for the shell-like parser, doubled for the key file
 _EXEC_ESCAPES = {'"': '\\\\"', "`": "\\\\`", "$": "\\\\$", "\\": "\\\\\\\\"}
@@ -90,6 +98,23 @@ def program_argv(exec_line: str) -> list[str]:
         if plain or not arg:
             out.append(plain)
     return out
+
+
+def program_of(exec_line: str) -> str:
+    """The program an Exec line runs, as it is written there."""
+    argv = program_argv(exec_line)
+    while argv and (Path(argv[0]).name == "env" or re.match(r"\w+=", argv[0])):
+        argv = argv[1:]
+    return argv[0] if argv else ""
+
+
+def try_exec(exec_line: str) -> dict[str, str]:
+    """The keys that hide an entry once its program is gone. None where the program has its version in its name:
+    after an update, that would hide an app that is there."""
+    program = program_of(exec_line)
+    if not _STAYS_RE.fullmatch(program) or re.search(r"\d\.\d", program):
+        return {}
+    return {"TryExec": program, TRY_KEY: "true"}
 
 
 def own_program_args(app_exec: str, entry_exec: str) -> list[str] | None:
@@ -193,6 +218,7 @@ def wrap_entry(text: str, runner: str, app_id: str, exec_line: str, *, copy: boo
     """A menu entry that starts the app in its sandbox, its extra actions ("New Window") too, with one
     more action to start it without. copy = Blocker made the file, so unwrapping deletes it."""
     out = []
+    hides = {} if "TryExec" in main_keys(text) else try_exec(exec_line)
     for header, body in _groups(text):
         lines: list[str] = []
         actions = False
@@ -201,6 +227,7 @@ def wrap_entry(text: str, runner: str, app_id: str, exec_line: str, *, copy: boo
             if key == "Exec" and header == _MAIN:
                 lines += [f"Exec={wrapped(runner, app_id, exec_line)}", f"{WRAP_KEY}=true", f"{ORIG_KEY}={exec_line}"]
                 lines += [f"{COPY_KEY}=true"] if copy else []
+                lines += [f"{k}={v}" for k, v in hides.items()]
             elif key == "Exec" and header.startswith("[Desktop Action "):
                 args = own_program_args(exec_line, value)
                 if args is None:  # another program: not this sandbox's
@@ -233,7 +260,7 @@ def unwrapped(text: str) -> str:
         lines = []
         for line in body:
             key = _key(line)
-            if key in (WRAP_KEY, ORIG_KEY, COPY_KEY, DBUS_KEY):
+            if key in (WRAP_KEY, ORIG_KEY, COPY_KEY, DBUS_KEY, TRY_KEY) or (key == "TryExec" and TRY_KEY in keys):
                 continue
             if key == "Exec" and keys.get(ORIG_KEY):
                 line = f"Exec={keys[ORIG_KEY]}"
@@ -274,17 +301,43 @@ def made_by_blocker(text: str, *, system_entry: bool) -> bool:
     return system_entry if _from_before(text) else main_keys(text).get(COPY_KEY, "").lower() == "true"
 
 
-def upgraded(text: str, *, autostart: bool, system_entry: bool = False) -> str:
-    """A wrapped entry from before 0.33 with the way back added; any other text unchanged."""
-    if not _from_before(text):
-        return text
+def _hiding(text: str, *, system_entry: bool) -> str:
+    """A wrapped entry that menus leave out while its program is gone.
+
+    If the system still has an entry for the app, the program only went somewhere else with an update.
+    Then the entry has to stay, until you accept the new command.
+    """
     keys = main_keys(text)
-    original = keys[ORIG_KEY]
-    command = [a for a in _runner_command(keys["Exec"])[0] if a not in FIELD_CODES]
-    if not autostart:
-        return wrap_entry(unwrapped(text), command[0], command[2], original, copy=system_entry)
-    new = wrapped(command[0], command[2], original, command[4:], files=False)
-    return re.sub(r"(?m)^Exec[ \t]*=.*$", lambda _m: f"Exec={new}", text, count=1)
+    wanted = try_exec(keys.get(ORIG_KEY, "")) if keys.get(ORIG_KEY) else {}
+    if wanted and system_entry and shutil.which(wanted["TryExec"]) is None:
+        wanted = {}
+    if ("TryExec" in keys and TRY_KEY not in keys) or {k: keys[k] for k in ("TryExec", TRY_KEY) if k in keys} == wanted:
+        return text
+    out = []
+    for header, body in _groups(text):
+        lines = [line for line in body if header != _MAIN or _key(line) not in ("TryExec", TRY_KEY)]
+        if header == _MAIN and wanted:
+            at = next(i for i, line in enumerate(lines) if _key(line) == ORIG_KEY)
+            lines[at + 1 : at + 1] = [f"{k}={v}" for k, v in wanted.items()]
+        out.append((header, lines))
+    return _joined(out)
+
+
+def upgraded(text: str, *, autostart: bool, system_entry: bool = False) -> str:
+    """A wrapped entry as Blocker writes it today: with the way back (since 0.33), and left out once its
+    program is gone (since 0.45)."""
+    if not is_wrapped(text):
+        return text
+    if _from_before(text):
+        keys = main_keys(text)
+        original = keys[ORIG_KEY]
+        command = [a for a in _runner_command(keys["Exec"])[0] if a not in FIELD_CODES]
+        if autostart:
+            new = wrapped(command[0], command[2], original, command[4:], files=False)
+            text = re.sub(r"(?m)^Exec[ \t]*=.*$", lambda _m: f"Exec={new}", text, count=1)
+        else:
+            text = wrap_entry(unwrapped(text), command[0], command[2], original, copy=system_entry)
+    return _hiding(text, system_entry=system_entry)
 
 
 def upgrade_entries() -> list[Path]:

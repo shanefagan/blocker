@@ -32,7 +32,7 @@ app's package stays as you accepted it.
 | 64 | An option or argument that doesn't exist or doesn't fit |
 
 What the commands print for people changes with every release. Scripts should use `--json`, which
-`status`, `plan`, `coverage`, `permissions`, `recommend`, `risk`, `unused`, `traffic` and `networks` have. Its fields keep
+`status`, `plan`, `coverage`, `permissions`, `recommend`, `risk`, `unused`, `gone`, `traffic` and `networks` have. Its fields keep
 their names, places and types. Three things in it may still change:
 
 - sentences and labels meant for reading: `change`, `reason`, `reasons`, `note`, `notes`, `summary`, `title`,

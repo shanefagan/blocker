@@ -80,6 +80,15 @@ to list distro/desktop defaults and protected packages as well, or
 .B \-\-json
 for machine-readable output.
 .TP
+.BR gone " [" \fIAPP_ID\fR " ...] [" \-\-yes " | " \-\-json ]
+List what is left of apps that aren't installed any more: ports that were opened for them,
+AppArmor profiles that Blocker wrote, permissions, menu entries and separate homes. What is
+marked with a warning still has an effect. With
+.B \-\-yes
+it is taken away, for all of them or the ones named, and
+.B revert
+brings it back. Separate homes are never deleted.
+.TP
 .BI "lint " "APP_ID" "\fR (or " lint\-bwrap ")"
 Report settings in a saved Bubblewrap profile that weaken the sandbox.
 .TP

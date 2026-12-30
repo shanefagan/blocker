@@ -92,6 +92,50 @@ def test_an_entry_comes_back_byte_for_byte():
     assert le.unwrapped(text) == plain
 
 
+def _hides(text: str) -> tuple[str | None, bool]:
+    keys = le.main_keys(text)
+    return keys.get("TryExec"), le.TRY_KEY in keys
+
+
+@pytest.mark.parametrize(
+    ("command", "program"),
+    [
+        ("kate -b %U", "kate"),
+        ("/usr/bin/kate %U", "/usr/bin/kate"),
+        ("/opt/example/app --x", "/opt/example/app"),
+        ("env A=1 LANG=C /usr/bin/kate", "/usr/bin/kate"),
+        ("/opt/example-1.2/app", None),  # with the next version it is somewhere else
+        ("example-3.0", None),
+        ("/home/me/Apps/x.AppImage", None),
+        ('"/opt/my app/x"', None),
+    ],
+)
+def test_an_entry_names_its_program_so_that_menus_leave_it_out_when_it_is_gone(command, program):
+    plain = f"[Desktop Entry]\nExec={command}\nName=x\n"
+    text = le.wrap_entry(plain, "/usr/bin/blocker-bwrap-exec", "x", command, copy=True)
+    assert _hides(text) == (program, program is not None)
+    assert le.unwrapped(text) == plain
+
+
+def test_an_entrys_own_tryexec_stays():
+    plain = "[Desktop Entry]\nTryExec=kate-start\nExec=kate\n"
+    text = le.wrap_entry(plain, "/usr/bin/blocker-bwrap-exec", "kate", "kate", copy=False)
+    assert _hides(text) == ("kate-start", False) and le.unwrapped(text) == plain
+    assert le.upgraded(text, autostart=False) == text
+
+
+def test_an_app_that_only_moved_stays_in_the_menu(tools):
+    """The system still has its entry, with another command. Blocker asks before it takes that one."""
+    program = Path("/usr/bin/blocker-test-moved")
+    text = le.wrap_entry("[Desktop Entry]\nExec=x\n", "/usr/bin/blocker-bwrap-exec", "x", str(program), copy=True)
+    gone = le.upgraded(text, autostart=False, system_entry=False)
+    assert _hides(gone) == (str(program), True)
+    moved = le.upgraded(text, autostart=False, system_entry=True)
+    assert _hides(moved) == (None, False)
+    assert le.upgraded(moved, autostart=False, system_entry=True) == moved
+    assert _hides(le.upgraded(moved, autostart=False, system_entry=False)) == (str(program), True)
+
+
 def test_an_apps_extra_actions_start_in_the_sandbox_too():
     text = le.wrap_entry(ENTRY, "/usr/bin/blocker-bwrap-exec", "org.kde.kate", "kate -b %U", copy=False)
     new_window, about = (

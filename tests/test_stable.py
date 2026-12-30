@@ -19,6 +19,7 @@ from blocker.backends import (
     autostart_wrap,
     bwrap,
     desktop_apps,
+    gone,
     history_db,
     inbound,
     launcher_exec,
@@ -26,7 +27,7 @@ from blocker.backends import (
 )
 from blocker.backends import networks as nw
 from blocker.backends.risk import Reason, Risk
-from blocker.models import AppNetworkReport, DesktopApp, PrivilegedAction, SandboxGap
+from blocker.models import AppArmorProfile, AppNetworkReport, DesktopApp, PrivilegedAction, SandboxGap
 
 OLD = Path(__file__).parent / "data" / "old"
 VERSIONS = sorted((p.name for p in OLD.iterdir()), key=lambda v: [int(n) for n in v.split(".")])
@@ -178,6 +179,10 @@ def machine(monkeypatch):
     monkeypatch.setattr(app_updates, "note", lambda apps: None)
     monkeypatch.setattr(app_updates, "_load", lambda: {APP: [["1", 1.0], ["2", time.time() + 9]]})
     app_updates.note_worked(APP)
+    profile = AppArmorProfile("old", "/etc/apparmor.d/old", "old", "/usr/bin/old")
+    port = gone.Port("6881/tcp", PrivilegedAction("ufw_cmd", "x"))
+    left = gone.Gone("old", "Old", [Path("/old.desktop")], True, [port], profile, Path("/homes/old"), 5)
+    monkeypatch.setattr(gone, "find", lambda *a: [left, gone.Gone("older", "Older", permissions=True)])
     found = app_needs.Needs({"network": "libcurl"}, package="viewer", version="1")
     monkeypatch.setattr(recommend, "needs", lambda app: found if app is busy else app_needs.Needs(against="x"))
 
@@ -194,6 +199,7 @@ JSON_COMMANDS = {
     "traffic": [["traffic"]],
     "networks": [["networks"]],
     "recommend": [["recommend", APP], ["recommend", "b"]],
+    "gone": [["gone"]],
 }
 
 

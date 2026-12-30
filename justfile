@@ -69,6 +69,7 @@ confined:
     aa-exec -p blocker -- /usr/bin/python3 -m blocker networks --json | /usr/bin/python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin)["interfaces"] else "no networks seen under the profile")'
     aa-exec -p blocker -- /usr/bin/python3 -m blocker status > /dev/null || test $? -le 3
     aa-exec -p blocker -- /usr/bin/python3 -m blocker risk > /dev/null
+    aa-exec -p blocker -- /usr/bin/python3 -m blocker gone > /dev/null
 
 # Everything that must pass before a change goes in (CI's test job)
 check: lint security test check-install

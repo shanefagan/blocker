@@ -32,6 +32,7 @@ from blocker.permissions import LAUNCH_WRAPPED, XDG_ORDER, permission_rows
 
 if TYPE_CHECKING:
     from blocker.backends.enforce_advisor import ComplaintActivity
+    from blocker.backends.gone import Gone
     from blocker.backends.history_db import HistoryDB
     from blocker.backends.polkit import ChangeQueue
     from blocker.backends.unused_apps import UnusedGroup, UnusedReport
@@ -72,6 +73,7 @@ class Facts:
     problems: list[problems.Problem] = field(default_factory=list)  # what went wrong after a change
     bwrap_blocked: bool = False  # the system keeps Bubblewrap from making sandboxes (backends.userns)
     lost: apparmor_lost.Lost | None = None  # AppArmor worked before, and doesn't any more
+    gone: list[Gone] = field(default_factory=list)  # apps that were removed, and what is left of them
 
 
 @dataclass
@@ -98,7 +100,7 @@ class Level:
 
 @dataclass
 class Card:
-    kind: str  # lost | problem | plan | fix | news | kept | ai | sandbox | hold | enforce | remove | cleanup
+    kind: str  # lost | problem | plan | fix | news | kept | ai | sandbox | hold | enforce | remove | cleanup | gone
     key: str  # the same thing has the same key next time
     title: str
     lead: str  # one sentence: what accepting does
@@ -148,6 +150,8 @@ class Card:
             return tr("Get the command to remove {names}").format(names=names)
         if self.kind == "cleanup":
             return tr("Get the command to clean up {names}").format(names=names)
+        if self.kind == "gone":
+            return tr("Take away what is left of {names}").format(names=names)
         if self.kind == "enforce":
             return tr("Enforce the AppArmor profiles of {names}").format(names=names)
         if self.level and self.levels:
@@ -162,6 +166,8 @@ class Card:
             return any(i.data.needs_root for i in self.chosen)
         if self.kind == "fix":
             return any(i.data.kernel for i in self.chosen)
+        if self.kind == "gone":
+            return any(i.data.actions for i in self.chosen)
         return (
             bool(self.chosen) if self.kind == "enforce" else self.kind == "ai" and bool(self.data[1].apparmor_actions)
         )
@@ -853,6 +859,31 @@ def _cleanup_card(facts: Facts) -> Card | None:
     )
 
 
+def _gone_card(facts: Facts) -> Card | None:
+    """Only for what still has an effect. The rest does no harm, and `blockerctl gone` lists it."""
+    gone = [g for g in facts.gone if g.matters]
+    if not gone:
+        return None
+    why = []
+    if any(g.ports for g in gone):
+        why.append(tr("A port that was opened for an app stays open, for whatever listens there next."))
+    if any(g.profile is not None for g in gone):
+        why.append(tr("An AppArmor profile goes by where the program was, so it would hold another one there, too."))
+    return Card(
+        "gone",
+        "gone:" + ",".join(sorted(g.app_id for g in gone)),
+        trn(
+            "{n} removed app left something behind",
+            "{n} removed apps left something behind",
+            len(gone),
+        ).format(n=len(gone)),
+        tr("Takes it away, with the permissions. If you install the app again, it starts without its sandbox."),
+        why=why,
+        items=[Item(g.name, " · ".join(g.parts), True, g) for g in gone],
+        icon="edit-clear-all",
+    )
+
+
 def cards(facts: Facts, now: float | None = None) -> list[Card]:
     """Everything there is to decide on, the most useful first, without what you put away."""
     now = time.time() if now is None else now
@@ -871,7 +902,7 @@ def cards(facts: Facts, now: float | None = None) -> list[Card]:
         # Those other people run every day come before a sandbox you made and haven't switched on
         key=lambda c: (c.kind == "sandbox" and c.data[1] is None, before - level(facts, [c]), c.title.lower()),
     )
-    grouped = [c for c in (_remove_card(facts, now), _cleanup_card(facts)) if c is not None]
+    grouped = [c for c in (_gone_card(facts), _remove_card(facts, now), _cleanup_card(facts)) if c is not None]
     # Something different after every few sandboxes, and the clean-up within the first round
     out = [*first, *confining[:4], *grouped, *confining[4:]]
     return [c for c in out if not is_put_away(c.key, now)]
@@ -961,6 +992,8 @@ def root_actions(accepted: list[Card]) -> list[PrivilegedAction]:
                     (Path(a.target_path).name for a in todo.apparmor_actions if a.kind == "reload_apparmor"), ""
                 )
                 modes.append((name, AppArmorMode(sug.apparmor["mode"])))
+        elif card.kind == "gone":
+            actions += [a for item in card.chosen for a in item.data.actions]
         elif card.kind == "enforce":
             for item in card.chosen:
                 actions += _enforce_actions(item.data[0])
@@ -1023,6 +1056,11 @@ def _do(card: Card, facts: Facts, db: HistoryDB | None) -> None:
         missing_files.forget(app.app_id)
     elif card.kind in ("kept", "hold"):
         permission_edit.allow(card.data[0], [i.data for i in card.chosen], db)
+    elif card.kind == "gone":
+        from blocker.backends import gone
+
+        for item in card.chosen:
+            gone.forget(item.data, db)
     elif card.kind == "ai":
         sug, todo = card.data
         if todo.bwrap_after is not None:
@@ -1067,6 +1105,7 @@ def apply(accepted: list[Card], facts: Facts, queue: ChangeQueue) -> Outcome:
     ]
     if running:
         out.notes.append(tr("Close and start again, so the change applies: {names}").format(names=", ".join(running)))
+    out.notes += [i.data.note for c in accepted if c.kind == "gone" for i in c.chosen if i.data.note]
     out.ok = not out.failed
     with contextlib.suppress(OSError):
         out.changes = [r.id for r in queue.db.list_changes(limit=500) if r.id not in known]

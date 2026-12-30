@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from blocker import APP_NAME, __version__, app_updates, policy_render, problems, review, settings
-from blocker.backends import apparmor_lost, launcher_exec, log_digest, netmon_client, selinux_log, userns
+from blocker.backends import apparmor_lost, gone, launcher_exec, log_digest, netmon_client, selinux_log, userns
 from blocker.backends.apparmor import (
     is_apparmor_d_in_repos,
     is_apparmor_service_active,
@@ -283,11 +283,20 @@ class _StateRefreshWorker(QThread):
             denials=log_suggestions,
             problems=problems.open_problems(changes, apps),
             lost=lost,
+            gone=_gone_apps(profiles, view),
         )
         try:
             self.cardsReady.emit(facts, review.cards(facts))
         except Exception:
             logging.getLogger(__name__).exception("Could not work out what to review")
+
+
+def _gone_apps(profiles: list[AppArmorProfile], view: FirewallView) -> list[gone.Gone]:
+    try:
+        return gone.find(profiles, view)
+    except Exception:
+        logging.getLogger(__name__).exception("Could not look for what is left of removed apps")
+        return []
 
 
 class _NetTickWorker(QThread):

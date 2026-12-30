@@ -132,6 +132,7 @@ def run(db, monkeypatch):
     monkeypatch.setattr(bwrap_runner, "load_bwrap_profile_by_id", lambda _id: profile)
     monkeypatch.setattr(bwrap_runner.launcher_exec, "upgrade_entries", lambda: None)
     monkeypatch.setattr(bwrap_runner, "notify", lambda *a: None)
+    monkeypatch.setattr(bwrap_runner.gone, "is_there", lambda *a: True)
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-7")
 
     def go(does) -> int:

@@ -86,6 +86,22 @@ command that removes them. Blocker never runs it. **Part of the System** has wha
 Blocker knows when an app was last open from its own record, KDE's activity history, systemd and Flatpak. It
 can't know about the time before it was installed.
 
+### When you remove an app
+
+Remove it as you always do. What you set in Blocker stays, and mostly that is good: if the app comes back, it starts in
+its sandbox at once. A sandbox only takes away, so something else that comes under the same name can't do more because
+of it.
+
+- **Its menu entry** disappears with the app, and comes back with it. That doesn't work for a program in your home
+  folder or with a version in its name; if you start one that is gone, Blocker says so.
+- **A port you opened for it** stays open, for whatever listens there next. **Review** asks about it. firewalld can't
+  keep a note of what a port was opened for, so there you have to look yourself.
+- **An AppArmor profile that Blocker wrote for it** would hold another program in the same place. Review asks about
+  that, too.
+- **Its separate home** still has its files. Blocker never deletes them, and says where they are.
+
+`blockerctl gone` lists what is left of apps you removed, and `blockerctl gone --yes` takes it away. You can undo that.
+
 ## Network
 
 Every app that is online now, was seen online, or is built for it. Select one to see its connections. The

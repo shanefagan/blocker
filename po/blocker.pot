@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: blocker\n"
-"POT-Creation-Date: 2026-12-26 16:37+0000\n"
+"POT-Creation-Date: 2026-12-30 12:11+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -215,6 +215,44 @@ msgstr ""
 #: blocker/backends/flow_graph.py:160
 #: blocker/ui/app_page.py:1645
 msgid "Not protected"
+msgstr ""
+
+#: blocker/backends/gone.py:69
+#, python-brace-format
+msgid "port {ports} is open for it"
+msgid_plural "ports {ports} are open for it"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/backends/gone.py:72
+msgid "AppArmor still has a profile for it"
+msgstr ""
+
+#: blocker/backends/gone.py:74
+#, python-brace-format
+msgid "its separate home has {size}"
+msgstr ""
+
+#: blocker/backends/gone.py:76
+msgid "its permissions"
+msgstr ""
+
+#: blocker/backends/gone.py:78
+msgid "its menu entry"
+msgstr ""
+
+#: blocker/backends/gone.py:105
+#, python-brace-format
+msgid "The files of {app} are still in {folder} ({size}). Delete that folder if you don't need them."
+msgstr ""
+
+#: blocker/backends/gone.py:315
+#, python-brace-format
+msgid "Nothing was changed: {why}"
+msgstr ""
+
+#: blocker/backends/gone.py:318
+msgid "Done. Undo brings it back."
 msgstr ""
 
 #: blocker/backends/leftovers.py:183
@@ -831,7 +869,7 @@ msgstr ""
 #: blocker/backends/system_posture.py:569
 #: blocker/backends/system_posture.py:819
 #: blocker/backends/system_posture.py:835
-#: blocker/review.py:55
+#: blocker/review.py:56
 msgid "Open"
 msgstr ""
 
@@ -1000,7 +1038,17 @@ msgstr ""
 msgid "this system takes user namespaces away from programs without an AppArmor profile, so no sandbox starts; programs inside a sandbox stay restricted"
 msgstr ""
 
-#: blocker/bwrap_runner.py:158
+#: blocker/bwrap_runner.py:88
+#, python-brace-format
+msgid "{app} isn't installed any more"
+msgstr ""
+
+#: blocker/bwrap_runner.py:89
+#, python-brace-format
+msgid "To take its menu entry away too: {command}"
+msgstr ""
+
+#: blocker/bwrap_runner.py:166
 #, python-brace-format
 msgid "{app} didn't start"
 msgstr ""
@@ -1131,13 +1179,13 @@ msgid "host services on localhost are hidden"
 msgstr ""
 
 #: blocker/permissions.py:177
-#: blocker/review.py:371
-#: blocker/review.py:708
+#: blocker/review.py:377
+#: blocker/review.py:714
 msgid "Network access"
 msgstr ""
 
 #: blocker/permissions.py:184
-#: blocker/review.py:709
+#: blocker/review.py:715
 #: blocker/ui/app_page.py:922
 msgid "Wayland"
 msgstr ""
@@ -1147,7 +1195,7 @@ msgid "X11 apps can read other X11 windows and keystrokes"
 msgstr ""
 
 #: blocker/permissions.py:187
-#: blocker/review.py:710
+#: blocker/review.py:716
 #: blocker/ui/app_page.py:924
 msgid "X11 (XWayland)"
 msgstr ""
@@ -1158,30 +1206,30 @@ msgid "Asks first"
 msgstr ""
 
 #: blocker/permissions.py:194
-#: blocker/review.py:711
+#: blocker/review.py:717
 msgid "Screen, other windows and fake input"
 msgstr ""
 
 #: blocker/permissions.py:204
-#: blocker/review.py:712
+#: blocker/review.py:718
 msgid "Audio playback and microphone"
 msgstr ""
 
 #: blocker/permissions.py:212
-#: blocker/review.py:372
-#: blocker/review.py:713
+#: blocker/review.py:378
+#: blocker/review.py:719
 msgid "Camera"
 msgstr ""
 
 #: blocker/permissions.py:219
-#: blocker/review.py:714
+#: blocker/review.py:720
 msgid "GPU acceleration"
 msgstr ""
 
 #: blocker/permissions.py:220
-#: blocker/review.py:373
-#: blocker/review.py:617
-#: blocker/review.py:715
+#: blocker/review.py:379
+#: blocker/review.py:623
+#: blocker/review.py:721
 #: blocker/ui/app_page.py:947
 msgid "USB devices"
 msgstr ""
@@ -1203,7 +1251,7 @@ msgid "Read-only"
 msgstr ""
 
 #: blocker/permissions.py:224
-#: blocker/review.py:717
+#: blocker/review.py:723
 msgid "Home folder"
 msgstr ""
 
@@ -1218,13 +1266,13 @@ msgid "Hidden"
 msgstr ""
 
 #: blocker/permissions.py:231
-#: blocker/review.py:724
+#: blocker/review.py:730
 msgid "Other drives"
 msgstr ""
 
 #: blocker/permissions.py:236
-#: blocker/review.py:725
-#: blocker/review.py:558
+#: blocker/review.py:731
+#: blocker/review.py:564
 msgid "SSH, GPG and cloud keys"
 msgstr ""
 
@@ -1233,12 +1281,12 @@ msgid "Only its own"
 msgstr ""
 
 #: blocker/permissions.py:243
-#: blocker/review.py:726
+#: blocker/review.py:732
 msgid "Other apps' hidden folders: browsers, mail, wallets, settings"
 msgstr ""
 
 #: blocker/permissions.py:248
-#: blocker/review.py:727
+#: blocker/review.py:733
 msgid "Start-up files and settings with commands"
 msgstr ""
 
@@ -1259,7 +1307,7 @@ msgid "Filtered"
 msgstr ""
 
 #: blocker/permissions.py:267
-#: blocker/review.py:716
+#: blocker/review.py:722
 #: blocker/ui/app_page.py:939
 msgid "System bus"
 msgstr ""
@@ -1662,518 +1710,542 @@ msgstr ""
 msgid "reach programs outside through abstract sockets"
 msgstr ""
 
-#: blocker/review.py:55
+#: blocker/review.py:56
 msgid "Fortress"
 msgstr ""
 
-#: blocker/review.py:55
+#: blocker/review.py:56
 msgid "Strong"
 msgstr ""
 
-#: blocker/review.py:55
+#: blocker/review.py:56
 msgid "Solid"
 msgstr ""
 
-#: blocker/review.py:55
+#: blocker/review.py:56
 msgid "Guarded"
-msgstr ""
-
-#: blocker/review.py:137
-#, python-brace-format
-msgid "Let {app} have {names}"
 msgstr ""
 
 #: blocker/review.py:139
 #, python-brace-format
-msgid "Let SELinux only log for {app}"
+msgid "Let {app} have {names}"
 msgstr ""
 
-#: blocker/review.py:142
+#: blocker/review.py:141
 #, python-brace-format
-msgid "Hold SELinux's limits on {app}, but let it have {names}"
+msgid "Let SELinux only log for {app}"
 msgstr ""
 
 #: blocker/review.py:144
 #, python-brace-format
-msgid "Hold SELinux's limits on {app}"
+msgid "Hold SELinux's limits on {app}, but let it have {names}"
 msgstr ""
 
-#: blocker/review.py:148
+#: blocker/review.py:146
 #, python-brace-format
-msgid "Get the command to remove {names}"
+msgid "Hold SELinux's limits on {app}"
 msgstr ""
 
 #: blocker/review.py:150
 #, python-brace-format
-msgid "Get the command to clean up {names}"
+msgid "Get the command to remove {names}"
 msgstr ""
 
 #: blocker/review.py:152
 #, python-brace-format
+msgid "Get the command to clean up {names}"
+msgstr ""
+
+#: blocker/review.py:154
+#, python-brace-format
+msgid "Take away what is left of {names}"
+msgstr ""
+
+#: blocker/review.py:156
+#, python-brace-format
 msgid "Enforce the AppArmor profiles of {names}"
 msgstr ""
 
-#: blocker/review.py:226
+#: blocker/review.py:232
 #, python-brace-format
 msgid "{n} years"
 msgstr ""
 
-#: blocker/review.py:228
+#: blocker/review.py:234
 #, python-brace-format
 msgid "{n} months"
 msgstr ""
 
-#: blocker/review.py:229
+#: blocker/review.py:235
 #, python-brace-format
 msgid "{n} day"
 msgid_plural "{n} days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/review.py:239
+#: blocker/review.py:245
 #, python-brace-format
 msgid "{n} thing isn't the way you set it"
 msgid_plural "{n} things aren't the way you set them"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/review.py:242
+#: blocker/review.py:248
 msgid "Puts back what you chose in Blocker before."
 msgstr ""
 
-#: blocker/review.py:243
+#: blocker/review.py:249
 msgid "An update or a change outside Blocker did this."
 msgstr ""
 
-#: blocker/review.py:263
+#: blocker/review.py:269
 #, python-brace-format
 msgid "{app}: only its sandbox now"
 msgstr ""
 
-#: blocker/review.py:263
+#: blocker/review.py:269
 #, python-brace-format
 msgid "{app}: nothing limits it now"
 msgstr ""
 
-#: blocker/review.py:268
+#: blocker/review.py:274
 #, python-brace-format
 msgid "and {n} more"
 msgstr ""
 
-#: blocker/review.py:275
+#: blocker/review.py:281
 msgid "If it's meant to be off, choose Never. You then hear of it again only if AppArmor returns and goes off again."
 msgstr ""
 
-#: blocker/review.py:291
+#: blocker/review.py:297
 msgid "Blocker can find out which limit is the reason, so that only that one goes."
 msgstr ""
 
-#: blocker/review.py:292
+#: blocker/review.py:298
 msgid "Correct it, or go back to how it was."
 msgstr ""
 
-#: blocker/review.py:331
+#: blocker/review.py:337
 msgid "Read and change"
 msgstr ""
 
-#: blocker/review.py:331
+#: blocker/review.py:337
 msgid "Only read"
 msgstr ""
 
-#: blocker/review.py:333
+#: blocker/review.py:339
 #, python-brace-format
 msgid "it looked for {names}"
 msgstr ""
 
-#: blocker/review.py:335
+#: blocker/review.py:341
 msgid "AppArmor denied it"
 msgstr ""
 
-#: blocker/review.py:337
+#: blocker/review.py:343
 msgid "another app's folder, so it probably doesn't need it"
 msgstr ""
 
-#: blocker/review.py:343
+#: blocker/review.py:349
 msgid "Everything on them but hidden folders and game libraries"
 msgstr ""
 
-#: blocker/review.py:344
+#: blocker/review.py:350
 #, python-brace-format
 msgid "All other drives ({where})"
 msgstr ""
 
-#: blocker/review.py:349
+#: blocker/review.py:355
 #, python-brace-format
 msgid "{name} can't open some of your files"
 msgstr ""
 
-#: blocker/review.py:350
+#: blocker/review.py:356
 msgid "What you tick, it gets the next time it starts."
 msgstr ""
 
-#: blocker/review.py:352
+#: blocker/review.py:358
 msgid "What you tick, it may open from then on."
 msgstr ""
 
-#: blocker/review.py:353
+#: blocker/review.py:359
 msgid "They were there, but the app wasn't allowed to open or change them."
 msgstr ""
 
-#: blocker/review.py:365
+#: blocker/review.py:371
 #, python-brace-format
 msgid "{name} tried to go online"
 msgstr ""
 
-#: blocker/review.py:366
+#: blocker/review.py:372
 #, python-brace-format
 msgid "{name} tried to use a camera"
 msgstr ""
 
-#: blocker/review.py:367
+#: blocker/review.py:373
 #, python-brace-format
 msgid "{name} tried to use a USB device directly"
 msgstr ""
 
-#: blocker/review.py:368
+#: blocker/review.py:374
 #, python-brace-format
 msgid "{name} tried to read your SSH or GPG keys"
 msgstr ""
 
-#: blocker/review.py:374
+#: blocker/review.py:380
 msgid "SSH and GPG keys"
 msgstr ""
 
-#: blocker/review.py:408
+#: blocker/review.py:414
 #, python-brace-format
 msgid "it tried {n} time, {when}"
 msgid_plural "it tried {n} times, last {when}"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/review.py:425
+#: blocker/review.py:431
 #, python-brace-format
 msgid "SELinux denies {name} more than you chose"
 msgstr ""
 
-#: blocker/review.py:426
+#: blocker/review.py:432
 #, python-brace-format
 msgid "Lets SELinux only log for {name}, until a newer Blocker corrects this."
 msgstr ""
 
-#: blocker/review.py:428
+#: blocker/review.py:434
 #, python-brace-format
 msgid "Other apps may do this, so Blocker's rules for {name} miss something. A report helps correct it."
 msgstr ""
 
-#: blocker/review.py:438
+#: blocker/review.py:444
 #, python-brace-format
 msgid "{name} tried to use what SELinux keeps from it"
 msgstr ""
 
-#: blocker/review.py:443
+#: blocker/review.py:449
 msgid "SELinux didn't let it, as you chose. Tick what it may do after all."
 msgstr ""
 
-#: blocker/review.py:444
-#: blocker/review.py:752
+#: blocker/review.py:450
+#: blocker/review.py:758
 msgid "If everything in it works, leave this as it is."
 msgstr ""
 
-#: blocker/review.py:458
+#: blocker/review.py:464
 msgid "It would have blocked these in the last week. What stays ticked, the app may go on using."
 msgstr ""
 
-#: blocker/review.py:460
+#: blocker/review.py:466
 msgid "The app ran into none of them in the last week."
 msgstr ""
 
-#: blocker/review.py:463
+#: blocker/review.py:469
 msgid "SELinux usually doesn't log when keys are read, so Blocker can't tell about those."
 msgstr ""
 
-#: blocker/review.py:468
+#: blocker/review.py:474
 #, python-brace-format
 msgid "SELinux's limits on {name} are ready"
 msgstr ""
 
-#: blocker/review.py:469
+#: blocker/review.py:475
 #, python-brace-format
 msgid "So far it only logs these: {limits}. If you accept, it blocks them."
 msgstr ""
 
-#: blocker/review.py:471
+#: blocker/review.py:477
 #, python-brace-format
 msgid "So far it only logs these: {limits}. If you accept, it blocks those not ticked below."
 msgstr ""
 
-#: blocker/review.py:516
+#: blocker/review.py:522
 #, python-brace-format
 msgid "An AI assistant suggests changes to {name}"
 msgstr ""
 
-#: blocker/review.py:517
+#: blocker/review.py:523
 msgid "Applies only this suggestion."
 msgstr ""
 
-#: blocker/review.py:518
+#: blocker/review.py:524
 #, python-brace-format
 msgid "{who} wrote: {text}"
 msgstr ""
 
-#: blocker/review.py:548
+#: blocker/review.py:554
 msgid "All your files"
 msgstr ""
 
-#: blocker/review.py:548
+#: blocker/review.py:554
 msgid "All your files, but only to read them"
 msgstr ""
 
-#: blocker/review.py:550
+#: blocker/review.py:556
 #, python-brace-format
 msgid "Can change: {folders}"
 msgstr ""
 
-#: blocker/review.py:552
-#: blocker/review.py:561
+#: blocker/review.py:558
+#: blocker/review.py:567
 #, python-brace-format
 msgid "Only to read: {folders}"
 msgstr ""
 
-#: blocker/review.py:555
+#: blocker/review.py:561
 msgid "Other apps' hidden folders: browsers, mail, wallets, settings, games"
 msgstr ""
 
-#: blocker/review.py:557
+#: blocker/review.py:563
 msgid "Browser profiles, mail and wallets"
 msgstr ""
 
-#: blocker/review.py:562
+#: blocker/review.py:568
 msgid "Files you open with it, wherever they are"
 msgstr ""
 
-#: blocker/review.py:563
+#: blocker/review.py:569
 msgid "Everything else in your home folder"
 msgstr ""
 
-#: blocker/review.py:568
-#: blocker/review.py:566
+#: blocker/review.py:574
+#: blocker/review.py:572
 #, python-brace-format
 msgid "Other drives ({where})"
 msgstr ""
 
-#: blocker/review.py:568
+#: blocker/review.py:574
 #, python-brace-format
 msgid "Other drives, only to read ({where})"
 msgstr ""
 
-#: blocker/review.py:593
+#: blocker/review.py:599
 msgid "Relaxed"
 msgstr ""
 
-#: blocker/review.py:593
+#: blocker/review.py:599
 msgid "Opens your files wherever they are, on every drive."
 msgstr ""
 
-#: blocker/review.py:596
+#: blocker/review.py:602
 msgid "Only the usual folders. It gets a home of its own, with a copy of its settings."
 msgstr ""
 
-#: blocker/review.py:597
+#: blocker/review.py:603
 msgid "Strict"
 msgstr ""
 
-#: blocker/review.py:614
+#: blocker/review.py:620
 msgid "network"
 msgstr ""
 
-#: blocker/review.py:615
+#: blocker/review.py:621
 msgid "sound"
 msgstr ""
 
-#: blocker/review.py:616
+#: blocker/review.py:622
 msgid "camera"
 msgstr ""
 
-#: blocker/review.py:618
+#: blocker/review.py:624
 msgid "X11"
 msgstr ""
 
-#: blocker/review.py:624
+#: blocker/review.py:630
 msgid "You set this sandbox up before, but only starts from Blocker use it."
 msgstr ""
 
-#: blocker/review.py:626
+#: blocker/review.py:632
 msgid "Based on the permissions the same app has on Flathub, where many people use it."
 msgstr ""
 
-#: blocker/review.py:628
+#: blocker/review.py:634
 msgid "An administrator of this computer recommends it."
 msgstr ""
 
-#: blocker/review.py:629
+#: blocker/review.py:635
 #, python-brace-format
 msgid "An update of {name} doesn't change this sandbox. If a new version wants more, you are asked."
 msgstr ""
 
-#: blocker/review.py:634
+#: blocker/review.py:640
 #, python-brace-format
 msgid "Its package comes with it: the maintainer says that {name} needs this."
 msgstr ""
 
-#: blocker/review.py:637
+#: blocker/review.py:643
 msgid "Blocker made it from what the package contains, without starting it. It can miss something."
 msgstr ""
 
-#: blocker/review.py:640
+#: blocker/review.py:646
 #, python-brace-format
 msgid "{what} ({sign})"
 msgstr ""
 
-#: blocker/review.py:645
+#: blocker/review.py:651
 #, python-brace-format
 msgid "What points to its needs: {found}."
 msgstr ""
 
-#: blocker/review.py:647
+#: blocker/review.py:653
 msgid "Nothing in it points to the network, sound, a camera or USB devices."
 msgstr ""
 
-#: blocker/review.py:651
+#: blocker/review.py:657
 msgid "It can save passwords in your keyring. The sandbox keeps it out: the keyring holds them all."
 msgstr ""
 
-#: blocker/review.py:654
+#: blocker/review.py:660
 msgid "Game controllers don't reach a sandbox."
 msgstr ""
 
-#: blocker/review.py:678
+#: blocker/review.py:684
 #, python-brace-format
 msgid "Now: {reasons}."
 msgstr ""
 
-#: blocker/review.py:682
+#: blocker/review.py:688
 msgid "You used it today."
 msgstr ""
 
-#: blocker/review.py:682
+#: blocker/review.py:688
 #, python-brace-format
 msgid "You last used it {time} ago."
 msgstr ""
 
-#: blocker/review.py:686
+#: blocker/review.py:692
 msgid "This system stops sandboxes until an AppArmor profile allows them, so this adds it too."
 msgstr ""
 
-#: blocker/review.py:691
+#: blocker/review.py:697
 #, python-brace-format
 msgid "Give {name} a sandbox"
 msgstr ""
 
-#: blocker/review.py:692
+#: blocker/review.py:698
 msgid "Every start from the menu then runs in it, at login too."
 msgstr ""
 
-#: blocker/review.py:718
+#: blocker/review.py:724
 msgid "Downloads"
 msgstr ""
 
-#: blocker/review.py:719
+#: blocker/review.py:725
 msgid "Documents"
 msgstr ""
 
-#: blocker/review.py:720
+#: blocker/review.py:726
 msgid "Pictures"
 msgstr ""
 
-#: blocker/review.py:721
+#: blocker/review.py:727
 msgid "Music"
 msgstr ""
 
-#: blocker/review.py:722
+#: blocker/review.py:728
 msgid "Videos"
 msgstr ""
 
-#: blocker/review.py:723
+#: blocker/review.py:729
 msgid "Desktop"
 msgstr ""
 
-#: blocker/review.py:746
+#: blocker/review.py:752
 #, python-brace-format
 msgid "{name} {version} wants more than before"
 msgstr ""
 
-#: blocker/review.py:747
+#: blocker/review.py:753
 msgid "Its sandbox is as you accepted it, so it doesn't have these. Tick what it may have."
 msgstr ""
 
-#: blocker/review.py:749
+#: blocker/review.py:755
 msgid "Its maintainer asks for them."
 msgstr ""
 
-#: blocker/review.py:751
+#: blocker/review.py:757
 msgid "Blocker found signs of them in the new package."
 msgstr ""
 
-#: blocker/review.py:779
+#: blocker/review.py:785
 #, python-brace-format
 msgid "{time} of use without a complaint"
 msgstr ""
 
-#: blocker/review.py:793
+#: blocker/review.py:799
 #, python-brace-format
 msgid "{n} AppArmor profile is ready to enforce"
 msgid_plural "{n} AppArmor profiles are ready to enforce"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/review.py:796
+#: blocker/review.py:802
 msgid "The kernel then blocks what they don't allow, instead of only logging it."
 msgstr ""
 
-#: blocker/review.py:797
+#: blocker/review.py:803
 msgid "They only log for now, and logged nothing in at least a week of real use."
 msgstr ""
 
-#: blocker/review.py:823
+#: blocker/review.py:829
 msgid "not opened since Blocker watches"
 msgstr ""
 
-#: blocker/review.py:823
+#: blocker/review.py:829
 #, python-brace-format
 msgid "not opened for {t}"
 msgstr ""
 
-#: blocker/review.py:828
+#: blocker/review.py:834
 #, python-brace-format
 msgid "You don't seem to use {n} app"
 msgid_plural "You don't seem to use {n} apps"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/review.py:829
+#: blocker/review.py:835
 msgid "Tick what can go. You get the command for it at the end; Blocker removes nothing by itself."
 msgstr ""
 
-#: blocker/review.py:830
+#: blocker/review.py:836
 msgid "An app that isn't there can't be attacked, and needs no updates."
 msgstr ""
 
-#: blocker/review.py:845
+#: blocker/review.py:851
 #, python-brace-format
 msgid "{n} leftover to clean up"
 msgid_plural "{n} leftovers to clean up"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/review.py:846
+#: blocker/review.py:852
 msgid "Old runtimes, apps installed twice and old versions. You get the command for what you tick."
 msgstr ""
 
-#: blocker/review.py:847
+#: blocker/review.py:853
 msgid "Those past their end of life no longer get security fixes."
 msgstr ""
 
-#: blocker/review.py:1069
+#: blocker/review.py:869
+msgid "A port that was opened for an app stays open, for whatever listens there next."
+msgstr ""
+
+#: blocker/review.py:871
+msgid "An AppArmor profile goes by where the program was, so it would hold another one there, too."
+msgstr ""
+
+#: blocker/review.py:875
+#, python-brace-format
+msgid "{n} removed app left something behind"
+msgid_plural "{n} removed apps left something behind"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/review.py:880
+msgid "Takes it away, with the permissions. If you install the app again, it starts without its sandbox."
+msgstr ""
+
+#: blocker/review.py:1107
 #, python-brace-format
 msgid "Close and start again, so the change applies: {names}"
 msgstr ""
@@ -4693,7 +4765,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: blocker/ui/main_window.py:88
-#: blocker/ui/main_window.py:832
+#: blocker/ui/main_window.py:841
 msgid "Review"
 msgstr ""
 
@@ -4706,8 +4778,8 @@ msgid "Unused Apps"
 msgstr ""
 
 #: blocker/ui/main_window.py:94
-#: blocker/ui/main_window.py:940
-#: blocker/ui/main_window.py:940
+#: blocker/ui/main_window.py:949
+#: blocker/ui/main_window.py:949
 msgid "History"
 msgstr ""
 
@@ -4720,221 +4792,221 @@ msgstr ""
 msgid "Settings"
 msgstr ""
 
-#: blocker/ui/main_window.py:330
+#: blocker/ui/main_window.py:339
 #, python-brace-format
 msgid "{app_name} — App Permissions"
 msgstr ""
 
-#: blocker/ui/main_window.py:398
+#: blocker/ui/main_window.py:407
 #, python-brace-format
 msgid "Version {version}"
 msgstr ""
 
-#: blocker/ui/main_window.py:463
-#: blocker/ui/main_window.py:813
+#: blocker/ui/main_window.py:472
+#: blocker/ui/main_window.py:822
 msgid "↻ Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:464
-#: blocker/ui/main_window.py:548
+#: blocker/ui/main_window.py:473
+#: blocker/ui/main_window.py:557
 msgid "Refresh"
 msgstr ""
 
-#: blocker/ui/main_window.py:465
+#: blocker/ui/main_window.py:474
 msgid "Look at everything again (F5)"
 msgstr ""
 
-#: blocker/ui/main_window.py:487
+#: blocker/ui/main_window.py:496
 msgid "0 changes waiting"
 msgstr ""
 
-#: blocker/ui/main_window.py:490
+#: blocker/ui/main_window.py:499
 msgid "Discard"
 msgstr ""
 
-#: blocker/ui/main_window.py:494
+#: blocker/ui/main_window.py:503
 msgid "Review && Apply…"
 msgstr ""
 
-#: blocker/ui/main_window.py:612
+#: blocker/ui/main_window.py:621
 msgid "MCP suggestions off: blocker-mcp refuses all requests"
 msgstr ""
 
-#: blocker/ui/main_window.py:614
+#: blocker/ui/main_window.py:623
 msgid "MCP suggestions enabled, but optional 'mcp' package isn't installed (install python-mcp or blocker[mcp])"
 msgstr ""
 
-#: blocker/ui/main_window.py:619
+#: blocker/ui/main_window.py:628
 msgid "MCP suggestions on: add blocker-mcp to your AI client; suggestions appear in the app list for review"
 msgstr ""
 
-#: blocker/ui/main_window.py:628
+#: blocker/ui/main_window.py:637
 msgid "Turn Off the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:629
+#: blocker/ui/main_window.py:638
 msgid "It stops counting traffic per app, now and after a restart. The daily totals so far are kept."
 msgstr ""
 
-#: blocker/ui/main_window.py:630
+#: blocker/ui/main_window.py:639
 msgid "Turn Off"
 msgstr ""
 
-#: blocker/ui/main_window.py:639
+#: blocker/ui/main_window.py:648
 msgid "Start the Network Monitor?"
 msgstr ""
 
-#: blocker/ui/main_window.py:640
+#: blocker/ui/main_window.py:649
 msgid ""
 "It counts how much each program sends and receives, never what or to whom.\n"
 "\n"
 "Kept on, it runs as a small system service, remembers daily totals for 90 days, and Blocker knows which apps use the network even when it is closed."
 msgstr ""
 
-#: blocker/ui/main_window.py:645
+#: blocker/ui/main_window.py:654
 msgid "Keep It On"
 msgstr ""
 
-#: blocker/ui/main_window.py:645
+#: blocker/ui/main_window.py:654
 msgid "Only While Blocker Is Open"
 msgstr ""
 
-#: blocker/ui/main_window.py:664
+#: blocker/ui/main_window.py:673
 msgid "Network monitor on"
 msgstr ""
 
-#: blocker/ui/main_window.py:666
+#: blocker/ui/main_window.py:675
 msgid "Network monitor off"
 msgstr ""
 
-#: blocker/ui/main_window.py:704
+#: blocker/ui/main_window.py:713
 msgid "What all apps send and receive right now"
 msgstr ""
 
-#: blocker/ui/main_window.py:813
+#: blocker/ui/main_window.py:822
 msgid "↻ Refreshing…"
 msgstr ""
 
-#: blocker/ui/main_window.py:858
-#: blocker/ui/review_page.py:584
+#: blocker/ui/main_window.py:867
+#: blocker/ui/review_page.py:585
 msgid "Looking at your apps…"
 msgstr ""
 
-#: blocker/ui/main_window.py:872
+#: blocker/ui/main_window.py:881
 #, python-brace-format
 msgid "Could not look at your apps: {why}"
 msgstr ""
 
-#: blocker/ui/main_window.py:900
+#: blocker/ui/main_window.py:909
 msgid "AppArmor off"
 msgstr ""
 
-#: blocker/ui/main_window.py:901
+#: blocker/ui/main_window.py:910
 msgid "why"
 msgstr ""
 
-#: blocker/ui/main_window.py:904
+#: blocker/ui/main_window.py:913
 msgid "AppArmor on"
 msgstr ""
 
-#: blocker/ui/main_window.py:906
+#: blocker/ui/main_window.py:915
 #, python-brace-format
 msgid "Its service is {state}; {n} profiles"
 msgstr ""
 
-#: blocker/ui/main_window.py:911
-#: blocker/ui/main_window.py:914
+#: blocker/ui/main_window.py:920
+#: blocker/ui/main_window.py:923
 msgid "Firewall on"
 msgstr ""
 
-#: blocker/ui/main_window.py:912
+#: blocker/ui/main_window.py:921
 #, python-brace-format
 msgid "firewalld, zone {zone}"
 msgstr ""
 
-#: blocker/ui/main_window.py:916
+#: blocker/ui/main_window.py:925
 #, python-brace-format
 msgid "UFW, {n} rule"
 msgid_plural "UFW, {n} rules"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:918
+#: blocker/ui/main_window.py:927
 msgid "Firewall off"
 msgstr ""
 
-#: blocker/ui/main_window.py:919
+#: blocker/ui/main_window.py:928
 msgid "Other machines on your network can reach whatever listens here"
 msgstr ""
 
-#: blocker/ui/main_window.py:921
+#: blocker/ui/main_window.py:930
 msgid "Bubblewrap is missing"
 msgstr ""
 
-#: blocker/ui/main_window.py:922
+#: blocker/ui/main_window.py:931
 msgid "Install the package bubblewrap: apps can't be sandboxed without it"
 msgstr ""
 
-#: blocker/ui/main_window.py:924
+#: blocker/ui/main_window.py:933
 msgid "Sandboxes blocked"
 msgstr ""
 
-#: blocker/ui/main_window.py:925
+#: blocker/ui/main_window.py:934
 msgid "This system stops them until you accept a sandbox on the Review page"
 msgstr ""
 
-#: blocker/ui/main_window.py:927
+#: blocker/ui/main_window.py:936
 msgid "Sandboxes ready"
 msgstr ""
 
-#: blocker/ui/main_window.py:933
+#: blocker/ui/main_window.py:942
 msgid "Secure Boot on"
 msgstr ""
 
-#: blocker/ui/main_window.py:933
+#: blocker/ui/main_window.py:942
 msgid "Secure Boot off"
 msgstr ""
 
-#: blocker/ui/main_window.py:935
+#: blocker/ui/main_window.py:944
 msgid "System Security has this and the other checks"
 msgstr ""
 
-#: blocker/ui/main_window.py:973
+#: blocker/ui/main_window.py:982
 #, python-brace-format
 msgid "{n} apps · {held} protected · {online} online now"
 msgstr ""
 
-#: blocker/ui/main_window.py:981
+#: blocker/ui/main_window.py:990
 #, python-brace-format
 msgid "⚡ {count} change to system files is waiting. Review it and apply it with your password."
 msgid_plural "⚡ {count} changes to system files are waiting. Review them and apply them with your password."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:990
+#: blocker/ui/main_window.py:999
 msgid "Policy not checked"
 msgstr ""
 
-#: blocker/ui/main_window.py:991
+#: blocker/ui/main_window.py:1000
 msgid "Working out the plan failed; see the log."
 msgstr ""
 
-#: blocker/ui/main_window.py:993
+#: blocker/ui/main_window.py:1002
 msgid "Policy in sync"
 msgstr ""
 
-#: blocker/ui/main_window.py:994
+#: blocker/ui/main_window.py:1003
 msgid "The system matches its policy files and Blocker's records."
 msgstr ""
 
-#: blocker/ui/main_window.py:999
+#: blocker/ui/main_window.py:1008
 #, python-brace-format
 msgid "{n} policy change: <a href=\"plan\">see it</a>"
 msgid_plural "{n} policy changes: <a href=\"plan\">see them</a>"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/main_window.py:1007
+#: blocker/ui/main_window.py:1016
 #, python-brace-format
 msgid "Changes that bring the system in line with policy: {layers}"
 msgstr ""
@@ -5005,7 +5077,7 @@ msgstr ""
 #: blocker/ui/problem_dialog.py:83
 #: blocker/ui/problem_dialog.py:214
 #: blocker/ui/report_dialog.py:80
-#: blocker/ui/review_page.py:847
+#: blocker/ui/review_page.py:849
 msgid "Close"
 msgstr ""
 
@@ -5518,7 +5590,7 @@ msgid "Report"
 msgstr ""
 
 #: blocker/ui/report_dialog.py:73
-#: blocker/ui/review_page.py:861
+#: blocker/ui/review_page.py:863
 #: blocker/ui/unused_page.py:194
 msgid "Copy"
 msgstr ""
@@ -5592,173 +5664,177 @@ msgstr ""
 msgid "Clean up"
 msgstr ""
 
-#: blocker/ui/review_page.py:98
+#: blocker/ui/review_page.py:51
+msgid "Left over"
+msgstr ""
+
+#: blocker/ui/review_page.py:99
 #, python-brace-format
 msgid "Protection level {now} of 100"
 msgstr ""
 
-#: blocker/ui/review_page.py:100
+#: blocker/ui/review_page.py:101
 #, python-brace-format
 msgid "{goal} with what you accepted so far"
 msgstr ""
 
-#: blocker/ui/review_page.py:137
+#: blocker/ui/review_page.py:138
 #, python-brace-format
 msgid "Protection level {now}"
 msgstr ""
 
-#: blocker/ui/review_page.py:159
-#: blocker/ui/review_page.py:667
+#: blocker/ui/review_page.py:160
+#: blocker/ui/review_page.py:668
 #, python-brace-format
 msgid "Card {n} of {total}"
 msgstr ""
 
-#: blocker/ui/review_page.py:229
+#: blocker/ui/review_page.py:230
 msgid "Show Exactly What Changes"
 msgstr ""
 
-#: blocker/ui/review_page.py:233
-#: blocker/ui/review_page.py:755
+#: blocker/ui/review_page.py:234
+#: blocker/ui/review_page.py:757
 msgid "Try It Now"
 msgstr ""
 
-#: blocker/ui/review_page.py:234
+#: blocker/ui/review_page.py:235
 msgid "Starts the app once in this sandbox. Nothing is saved."
 msgstr ""
 
-#: blocker/ui/review_page.py:301
+#: blocker/ui/review_page.py:302
 #, python-brace-format
 msgid "+{n} level"
 msgstr ""
 
-#: blocker/ui/review_page.py:327
+#: blocker/ui/review_page.py:328
 msgid "Can still use"
 msgstr ""
 
-#: blocker/ui/review_page.py:327
+#: blocker/ui/review_page.py:328
 msgid "Kept from it"
 msgstr ""
 
-#: blocker/ui/review_page.py:427
+#: blocker/ui/review_page.py:428
 msgid "Start"
 msgstr ""
 
-#: blocker/ui/review_page.py:432
+#: blocker/ui/review_page.py:433
 msgid "Bring Back What I Put Away"
 msgstr ""
 
-#: blocker/ui/review_page.py:461
-#: blocker/ui/review_page.py:503
+#: blocker/ui/review_page.py:462
+#: blocker/ui/review_page.py:504
 msgid "← Back"
 msgstr ""
 
-#: blocker/ui/review_page.py:465
+#: blocker/ui/review_page.py:466
 msgid "Never (N)"
 msgstr ""
 
-#: blocker/ui/review_page.py:466
+#: blocker/ui/review_page.py:467
 msgid "Don't show this again"
 msgstr ""
 
-#: blocker/ui/review_page.py:469
+#: blocker/ui/review_page.py:470
 msgid "Not Now (S)"
 msgstr ""
 
-#: blocker/ui/review_page.py:470
+#: blocker/ui/review_page.py:471
 msgid "Ask again in a week"
 msgstr ""
 
-#: blocker/ui/review_page.py:526
+#: blocker/ui/review_page.py:527
 msgid "Undo All of This"
 msgstr ""
 
-#: blocker/ui/review_page.py:584
+#: blocker/ui/review_page.py:585
 msgid "Could not look at your apps"
 msgstr ""
 
-#: blocker/ui/review_page.py:593
+#: blocker/ui/review_page.py:594
 #, python-brace-format
 msgid "Of the {apps} apps here, {boxed} start in a sandbox and {kernel} are limited by the kernel."
 msgstr ""
 
-#: blocker/ui/review_page.py:598
+#: blocker/ui/review_page.py:599
 msgid "Welcome to Blocker"
 msgstr ""
 
-#: blocker/ui/review_page.py:598
+#: blocker/ui/review_page.py:599
 msgid "A few things to decide"
 msgstr ""
 
-#: blocker/ui/review_page.py:602
+#: blocker/ui/review_page.py:603
 #, python-brace-format
 msgid "There is {n} thing worth a look, the most useful first."
 msgid_plural "There are {n} things worth a look, the most useful first."
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:609
+#: blocker/ui/review_page.py:610
 msgid "You see one at a time and decide. Nothing changes until you have seen the list at the end and applied it, and all of it can be undone."
 msgstr ""
 
-#: blocker/ui/review_page.py:616
+#: blocker/ui/review_page.py:617
 msgid "Nothing left to decide"
 msgstr ""
 
-#: blocker/ui/review_page.py:618
+#: blocker/ui/review_page.py:619
 msgid "Blocker shows new things here when it finds them."
 msgstr ""
 
-#: blocker/ui/review_page.py:681
+#: blocker/ui/review_page.py:682
 msgid "What Can I Do? (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:682
+#: blocker/ui/review_page.py:683
 msgid "Accept This (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:683
+#: blocker/ui/review_page.py:684
 msgid "Sandbox It (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:684
 #: blocker/ui/review_page.py:685
 #: blocker/ui/review_page.py:686
+#: blocker/ui/review_page.py:687
 #, python-brace-format
 msgid "Allow {n} (A)"
 msgid_plural "Allow {n} (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:686
+#: blocker/ui/review_page.py:687
 msgid "Only Log (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:687
+#: blocker/ui/review_page.py:688
 msgid "Hold Them (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:688
+#: blocker/ui/review_page.py:689
 #, python-brace-format
 msgid "Put {n} Back (A)"
 msgid_plural "Put {n} Back (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:689
+#: blocker/ui/review_page.py:690
 #, python-brace-format
 msgid "Enforce {n} (A)"
 msgid_plural "Enforce {n} (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:690
+#: blocker/ui/review_page.py:691
 #, python-brace-format
 msgid "Remove {n} (A)"
 msgid_plural "Remove {n} (A)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:691
+#: blocker/ui/review_page.py:692
 #, python-brace-format
 msgid "Clean Up {n} (A)"
 msgid_plural "Clean Up {n} (A)"
@@ -5766,35 +5842,42 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: blocker/ui/review_page.py:693
+#, python-brace-format
+msgid "Take {n} Away (A)"
+msgid_plural "Take {n} Away (A)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blocker/ui/review_page.py:695
 msgid "Tick What You Want"
 msgstr ""
 
-#: blocker/ui/review_page.py:698
+#: blocker/ui/review_page.py:700
 msgid "Next (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:699
+#: blocker/ui/review_page.py:701
 msgid "Copy the Boot Options (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:699
+#: blocker/ui/review_page.py:701
 msgid "Copy the Command (A)"
 msgstr ""
 
-#: blocker/ui/review_page.py:750
-#: blocker/ui/review_page.py:877
+#: blocker/ui/review_page.py:752
+#: blocker/ui/review_page.py:879
 msgid "Launch Failed"
 msgstr ""
 
-#: blocker/ui/review_page.py:752
+#: blocker/ui/review_page.py:754
 msgid "Started: Is It All Right?"
 msgstr ""
 
-#: blocker/ui/review_page.py:759
+#: blocker/ui/review_page.py:761
 msgid "It Stopped Right Away"
 msgstr ""
 
-#: blocker/ui/review_page.py:760
+#: blocker/ui/review_page.py:762
 #, python-brace-format
 msgid ""
 "The app doesn't start in this sandbox, so leave it as it is.\n"
@@ -5802,72 +5885,72 @@ msgid ""
 "{log}"
 msgstr ""
 
-#: blocker/ui/review_page.py:772
+#: blocker/ui/review_page.py:774
 msgid "Ready to apply"
 msgstr ""
 
-#: blocker/ui/review_page.py:772
+#: blocker/ui/review_page.py:774
 msgid "Nothing accepted this time"
 msgstr ""
 
-#: blocker/ui/review_page.py:777
+#: blocker/ui/review_page.py:779
 msgid "This is everything that changes. Untick what you don't want after all."
 msgstr ""
 
-#: blocker/ui/review_page.py:778
+#: blocker/ui/review_page.py:780
 msgid "You are asked for your password once."
 msgstr ""
 
-#: blocker/ui/review_page.py:798
+#: blocker/ui/review_page.py:800
 msgid "Finish"
 msgstr ""
 
-#: blocker/ui/review_page.py:798
+#: blocker/ui/review_page.py:800
 #, python-brace-format
 msgid "Apply {n} Change"
 msgid_plural "Apply {n} Changes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blocker/ui/review_page.py:823
+#: blocker/ui/review_page.py:825
 #, python-brace-format
 msgid "Protection level {before} → {now}"
 msgstr ""
 
-#: blocker/ui/review_page.py:825
+#: blocker/ui/review_page.py:827
 msgid "Done"
 msgstr ""
 
-#: blocker/ui/review_page.py:825
+#: blocker/ui/review_page.py:827
 msgid "Not everything worked"
 msgstr ""
 
-#: blocker/ui/review_page.py:837
+#: blocker/ui/review_page.py:839
 msgid "If an app misses something, right-click its icon and choose Launch Without Blocker Sandbox, or change what it may use on the Applications page."
 msgstr ""
 
-#: blocker/ui/review_page.py:847
+#: blocker/ui/review_page.py:849
 #, python-brace-format
 msgid "Next Round ({n})"
 msgstr ""
 
-#: blocker/ui/review_page.py:855
+#: blocker/ui/review_page.py:857
 msgid "To remove what you ticked:"
 msgstr ""
 
-#: blocker/ui/review_page.py:865
+#: blocker/ui/review_page.py:867
 msgid "Open in a Terminal"
 msgstr ""
 
-#: blocker/ui/review_page.py:866
+#: blocker/ui/review_page.py:868
 msgid "Your package manager then lists what goes and asks before it removes anything"
 msgstr ""
 
-#: blocker/ui/review_page.py:893
+#: blocker/ui/review_page.py:895
 msgid "Everything is as it was before."
 msgstr ""
 
-#: blocker/ui/review_page.py:913
+#: blocker/ui/review_page.py:915
 msgid "Press Enter to close."
 msgstr ""
 

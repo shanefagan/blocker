@@ -75,6 +75,7 @@ CLI_COMMANDS = frozenset(
         "check-policy",
         "history",
         "revert",
+        "gone",
         "undo-all",
         "export-rules",
         "export",
@@ -251,6 +252,11 @@ def build_parser(prog: str = "blockerctl", *, include_gui: bool = False) -> argp
     sp_rev.add_argument("revert_target", metavar="ID|last|problematic", help="change ID, 'last', or 'problematic'")
     sp_rev.add_argument("--force", action="store_true", help="overwrite files changed after the transaction")
 
+    sp_gone = _cmd("gone", "list what is left of apps you removed: open ports, profiles, permissions")
+    sp_gone.add_argument("app_id", nargs="*", metavar="APP_ID", help="only these")
+    sp_gone.add_argument("--yes", action="store_true", help="take it away; undo brings it back")
+    sp_gone.add_argument("--json", action="store_true", help="print output as JSON")
+
     sp_all = _cmd("undo-all", "put back everything Blocker changed on this system, for example before removing it")
     sp_all.add_argument("--yes", action="store_true", help="do it without asking")
 
@@ -334,6 +340,37 @@ def _revert(target: str, *, force: bool) -> int:
             return exits.USAGE
     ok, msg = db.revert_change(change_id, force=force)
     (sys.stdout if ok else sys.stderr).write(msg + "\n")
+    return 0 if ok else 1
+
+
+def _gone(only: list[str], *, assume_yes: bool, as_json: bool) -> int:
+    from blocker.backends import gone
+    from blocker.backends.apparmor import load_all_profiles
+    from blocker.backends.inbound import load_firewall_view
+
+    found = gone.find(load_all_profiles(), load_firewall_view())
+    if unknown := set(only) - {g.app_id for g in found}:
+        sys.stderr.write(f"Nothing is left of {', '.join(sorted(unknown))}, or it is still installed.\n")
+        return 1
+    found = [g for g in found if not only or g.app_id in only]
+    if as_json:
+        print(json.dumps([g.as_dict() for g in found], indent=2))
+        return 0
+    if not found:
+        print("Nothing is left of apps that you removed.")
+        return 0
+    for g in found:
+        name = g.name if g.name == g.app_id else f"{g.name} ({g.app_id})"
+        print(f"{'⚠ ' if g.matters else ''}{name}: {' · '.join(g.parts)}")
+    if not assume_yes:
+        if any(g.ports for g in found):
+            print("\nA port that was opened for an app stays open, for whatever listens there next.")
+        elif not any(g.matters for g in found):
+            print("\nNone of it does anything. If you install one of these again, its permissions are back.")
+        print("To take it away: blockerctl gone --yes [APP_ID ...]")
+        return 0
+    ok, message = gone.apply(found)
+    (sys.stdout if ok else sys.stderr).write(f"\n{message}\n")
     return 0 if ok else 1
 
 
@@ -1373,6 +1410,8 @@ def run(ns: argparse.Namespace) -> int:
         return _history()
     if action == "revert":
         return _revert(ns.revert_target, force=ns.force)
+    if action == "gone":
+        return _gone(ns.app_id, assume_yes=ns.yes, as_json=ns.json)
     if action == "undo-all":
         return _undo_all(assume_yes=ns.yes)
     if action == "export-rules":

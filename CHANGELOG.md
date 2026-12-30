@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- [What happens when you remove an app](docs/guide.md#when-you-remove-an-app) that has rules in Blocker:
+  - Its menu entry disappears with it. Before, it stayed in the menu and did nothing, and one that starts at login failed every time. If the app comes back, so does the entry, and with it the sandbox.
+  - A port that you opened for it stays open for whatever listens there next, and an AppArmor profile that Blocker wrote would hold another program in the same place. **Review** asks about both.
+  - `blockerctl gone` lists all that is left of removed apps, and `blockerctl gone --yes` takes it away. Files in an app's separate home stay.
+
 ### Changed
 - Suggested AppArmor rules are far fewer, and go on working. Many named something that never comes back, so allowing them did nothing. On a PC with a busy log, 1,662 suggestions became 265, and those for `git` went from 400 to 4.
   - Temporary files and folders with a new name each time, such as `/tmp/tmp.1bihKOUapz`, are one rule for all of them.
@@ -13,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Everything in a program's own temporary folder is one rule, and so is reading a whole folder tree.
   - Reading and writing the same file is one rule. If a program may also run it, they stay apart.
 - **Keep Blocked** still blocks only what was in the log, and nothing else in the same folder.
+
+### Fixed
+- Starting an app that isn't installed any more looked like a problem with its sandbox, and your last change to it got the blame.
 
 ## [0.44.0] - 2026-12-30
 

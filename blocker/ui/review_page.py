@@ -48,6 +48,7 @@ KIND_BADGES = {
     "enforce": (tr("Kernel"), "green"),
     "remove": (tr("Unused"), "gray"),
     "cleanup": (tr("Clean up"), "teal"),
+    "gone": (tr("Left over"), "amber"),
 }
 CHANGE_MARKS = {"keeps": ("✓", "green"), "limits": ("✕", "gray"), "loosens": ("⚠", "amber")}
 ACCEPT, LATER, NEVER = "accept", "later", "never"
@@ -689,6 +690,7 @@ class ReviewPage(QWidget):
             "enforce": trn("Enforce {n} (A)", "Enforce {n} (A)", n).format(n=n),
             "remove": trn("Remove {n} (A)", "Remove {n} (A)", n).format(n=n),
             "cleanup": trn("Clean Up {n} (A)", "Clean Up {n} (A)", n).format(n=n),
+            "gone": trn("Take {n} Away (A)", "Take {n} Away (A)", n).format(n=n),
         }[card.kind]
         self.accept_btn.setText(text if card.ready else tr("Tick What You Want"))
         self.accept_btn.setEnabled(card.ready)

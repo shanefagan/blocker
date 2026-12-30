@@ -351,6 +351,15 @@
     "revert_target"
    ]
   },
+  "gone": {
+   "options": {
+    "--yes": "flag",
+    "--json": "flag"
+   },
+   "arguments": [
+    "[app_id]"
+   ]
+  },
   "undo-all": {
    "options": {
     "--yes": "flag"
@@ -701,6 +710,20 @@
    "[].strict": "yes or no",
    "[].version": "text",
    "[].wants": "by name"
+  },
+  "gone": {
+   "[]": "object",
+   "[].app_id": "text",
+   "[].apparmor": "text or nothing",
+   "[].entries": "list",
+   "[].entries[]": "text",
+   "[].home": "text or nothing",
+   "[].home_bytes": "number",
+   "[].matters": "yes or no",
+   "[].name": "text",
+   "[].permissions": "yes or no",
+   "[].ports": "list",
+   "[].ports[]": "text"
   }
  }
 }
