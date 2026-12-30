@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Suggested AppArmor rules are far fewer, and go on working. Many named something that never comes back, so allowing them did nothing. On a PC with a busy log, 1,662 suggestions became 265, and those for `git` went from 400 to 4.
+  - Temporary files and folders with a new name each time, such as `/tmp/tmp.1bihKOUapz`, are one rule for all of them.
+  - The same goes for files named by their checksum, for what is numbered (`cpu5`, a thread), and for libraries and Python, whose version is another one after the next update.
+  - Everything in a program's own temporary folder is one rule, and so is reading a whole folder tree.
+  - Reading and writing the same file is one rule. If a program may also run it, they stay apart.
+- **Keep Blocked** still blocks only what was in the log, and nothing else in the same folder.
+
 ## [0.44.0] - 2026-12-30
 
 The first release whose packages are signed, and suggested AppArmor rules that no longer miss half of a rename.
