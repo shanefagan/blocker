@@ -34,6 +34,8 @@ limits don't cover, in one place.
 ## AppArmor and SELinux
 
 - **In Complain mode a profile only logs.** Blocker's own deny rules still hold.
+- **A profile goes by where the program is, in a container too.** With an enforced profile for `curl`, `curl` in a
+  Podman or Docker container is held by it as well, and fails there with "Permission denied".
 - **Blocker suggests Enforce after 7 quiet days** of use. What the app does once a year isn't in that log.
 - **SELinux holds four limits**: network, cameras, USB devices, and SSH and GPG keys. Everything else is up
   to the sandbox. The app could still ask another program to act for it, unless its sandbox prevents that.
